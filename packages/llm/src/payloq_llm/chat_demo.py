@@ -234,6 +234,9 @@ class ChatDemoResult:
     llm_model: str
     fallback_note: str | None
     metrics: dict[str, Any] | None
+    model_source: str | None = None
+    recommended_model: str | None = None
+    model_override: bool = False
 
 
 def run_chat_demo(

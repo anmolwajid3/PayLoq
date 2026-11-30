@@ -7,7 +7,7 @@ from typing import Any
 
 from payloq_llm.adapters import LlmAdapter
 
-from payloq_benchmark.graders import GradeDetail, extract_first_number
+from payloq_benchmark.graders import GradeDetail, extract_first_number, parse_unified_number
 
 
 def judge_prompt(
@@ -34,8 +34,19 @@ def judge_prompt(
     )
 
 
+def judge_call_failed(detail: GradeDetail) -> bool:
+    """True when the judge returned nothing usable and must leave the average."""
+    return bool((detail.per_field or {}).get("failed"))
+
+
 def parse_judge_response(text: str) -> GradeDetail:
-    """Best-effort parse of judge JSON; falls back to extracting overall."""
+    """Best-effort parse of judge JSON. Empty or unreadable scores are 0."""
+    if not (text or "").strip():
+        return GradeDetail(
+            score=0.0,
+            notes="judge empty",
+            per_field={"failed": 1.0},
+        )
     data: dict[str, Any] = {}
     try:
         from payloq_llm.parse import extract_json_object
@@ -43,14 +54,32 @@ def parse_judge_response(text: str) -> GradeDetail:
         data = extract_json_object(text)
     except Exception:  # noqa: BLE001
         overall = extract_first_number(text)
+        if overall is None:
+            return GradeDetail(
+                score=0.0,
+                notes="judge failed",
+                per_field={"failed": 1.0},
+            )
         return GradeDetail(
-            score=max(0.0, min(1.0, overall or 0.0)),
+            score=max(0.0, min(1.0, overall)),
             notes="judge parse fallback",
         )
 
+    score_keys = ("factual", "understandable", "no_invented_causes", "overall")
+    if not any(key in data and data.get(key) not in (None, "") for key in score_keys):
+        return GradeDetail(
+            score=0.0,
+            notes="judge empty",
+            per_field={"failed": 1.0},
+        )
+
     def _clip(key: str, default: float = 0.0) -> float:
+        raw = data.get(key, default)
+        if isinstance(raw, str):
+            parsed = parse_unified_number(raw)
+            raw = default if parsed is None else parsed
         try:
-            return max(0.0, min(1.0, float(data.get(key, default))))
+            return max(0.0, min(1.0, float(raw)))
         except (TypeError, ValueError):
             return default
 

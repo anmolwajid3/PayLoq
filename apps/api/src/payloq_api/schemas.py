@@ -134,7 +134,7 @@ class ChatRequest(BaseModel):
     )
     preset: Optional[Literal["cash_drop", "cash_negative"]] = None
     language: Literal["fi", "en"] = "fi"
-    # Optional override for tests/CLI. UI omits this — chat uses the run's stored model.
+    # Optional override. Omitted → the benchmark recommendation. Shown when set.
     llm: Optional[Literal["stub", "ollama"]] = None
     ollama_model: Optional[str] = None
     ollama_host: Optional[str] = None
@@ -148,6 +148,9 @@ class ChatResponse(BaseModel):
     preset: Optional[str] = None
     llm_adapter: str
     llm_model: Optional[str] = None
+    model_source: Optional[str] = None
+    recommended_model: Optional[str] = None
+    model_override: bool = False
     fallback_note: Optional[str] = None
     metrics: Optional[dict[str, Any]] = None
 

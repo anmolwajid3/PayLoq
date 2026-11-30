@@ -277,7 +277,7 @@ def chat_run(
     if not body.question and not body.preset:
         raise HTTPException(status_code=400, detail="Provide question or preset")
     try:
-        _, resolved_model = resolve_run_chat_llm(
+        choice = resolve_run_chat_llm(
             run,
             settings,
             llm_override=body.llm,
@@ -309,7 +309,7 @@ def chat_run(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Chat failed: {exc}") from exc
-    return ChatResponse(**result_to_dict(result, llm_model=resolved_model))
+    return ChatResponse(**result_to_dict(result, llm_model=choice.model))
 
 
 

@@ -22,9 +22,13 @@ SCORECARD_CSV_HEADERS = [
     "avg_fi_quality",
     "fi_band",
     "avg_judge",
+    "failed_judge_count",
     "avg_latency_ms",
     "tokens_total",
     "cost_eur",
+    "timeout",
+    "excluded_from_ranking",
+    "judge_name",
     "excluded_from_local_recommendation",
 ]
 
@@ -46,6 +50,8 @@ RUNS_CSV_HEADERS = [
     "fi_band",
     "judge_score",
     "rough_cost_eur",
+    "timeout",
+    "excluded_from_ranking",
     "notes",
 ]
 
@@ -78,18 +84,62 @@ def annotate_scorecard_rows(
     return out
 
 
+def is_timeout_text(text: str) -> bool:
+    """True when an error string is a timeout."""
+    low = (text or "").lower()
+    return "timed out" in low or "timeout" in low
+
+
+def excluded_from_ranking(row: dict[str, Any]) -> bool:
+    """Timeouts, the stub, and the judge/cloud reference are not ranked."""
+    if row.get("excluded_from_ranking"):
+        return True
+    if row.get("timeout") or str(row.get("status") or "") == "timeout":
+        return True
+    if str(row.get("model") or "") == "stub":
+        return True
+    if row.get("excluded_from_local_recommendation"):
+        return True
+    if row.get("label") == CLOUD_REFERENCE_LABEL or row.get("role") == "cloud_reference":
+        return True
+    return False
+
+
 def local_recommendation_candidates(by_model: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Local models only. Stub and the cloud reference are not candidates."""
+    """Local models only. Stub, timeouts, and the cloud judge are not candidates."""
     picked: list[dict[str, Any]] = []
     for row in by_model:
-        if str(row.get("model") or "") == "stub":
-            continue
-        if row.get("excluded_from_local_recommendation"):
-            continue
-        if row.get("label") == CLOUD_REFERENCE_LABEL or row.get("role") == "cloud_reference":
+        if excluded_from_ranking(row):
             continue
         picked.append(row)
     return picked
+
+
+def aggregate_judge_panel(panel_rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """Mean of successful judges. Failed judges score 0 and stay out of the mean."""
+    scored: list[float] = []
+    failed = 0
+    timeouts = 0
+    for cell in panel_rows:
+        status = str(cell.get("status") or "ok")
+        timed_out = bool(cell.get("timeout")) or status == "timeout"
+        dropped = (
+            cell.get("included_in_average") is False
+            or status in {"failed", "timeout"}
+            or timed_out
+        )
+        if dropped or cell.get("score") is None:
+            failed += 1
+            if timed_out:
+                timeouts += 1
+            continue
+        scored.append(float(cell["score"]))
+    return {
+        "avg": round(sum(scored) / len(scored), 4) if scored else None,
+        "n_scored": len(scored),
+        "failed_judge_count": failed,
+        "judge_timeout_count": timeouts,
+    }
 
 
 def fi_band_label(score: float | None) -> str:
@@ -162,9 +212,13 @@ def write_scorecard_csv(
                 "avg_fi_quality": row.get("avg_fi_quality"),
                 "fi_band": fi_band_label(row.get("avg_fi_quality")),
                 "avg_judge": row.get("avg_judge"),
+                "failed_judge_count": row.get("failed_judge_count") or 0,
                 "avg_latency_ms": row.get("avg_latency_ms"),
                 "tokens_total": row.get("tokens_total"),
                 "cost_eur": row.get("cost_eur"),
+                "timeout": bool(row.get("timeout") or row.get("excluded_from_ranking")),
+                "excluded_from_ranking": bool(row.get("excluded_from_ranking") or row.get("timeout")),
+                "judge_name": row.get("judge_name") or "",
                 "excluded_from_local_recommendation": row.get(
                     "excluded_from_local_recommendation", False
                 ),

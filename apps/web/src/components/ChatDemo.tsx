@@ -11,6 +11,7 @@ type Props = {
   lang: Lang;
   llmAdapter: string;
   llmModel: string | null;
+  recommendedModel?: string | null;
 };
 
 type HistoryItem = {
@@ -23,6 +24,8 @@ type HistoryItem = {
   figures: Record<string, unknown>;
   llm_adapter: string;
   llm_model: string | null;
+  model_source: string | null;
+  model_override: boolean;
   fallback_note: string | null;
 };
 
@@ -189,14 +192,17 @@ function toHistoryItem(
     figures: res.figures,
     llm_adapter: res.llm_adapter,
     llm_model: res.llm_model,
+    model_source: res.model_source ?? null,
+    model_override: Boolean(res.model_override),
     fallback_note: res.fallback_note,
   };
 }
 
 /** Persistent sticky Virtual Accountant sidebar bound to the run's generate-time model. */
-export function ChatDemo({ runId, lang, llmAdapter, llmModel }: Props) {
+export function ChatDemo({ runId, lang, llmAdapter, llmModel, recommendedModel }: Props) {
   const [suggestions, setSuggestions] = useState<ChatPreset[]>([]);
   const [custom, setCustom] = useState("");
+  const [overrideModel, setOverrideModel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory(runId));
@@ -248,6 +254,13 @@ export function ChatDemo({ runId, lang, llmAdapter, llmModel }: Props) {
     setError(null);
     try {
       const body: Parameters<typeof api.chatOnRun>[1] = { language: lang };
+      const override = overrideModel.trim();
+      if (override) {
+        body.llm = "ollama";
+        body.ollama_model = override;
+      } else if (!recommendedModel) {
+        throw new Error(t("chatNoRecommendation", lang));
+      }
       let kind: "preset" | "custom" = "custom";
       let suggestionId: string | null = null;
       const suggestion = opts?.suggestion;
@@ -296,10 +309,13 @@ export function ChatDemo({ runId, lang, llmAdapter, llmModel }: Props) {
     sessionStorage.removeItem(historyKey(runId));
   }
 
-  const modelLabel =
-    llmAdapter === "stub" || llmAdapter.includes("stub")
-      ? "stub"
+  const override = overrideModel.trim();
+  const answeringLabel = override
+    ? formatLlmLabel("ollama", override)
+    : recommendedModel
+      ? formatLlmLabel("ollama", recommendedModel)
       : formatLlmLabel(llmAdapter, llmModel) || "—";
+  const canAsk = Boolean(override || recommendedModel);
 
   return (
     <aside className="run-chat-sidebar" aria-label={t("chatTitle", lang)}>
@@ -307,7 +323,12 @@ export function ChatDemo({ runId, lang, llmAdapter, llmModel }: Props) {
         <div>
           <h3>{t("chatTitle", lang)}</h3>
           <p className="muted run-chat-model">
-            {t("chatUsesModel", lang)}: <strong>{modelLabel}</strong>
+            {t("chatRecommendation", lang)}:{" "}
+            <strong>{recommendedModel || "—"}</strong>
+          </p>
+          <p className="muted run-chat-model">
+            {override ? t("chatOverrideActive", lang) : t("chatUsesModel", lang)}:{" "}
+            <strong>{answeringLabel}</strong>
           </p>
         </div>
       </div>
@@ -348,6 +369,13 @@ export function ChatDemo({ runId, lang, llmAdapter, llmModel }: Props) {
                 <p>{item.question}</p>
               </div>
               <div className="chat-bubble chat-bubble-assistant">
+                <p className="muted run-chat-model">
+                  {t("chatAnsweredBy", lang)}:{" "}
+                  <strong>
+                    {formatLlmLabel(item.llm_adapter, item.llm_model) || "—"}
+                  </strong>
+                  {item.model_override ? ` · ${t("chatOverrideActive", lang)}` : ""}
+                </p>
                 <pre className="chat-answer">{item.answer}</pre>
                 {sparks.length > 0 && (
                   <div className="chat-sparks" aria-label={t("figureSparks", lang)}>
@@ -391,7 +419,7 @@ export function ChatDemo({ runId, lang, llmAdapter, llmModel }: Props) {
                 type="button"
                 className="btn btn-ghost preset-chip"
                 onClick={() => void ask({ suggestion: p })}
-                disabled={busy}
+                disabled={busy || !canAsk}
                 title={p.question}
               >
                 <span className="chat-chip-icon" aria-hidden>
@@ -403,6 +431,21 @@ export function ChatDemo({ runId, lang, llmAdapter, llmModel }: Props) {
           })}
         </div>
 
+        {!recommendedModel && !override && (
+          <p className="muted">{t("chatNoRecommendation", lang)}</p>
+        )}
+        <label className="chat-custom-label">
+          {t("chatOverride", lang)}
+          <div className="chat-input-row">
+            <input
+              type="text"
+              value={overrideModel}
+              onChange={(e) => setOverrideModel(e.target.value)}
+              placeholder={recommendedModel || (lang === "fi" ? "mallin nimi" : "model name")}
+              aria-label={t("chatOverride", lang)}
+            />
+          </div>
+        </label>
         <label className="chat-custom-label">
           {t("customQuestion", lang)}
           <div className="chat-input-row">
@@ -422,7 +465,7 @@ export function ChatDemo({ runId, lang, llmAdapter, llmModel }: Props) {
               className="btn btn-primary"
               type="button"
               onClick={() => void ask({ freeText: true })}
-              disabled={busy || !custom.trim()}
+              disabled={busy || !custom.trim() || !canAsk}
             >
               {busy ? t("loading", lang) : t("ask", lang)}
             </button>

@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS benchmark_runs (
   interpretation_score REAL,
   fi_quality_score REAL,
   judge_score REAL,
+  judge_failed INTEGER DEFAULT 0,
+  timed_out INTEGER DEFAULT 0,
   rough_cost_eur REAL,
   notes TEXT,
   detail_json TEXT
@@ -36,8 +38,12 @@ CREATE INDEX IF NOT EXISTS idx_benchmark_runs_batch ON benchmark_runs(batch_id);
 CREATE INDEX IF NOT EXISTS idx_benchmark_runs_model ON benchmark_runs(model);
 """
 
-# Older Phase-3 DBs may lack fi_quality_score — add if missing.
-_MIGRATE_FI = "ALTER TABLE benchmark_runs ADD COLUMN fi_quality_score REAL"
+# Older DBs may lack later columns — add if missing.
+_MIGRATIONS = (
+    "ALTER TABLE benchmark_runs ADD COLUMN fi_quality_score REAL",
+    "ALTER TABLE benchmark_runs ADD COLUMN judge_failed INTEGER DEFAULT 0",
+    "ALTER TABLE benchmark_runs ADD COLUMN timed_out INTEGER DEFAULT 0",
+)
 
 
 class MetricsStore:
@@ -52,9 +58,12 @@ class MetricsStore:
                 row[1]
                 for row in conn.execute("PRAGMA table_info(benchmark_runs)").fetchall()
             }
-            if "fi_quality_score" not in cols:
+            for statement in _MIGRATIONS:
+                column = statement.split("ADD COLUMN", 1)[1].split()[0]
+                if column in cols:
+                    continue
                 try:
-                    conn.execute(_MIGRATE_FI)
+                    conn.execute(statement)
                     conn.commit()
                 except sqlite3.OperationalError:
                     pass
@@ -81,6 +90,8 @@ class MetricsStore:
         interpretation_score: float | None = None,
         fi_quality_score: float | None = None,
         judge_score: float | None = None,
+        judge_failed: int = 0,
+        timed_out: int = 0,
         rough_cost_eur: float | None = None,
         notes: str = "",
         detail: dict[str, Any] | None = None,
@@ -94,9 +105,10 @@ class MetricsStore:
                   batch_id, created_at, model, adapter, scenario_id,
                   latency_ms, tokens_in, tokens_out, hardware,
                   parameter_score, reading_score, mom_score,
-                  interpretation_score, fi_quality_score, judge_score, rough_cost_eur,
+                  interpretation_score, fi_quality_score, judge_score, judge_failed,
+                  timed_out, rough_cost_eur,
                   notes, detail_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     batch_id,
@@ -114,6 +126,8 @@ class MetricsStore:
                     interpretation_score,
                     fi_quality_score,
                     judge_score,
+                    int(judge_failed or 0),
+                    int(timed_out or 0),
                     rough_cost_eur,
                     notes,
                     json.dumps(detail or {}, ensure_ascii=False),
@@ -140,7 +154,9 @@ class MetricsStore:
                        AVG(mom_score) AS avg_mom,
                        AVG(interpretation_score) AS avg_interpretation,
                        AVG(fi_quality_score) AS avg_fi_quality,
-                       AVG(judge_score) AS avg_judge,
+                       AVG(CASE WHEN COALESCE(judge_failed, 0) = 0 THEN judge_score END) AS avg_judge,
+                       SUM(COALESCE(judge_failed, 0)) AS failed_judge_count,
+                       SUM(COALESCE(timed_out, 0)) AS timeout_count,
                        AVG(latency_ms) AS avg_latency_ms,
                        SUM(COALESCE(tokens_in,0) + COALESCE(tokens_out,0)) AS tokens_total,
                        SUM(COALESCE(rough_cost_eur,0)) AS cost_eur

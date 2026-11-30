@@ -9,24 +9,33 @@ from typing import Any
 
 from payloq_benchmark.graders import (
     DEFAULT_PROBES,
+    coerce_score,
     grade_fi_quality,
     grade_interpretation,
     grade_parameters_binary,
     grade_probes,
 )
-from payloq_benchmark.judge import run_llm_judge
+from payloq_benchmark.judge import judge_call_failed, run_llm_judge
 from payloq_benchmark.pack_summary import build_pack_summary
-from payloq_benchmark.scorecard import fi_band_label
+from payloq_benchmark.scorecard import (
+    aggregate_judge_panel,
+    excluded_from_ranking,
+    fi_band_label,
+    is_timeout_text,
+)
 from payloq_llm.adapters import LlmAdapter, get_adapter, list_ollama_models
 from payloq_llm.answer_checker import answer_for_display, attach_week_tables, figures_for_answer
+from payloq_llm.cloud_anthropic import (
+    CLOUD_JUDGE_OFF_REASON,
+    CLOUD_REFERENCE_MODEL,
+    build_cloud_adapter,
+    cloud_reference_enabled,
+)
 from payloq_llm.defaults import (
     DEFAULT_COMPARE_FINANCE_MODEL,
     DEFAULT_COMPARE_MODELS,
-    DEFAULT_JUDGE_MODEL,
-    DEFAULT_JUDGE_MODELS,
     DEFAULT_OLLAMA_HOST,
     DEFAULT_OLLAMA_MODEL,
-    JUDGE_FALLBACK_MODELS,
 )
 from payloq_schemas.models import ScenarioPack
 
@@ -37,54 +46,44 @@ INTERPRET_QUESTION_EN = (
     "Why does cash change in the projection? Use only the given figures; do not invent causes."
 )
 
+# The only judge. Named, and never a member of the comparison set.
+JUDGE_NAME = CLOUD_REFERENCE_MODEL
+_JUDGE_TAGS = {
+    CLOUD_REFERENCE_MODEL,
+    "claude-sonnet-5.5",
+    "anthropic/claude-sonnet-5.5",
+}
+
+
+def is_judge_model(tag: str | None) -> bool:
+    """True for the named cloud judge, including its OpenRouter slug."""
+    return (tag or "").strip() in _JUDGE_TAGS
+
 
 def resolve_judge_models(
     *,
-    pulled: list[str] | set[str],
-    pack_model: str | None,
+    pulled: list[str] | set[str] | None = None,
+    pack_model: str | None = None,
     preferred: list[str] | None = None,
 ) -> list[str]:
-    """All pulled judge tags distinct from the pack model (multi-judge panel).
+    """The named cloud judge only. It is not chosen from the comparison set.
 
-    Order: preferred shortlist first, then any other pulled non-pack tag.
-    Never includes the pack model (no self-judge).
+    ``pulled``, ``pack_model``, and ``preferred`` are ignored. Local tags are
+    never judges, so a pulled compare model cannot score itself.
     """
-    available = {str(t).strip() for t in pulled if str(t).strip()}
-    pack = (pack_model or "").strip() or None
-    shortlist = list(preferred) if preferred is not None else list(DEFAULT_JUDGE_MODELS)
-    ordered: list[str] = []
-    seen: set[str] = set()
-
-    def _ok(tag: str) -> bool:
-        return bool(tag) and tag in available and tag != pack
-
-    for tag in shortlist:
-        tag = (tag or "").strip()
-        if _ok(tag) and tag not in seen:
-            seen.add(tag)
-            ordered.append(tag)
-    # Keep resolve_judge_model's old "any pulled" escape hatch for sparse installs.
-    for tag in JUDGE_FALLBACK_MODELS:
-        tag = (tag or "").strip()
-        if _ok(tag) and tag not in seen:
-            seen.add(tag)
-            ordered.append(tag)
-    return ordered
+    _ = (pulled, pack_model, preferred)
+    return [JUDGE_NAME]
 
 
 def resolve_judge_model(
     *,
-    pulled: list[str] | set[str],
-    pack_model: str | None,
-    preferred: str = DEFAULT_JUDGE_MODEL,
-) -> str | None:
-    """Pick the primary judge tag (first of the multi-judge panel)."""
-    panel = resolve_judge_models(
-        pulled=pulled,
-        pack_model=pack_model,
-        preferred=[preferred, *DEFAULT_JUDGE_MODELS],
-    )
-    return panel[0] if panel else None
+    pulled: list[str] | set[str] | None = None,
+    pack_model: str | None = None,
+    preferred: str | None = None,
+) -> str:
+    """The named cloud judge. Always returned, and never a compare candidate."""
+    _ = (pulled, pack_model, preferred)
+    return JUDGE_NAME
 
 
 def resolve_compare_models(
@@ -113,7 +112,7 @@ def resolve_compare_models(
     ordered: list[str] = []
     for tag in base:
         tag = (tag or "").strip()
-        if not tag or tag in seen or tag == "stub":
+        if not tag or tag in seen or tag == "stub" or is_judge_model(tag):
             continue
         seen.add(tag)
         ordered.append(tag)
@@ -124,7 +123,9 @@ def resolve_compare_models(
     payload = list_ollama_models(host or DEFAULT_OLLAMA_HOST)
     if not payload.get("available"):
         # Host down: still return primary-only so generate can proceed without compare noise.
-        return [primary] if primary else []
+        if primary and not is_judge_model(primary):
+            return [primary]
+        return []
 
     names = {str(m.get("name") or "") for m in payload.get("models") or []}
     # Also accept bare name matching name:latest
@@ -181,7 +182,12 @@ def score_model_on_pack(
         notes.append(f"param extract failed: {exc}")
         predicted = {}
 
-    param_grade = grade_parameters_binary(predicted, parameter_key)
+    description = " ".join(
+        part.strip() for part in (description_fi or "", description_en or "") if part and part.strip()
+    )
+    param_grade = grade_parameters_binary(
+        predicted, parameter_key, description=description or None
+    )
 
     answers: dict[str, str] = {}
     for probe in DEFAULT_PROBES:
@@ -224,56 +230,86 @@ def score_model_on_pack(
         panel_specs = [(judge_model, judge_adapter)]
 
     panel_rows: list[dict[str, Any]] = []
-    for j_tag, j_adapter in panel_specs:
-        if not interpretation.strip():
-            break
-        try:
-            jg = run_llm_judge(
-                j_adapter,
-                question=question,
-                answer=interpretation,
-                pack_summary=pack_summary,
-            )
-            j_score = jg.score
-            j_notes = jg.notes or ""
-            j_axes = {k: float(v) for k, v in (jg.per_field or {}).items()}
-            # Code grounding beats a generous LLM judge on invented amounts.
-            if "ungrounded" in (interp_grade.notes or "") and j_score is not None:
-                j_score = min(float(j_score), 0.45)
-                for axis in ("factual", "no_invented_causes"):
-                    if axis in j_axes:
-                        j_axes[axis] = min(float(j_axes[axis]), 0.4)
-                j_notes = (
-                    (j_notes + "; ").lstrip("; ")
-                    + "capped: code found ungrounded amounts"
-                ).strip("; ")
-            panel_rows.append(
-                {
-                    "judge_model": j_tag,
-                    "score": j_score,
-                    "axes": j_axes,
-                    "notes": j_notes,
+    if interpretation.strip():
+        for j_tag, j_adapter in panel_specs:
+            # The judge is the named cloud model, never a compared candidate.
+            named = JUDGE_NAME if is_judge_model(j_tag) or not j_tag else j_tag
+            if is_judge_model(model):
+                continue
+            try:
+                jg = run_llm_judge(
+                    j_adapter,
+                    question=question,
+                    answer=interpretation,
+                    pack_summary=pack_summary,
+                )
+                if judge_call_failed(jg):
+                    panel_rows.append(
+                        {
+                            "judge_model": named,
+                            "score": 0.0,
+                            "axes": {},
+                            "notes": jg.notes or "judge failed",
+                            "status": "failed",
+                            "included_in_average": False,
+                        }
+                    )
+                    notes.append(f"judge {named} failed")
+                    continue
+                j_score = jg.score
+                j_notes = jg.notes or ""
+                j_axes = {
+                    k: float(v)
+                    for k, v in (jg.per_field or {}).items()
+                    if k != "failed"
                 }
-            )
-            if j_notes:
-                score_why.append(f"judge[{j_tag}]: {j_notes}")
-        except Exception as exc:  # noqa: BLE001
-            notes.append(f"judge {j_tag} failed: {exc}")
-            panel_rows.append(
-                {
-                    "judge_model": j_tag,
-                    "score": None,
-                    "axes": {},
-                    "notes": f"failed: {exc}",
-                }
-            )
+                if "ungrounded" in (interp_grade.notes or "") and j_score is not None:
+                    j_score = min(float(j_score), 0.45)
+                    for axis in ("factual", "no_invented_causes"):
+                        if axis in j_axes:
+                            j_axes[axis] = min(float(j_axes[axis]), 0.4)
+                    j_notes = (
+                        (j_notes + "; ").lstrip("; ")
+                        + "capped: code found ungrounded amounts"
+                    ).strip("; ")
+                panel_rows.append(
+                    {
+                        "judge_model": named,
+                        "score": coerce_score(j_score),
+                        "axes": j_axes,
+                        "notes": j_notes,
+                        "status": "ok",
+                        "included_in_average": True,
+                    }
+                )
+                if j_notes:
+                    score_why.append(f"judge[{named}]: {j_notes}")
+            except Exception as exc:  # noqa: BLE001
+                timed_out = is_timeout_text(str(exc)) or isinstance(exc, TimeoutError)
+                notes.append(f"judge {named} failed: {exc}")
+                panel_rows.append(
+                    {
+                        "judge_model": named,
+                        "score": 0.0,
+                        "axes": {},
+                        "notes": f"failed: {exc}",
+                        "status": "timeout" if timed_out else "failed",
+                        "timeout": timed_out,
+                        "included_in_average": False,
+                    }
+                )
 
-    scored = [float(p["score"]) for p in panel_rows if p.get("score") is not None]
-    judge_score: float | None = round(sum(scored) / len(scored), 4) if scored else None
-    primary = panel_rows[0] if panel_rows else None
-    judge_model_out = (
-        primary["judge_model"] if primary else judge_model
+    judge_stats = aggregate_judge_panel(panel_rows)
+    judge_score = judge_stats["avg"]
+    primary = next(
+        (cell for cell in panel_rows if cell.get("included_in_average")),
+        panel_rows[0] if panel_rows else None,
     )
+    judge_model_out = JUDGE_NAME if panel_rows or judge_model else (judge_model or None)
+    if panel_rows:
+        judge_model_out = str(panel_rows[0]["judge_model"])
+    elif judge_model:
+        judge_model_out = JUDGE_NAME if is_judge_model(judge_model) else judge_model
     judge_notes = primary["notes"] if primary else ""
     judge_axes = dict(primary["axes"]) if primary else {}
 
@@ -299,13 +335,30 @@ def score_model_on_pack(
         "probe_answers": answers,
         "parameter_field_scores": dict(param_grade.per_field or {}),
         "judge_model": judge_model_out,
+        "judge_name": JUDGE_NAME,
         "judge_score": judge_score,
         "judge_axes": judge_axes,
         "judge_notes": judge_notes,
         "judge_panel": panel_rows,
+        "failed_judge_count": judge_stats["failed_judge_count"],
         "score_rationale": "; ".join(score_why) if score_why else "",
         "notes": "; ".join(notes) if notes else "",
     }
+    for score_key in (
+        "parameter_score",
+        "reading_score",
+        "mom_score",
+        "interpretation_score",
+        "fi_quality_score",
+    ):
+        row[score_key] = coerce_score(row.get(score_key))
+    model_notes = [part for part in notes if not str(part).startswith("judge ")]
+    timed_out = any(is_timeout_text(part) for part in model_notes)
+    row["status"] = "timeout" if timed_out else "ok"
+    row["timeout"] = timed_out
+    row["excluded_from_ranking"] = timed_out
+    if timed_out and "timeout" not in row["notes"]:
+        row["notes"] = (row["notes"] + "; timeout").strip("; ")
     row["composite_score"] = _composite(row)
     return row
 
@@ -322,6 +375,7 @@ def run_model_comparison(
     timeout_s: float | None = None,
     out_dir: Path | None = None,
     on_progress: Any | None = None,
+    judge_adapter: LlmAdapter | None = None,
 ) -> dict[str, Any]:
     """
     Score each model on the same code-built pack.
@@ -338,53 +392,28 @@ def run_model_comparison(
     else:
         desc_en = text or desc_en
 
+    # The judge is named and is not scored as one of the compared models.
+    models = [tag for tag in models if not is_judge_model(tag)]
     rows: list[dict[str, Any]] = []
     skipped: list[dict[str, str]] = []
     n = max(len(models), 1)
 
+    judge_models_used = resolve_judge_models()
+    judge_model_used = JUDGE_NAME
     judge_panel_adapters: list[tuple[str, LlmAdapter]] = []
-    judge_models_used: list[str] = []
-    judge_model_used: str | None = None
     judge_skip: str | None = None
-    try:
-        tags_payload = list_ollama_models(host or DEFAULT_OLLAMA_HOST)
-        pulled = [
-            str(m.get("name") or "").strip()
-            for m in (tags_payload.get("models") or [])
-            if str(m.get("name") or "").strip()
-        ]
-        judge_models_used = resolve_judge_models(
-            pulled=pulled,
-            pack_model=pack_model or DEFAULT_OLLAMA_MODEL,
-            preferred=list(DEFAULT_JUDGE_MODELS),
-        )
-        judge_model_used = judge_models_used[0] if judge_models_used else None
-        for j_tag in judge_models_used:
-            judge_panel_adapters.append(
-                (
-                    j_tag,
-                    get_adapter(
-                        "ollama",
-                        fallback_stub=False,
-                        model=j_tag,
-                        host=host or DEFAULT_OLLAMA_HOST,
-                        timeout_s=timeout_s,
-                    ),
-                )
-            )
-        if not judge_models_used:
-            if not tags_payload.get("available"):
-                judge_skip = "judge unavailable: Ollama host down"
-            else:
-                judge_skip = (
-                    f"no separate judge tag pulled (pack={pack_model or DEFAULT_OLLAMA_MODEL}; "
-                    f"shortlist={', '.join(DEFAULT_JUDGE_MODELS)})"
-                )
-    except Exception as exc:  # noqa: BLE001
-        judge_skip = f"judge unavailable: {exc}"
-        judge_panel_adapters = []
-        judge_models_used = []
-        judge_model_used = None
+    if judge_adapter is not None:
+        judge_panel_adapters = [(JUDGE_NAME, judge_adapter)]
+    elif cloud_reference_enabled():
+        try:
+            judge_panel_adapters = [
+                (JUDGE_NAME, build_cloud_adapter(model=JUDGE_NAME))
+            ]
+        except Exception as exc:  # noqa: BLE001
+            judge_skip = f"judge {JUDGE_NAME} unavailable: {exc}"
+    else:
+        # Off by default. Do not call a local model and do not open a live request.
+        judge_skip = CLOUD_JUDGE_OFF_REASON
 
     for i, tag in enumerate(models):
         if on_progress is not None:
@@ -419,50 +448,77 @@ def run_model_comparison(
                 )
             )
         except Exception as exc:  # noqa: BLE001
-            skipped.append({"model": tag, "reason": str(exc)})
+            if is_timeout_text(str(exc)) or isinstance(exc, TimeoutError):
+                rows.append(
+                    {
+                        "model": tag,
+                        "status": "timeout",
+                        "timeout": True,
+                        "excluded_from_ranking": True,
+                        "parameter_score": 0.0,
+                        "reading_score": 0.0,
+                        "mom_score": 0.0,
+                        "interpretation_score": 0.0,
+                        "fi_quality_score": 0.0,
+                        "judge_model": JUDGE_NAME,
+                        "judge_name": JUDGE_NAME,
+                        "judge_score": None,
+                        "failed_judge_count": 0,
+                        "notes": "timeout",
+                        "composite_score": 0.0,
+                    }
+                )
+            else:
+                skipped.append({"model": tag, "reason": str(exc)})
 
+    rankable = [row for row in rows if not excluded_from_ranking(row)]
     recommended = None
-    if rows:
-        recommended = max(rows, key=lambda r: float(r.get("composite_score") or 0.0))["model"]
+    if rankable:
+        recommended = max(
+            rankable, key=lambda r: float(r.get("composite_score") or 0.0)
+        )["model"]
 
-    # Per-judge mean across subjects — which judge is harsher / more generous.
     judge_dashboard: list[dict[str, Any]] = []
     for j_tag in judge_models_used:
-        cell_scores: list[float] = []
-        for row in rows:
-            for cell in row.get("judge_panel") or []:
-                if cell.get("judge_model") == j_tag and cell.get("score") is not None:
-                    cell_scores.append(float(cell["score"]))
+        cells = [
+            cell
+            for row in rows
+            for cell in (row.get("judge_panel") or [])
+            if cell.get("judge_model") == j_tag
+        ]
+        stats = aggregate_judge_panel(cells)
         judge_dashboard.append(
             {
                 "judge_model": j_tag,
-                "mean_score": (
-                    round(sum(cell_scores) / len(cell_scores), 4) if cell_scores else None
-                ),
-                "n_scored": len(cell_scores),
+                "mean_score": stats["avg"],
+                "n_scored": stats["n_scored"],
+                "failed_judge_count": stats["failed_judge_count"],
                 "is_primary": j_tag == judge_model_used,
             }
         )
 
     payload: dict[str, Any] = {
-        "version": 3,
+        "version": 4,
         "principle": "code calculates; models extract/interpret only",
         "pack_model": pack_model or DEFAULT_OLLAMA_MODEL,
         "judge_model": judge_model_used,
+        "judge_name": JUDGE_NAME,
+        "judge_in_comparison_set": False,
         "judge_models": judge_models_used,
         "judge_dashboard": judge_dashboard,
+        "failed_judge_count": sum(int(row.get("failed_judge_count") or 0) for row in judge_dashboard),
         "judge_role": (
-            "Separate models (never the pack model) each score every interpretation for "
-            "factual / understandable / no_invented_causes against the same code figures. "
-            "judge_score on a row is the mean across the judge panel. Never stubbed; "
-            "skipped when only the pack tag is pulled."
+            f"The only judge is {JUDGE_NAME}. It is named and is not in the comparison "
+            "set. Failed judges score 0 and are left out of the average; the failed "
+            "count is reported. Timeouts are marked and left out of the ranking. "
+            "The judge stays off unless the cloud bench flag and a key are set."
         ),
         "judge_skipped": judge_skip,
         "models": rows,
         "skipped": skipped,
         "recommended_model": recommended,
         "shortlist_default": list(DEFAULT_COMPARE_MODELS),
-        "judge_shortlist_default": list(DEFAULT_JUDGE_MODELS),
+        "judge_shortlist_default": [JUDGE_NAME],
         "fi_band_legend": {
             "high": "≥ 0.75",
             "mid": "0.40–0.75",

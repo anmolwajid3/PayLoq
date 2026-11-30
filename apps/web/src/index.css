@@ -400,6 +400,18 @@ textarea {
   vertical-align: middle;
 }
 
+.pill-timeout {
+  display: inline-block;
+  margin-left: 0.45rem;
+  padding: 0.1rem 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: var(--radius);
+  background: rgba(183, 28, 28, 0.12);
+  color: #7f1d1d;
+  vertical-align: middle;
+}
+
 .row-recommended td {
   background: rgba(46, 125, 50, 0.06);
 }
