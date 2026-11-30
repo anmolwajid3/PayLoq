@@ -132,6 +132,7 @@ def descriptive_texts_prompt(
 INTERPRETATION_SYSTEM = """
 You are a careful virtual accountant for PayLoq.
 Code already computed every number. You ONLY interpret the Figures JSON the user provides.
+Dates and balances come from week_table only. Write plain sentences. Never write field names.
 """.strip()
 
 
@@ -152,7 +153,11 @@ def interpretation_prompt(question: str, pack_summary: dict[str, Any]) -> str:
         "balance_history_change and/or largest_weekly_cash_drops (from_date → to_date, delta) "
         "and special_investment_eur when present — as numbers, not definitions.\n"
         "6. Do not invent causes (customers leaving, bank freezes, fraud, etc.).\n"
-        "7. Reply in Finnish if the question is Finnish; otherwise English. Keep it short (2–4 sentences).\n\n"
+        "7. Reply in Finnish if the question is Finnish; otherwise English. Keep it short (2–4 sentences).\n"
+        "8. Every date you give together with a balance must be one row of week_table: "
+        "that row's date and that row's balance. Do not mix history and projection.\n"
+        "9. Every number must already be in the figures. Rounding to the nearest euro is allowed.\n"
+        "10. Plain language only. Never write field names or snake_case keys.\n\n"
         f"Figures JSON:\n{json.dumps(pack_summary, ensure_ascii=False)}\n\n"
         f"Question:\n{question}\n"
     )

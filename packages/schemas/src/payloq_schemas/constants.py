@@ -8,6 +8,8 @@ CORPORATE_TAX_RATE: float = 0.20
 
 # SRS DR-02 / VR: money to the cent.
 MONEY_TOLERANCE_EUR: float = 0.02
+# E-10: an answer may round a figure to the nearest euro.
+ANSWER_ROUNDING_TOLERANCE: float = 0.5
 
 SOFTWARE_VERSION: str = "0.1.0"
 

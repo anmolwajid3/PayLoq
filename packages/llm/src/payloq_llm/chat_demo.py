@@ -8,6 +8,8 @@ from typing import Any, Literal
 from payloq_schemas.models import ScenarioPack
 
 from payloq_llm.adapters import FallbackAdapter, LlmAdapter, get_adapter
+from payloq_llm.answer_checker import figures_for_answer, require_displayable_answer
+from payloq_llm.answer_model import require_named_model
 from payloq_llm.defaults import DEFAULT_OLLAMA_HOST, DEFAULT_OLLAMA_MODEL
 
 DemoPresetId = Literal["cash_drop", "cash_negative"]
@@ -167,6 +169,18 @@ def build_chat_figures(pack: ScenarioPack) -> dict[str, Any]:
         "open_purchase_sum": round(open_purch, 2),
         "overdue_sales_sum": round(overdue_sales, 2),
         "overdue_sales_label": "Overdue sales (assumed week-1 inflow)",
+        "history_week_table": [
+            {"week": point.week, "date": point.date, "balance": point.balance}
+            for point in hist
+        ],
+        "projection_week_table": [
+            {"week": week.week, "date": week.week_end, "balance": week.projected_balance}
+            for week in cash.projection_from_open_invoices
+        ],
+        "week_table": [
+            {"week": point.week, "date": point.date, "balance": point.balance}
+            for point in hist
+        ],
         "special_investment_eur": params.special_investment_eur,
         "target_cash_at_end_eur": params.target_cash_at_end_eur,
         "target_cash_label": "Target cash (reference only)",
@@ -201,7 +215,8 @@ def build_chat_figures(pack: ScenarioPack) -> dict[str, Any]:
             "All figures above are produced by code from parameters.",
             "Projection excludes payroll/tax/recurring costs; overdue sales assumed paid in week 1.",
             "Do not invent external causes (customers leaving, bank freezes, fraud, etc.).",
-            "Never define terms; cite concrete dates/weeks and EUR amounts from these figures only.",
+            "Dates and balances come from week_table only. Do not mix in another week table.",
+            "Never write field names. Use plain sentences and figures from this object only.",
             "If cash dropped, cite balance_history_change / mom_cash_change / largest_weekly_cash_drops / special_investment_eur.",
             "If asked when cash goes negative, cite first_negative_date and first_negative_balance "
             "(or first_negative_projection_week + week_end + balance). If null, say it does not go negative.",
@@ -216,6 +231,7 @@ class ChatDemoResult:
     figures: dict[str, Any]
     preset: str | None
     llm_adapter: str
+    llm_model: str
     fallback_note: str | None
     metrics: dict[str, Any] | None
 
@@ -239,7 +255,7 @@ def run_chat_demo(
     Code builds `figures`; the adapter only interprets them.
     """
     q, preset_id = resolve_question(question=question, preset=preset, language=language)
-    figures = build_chat_figures(pack)
+    figures = figures_for_answer(build_chat_figures(pack), q)
     used = adapter or get_adapter(
         llm,
         fallback_stub=not no_fallback_stub,
@@ -250,24 +266,35 @@ def run_chat_demo(
     answer = used.interpret_figures(q, figures)
     fallback_note = None
     adapter_name = getattr(used, "name", llm)
+    model_name = getattr(used, "model", None)
     if isinstance(used, FallbackAdapter):
         if used.used_fallback:
             fallback_note = used.last_fallback_reason
-            # Labelling rule: stub answers never show a model name.
             if getattr(used.fallback, "name", None) == "stub":
                 adapter_name = "stub"
+                model_name = "stub"
             else:
                 adapter_name = f"{used.primary.name}->{getattr(used.fallback, 'name', 'fallback')}"
+                model_name = getattr(used.fallback, "model", None) or model_name
         else:
             adapter_name = used.primary.name
+            model_name = getattr(used.primary, "model", None) or model_name
     elif adapter_name == "stub" or llm == "stub":
         adapter_name = "stub"
+        model_name = model_name or "stub"
+    adapter_name, model_name = require_named_model(
+        str(adapter_name),
+        None if model_name is None else str(model_name),
+    )
+    # E-12: checker runs before the answer can be returned for display.
+    answer = require_displayable_answer(answer, figures)
     return ChatDemoResult(
         question=q,
         answer=answer,
         figures=figures,
         preset=preset_id,
         llm_adapter=adapter_name,
+        llm_model=model_name,
         fallback_note=fallback_note,
         metrics=getattr(used, "last_call_metrics", None),
     )

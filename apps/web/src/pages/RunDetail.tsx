@@ -9,6 +9,7 @@ import { ChatDemo } from "../components/ChatDemo";
 import { SoftWarnings, ValidationPanel } from "../components/SoftWarnings";
 import { fmtEur } from "../lib/format";
 import { resolveFieldSummary } from "../lib/fieldSummary";
+import { formatLlmLabel } from "../lib/llmLabel";
 import { t } from "../i18n";
 
 function normText(s: string | null | undefined): string {
@@ -104,11 +105,7 @@ export function RunDetailPage() {
   const showFromText = Boolean(fromText) && !fromTextDupesDescription;
   const showDescription = Boolean(descFi || descEn);
 
-  const llmLabel = run
-    ? run.llm_model
-      ? `${run.llm_adapter} · ${run.llm_model}`
-      : run.llm_adapter
-    : "";
+  const llmLabel = run ? formatLlmLabel(run.llm_adapter, run.llm_model) : "";
 
   return (
     <div className={run?.status === "ok" ? "run-layout" : undefined}>
@@ -123,7 +120,8 @@ export function RunDetailPage() {
               <div>
                 <h1>Run #{run.id}</h1>
                 <p>
-                  {run.source} · LLM {llmLabel}
+                  {run.source}
+                  {llmLabel ? ` · LLM ${llmLabel}` : ""}
                   {run.llm_fallback_note ? ` (${run.llm_fallback_note})` : ""}
                 </p>
               </div>

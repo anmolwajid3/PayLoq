@@ -409,20 +409,6 @@ class StubLlmAdapter(LlmAdapter):
 
     def interpret_figures(self, question: str, pack_summary: dict[str, Any]) -> str:
         t0 = time.perf_counter()
-        cash = pack_summary.get("cash_end")
-        neg = pack_summary.get("first_negative_projection_week")
-        neg_date = pack_summary.get("first_negative_projection_week_end")
-        neg_bal = pack_summary.get("first_negative_projection_balance")
-        first_neg_date = pack_summary.get("first_negative_date") or neg_date
-        first_neg_bal = pack_summary.get("first_negative_balance")
-        if first_neg_bal is None:
-            first_neg_bal = neg_bal
-        mom = pack_summary.get("mom_revenue_change")
-        mom_cash = pack_summary.get("mom_cash_change")
-        hist_change = pack_summary.get("balance_history_change")
-        revenue = pack_summary.get("revenue_last")
-        invest = pack_summary.get("special_investment_eur")
-        drops = pack_summary.get("largest_weekly_cash_drops") or []
         currency = pack_summary.get("currency") or "EUR"
         q_l = question.lower()
         is_neg_q = any(
@@ -435,43 +421,92 @@ class StubLlmAdapter(LlmAdapter):
                 "goes negative",
             )
         )
-        is_drop_q = any(k in q_l for k in ("laski", "drop", "miksi", "why", "laske"))
-
-        # Preset-style questions: lead with figure citations, never definitions.
         fi_q = any(ch in q_l for ch in ("ä", "ö", "å")) or any(
             k in q_l for k in ("kassa", "milloin", "miksi", "negatiiv")
         )
+
+        def money(value: Any) -> str | None:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return None
+            return f"{float(value):.2f}"
+
+        def cash_sentence() -> str:
+            text = money(pack_summary.get("cash_end"))
+            if text is None:
+                return "[stub] No period-end cash figure was provided."
+            return (
+                f"[stub] Cash at period end: {text} {currency}. "
+                f"Kassasaldo kauden lopussa: {text} {currency}."
+            )
+
+        def grounded_extras() -> list[str]:
+            lines: list[str] = []
+            for key, label in (
+                ("balance_history_change", "Cash moved by"),
+                ("mom_cash_change", "Cash changed from the previous month by"),
+                ("special_investment_eur", "The special investment is"),
+                ("revenue_last", "Last month revenue is"),
+                ("mom_revenue_change", "Revenue changed from the previous month by"),
+            ):
+                text = money(pack_summary.get(key))
+                if text is None:
+                    continue
+                if key == "special_investment_eur" and float(pack_summary.get(key) or 0) == 0:
+                    continue
+                lines.append(f"{label} {text} {currency}.")
+            drops = pack_summary.get("largest_weekly_cash_drops") or []
+            if drops and isinstance(drops, list):
+                text = money(drops[0].get("delta") if isinstance(drops[0], dict) else None)
+                if text is not None:
+                    lines.append(f"The largest weekly move was {text} {currency}.")
+            return lines
+
         if is_neg_q:
-            if first_neg_date is not None and first_neg_bal is not None:
+            table = pack_summary.get("week_table") or []
+            target = pack_summary.get("first_negative_date")
+            row = None
+            if target:
+                for item in table:
+                    if isinstance(item, dict) and item.get("date") == target and "balance" in item:
+                        row = item
+                        break
+            if row is None:
+                for item in table:
+                    if not isinstance(item, dict) or "balance" not in item:
+                        continue
+                    try:
+                        if float(item["balance"]) < 0:
+                            row = item
+                            break
+                    except (TypeError, ValueError):
+                        continue
+            cash_txt = money(pack_summary.get("cash_end"))
+            if row is not None:
+                bal = money(row.get("balance"))
+                date = row.get("date")
                 if fi_q:
-                    week_bit = f" (viikko {neg})" if neg is not None else ""
                     out = (
-                        f"[stub] Kassa menee ensimmäisen kerran negatiiviseksi "
-                        f"{first_neg_date}{week_bit}, saldo {first_neg_bal} {currency}. "
-                        f"Kauden lopun kassa on {cash} {currency}."
+                        f"[stub] Kassa menee ensimmäisen kerran negatiiviseksi {date}, "
+                        f"saldo {bal} {currency}."
                     )
                 else:
-                    week_bit = f" (week {neg})" if neg is not None else ""
                     out = (
-                        f"[stub] Cash first goes negative on {first_neg_date}{week_bit}, "
-                        f"with balance {first_neg_bal} {currency}. "
-                        f"Period-end cash is {cash} {currency}."
+                        f"[stub] Cash first goes negative on {date}, "
+                        f"with balance {bal} {currency}."
                     )
-            elif "first_negative_projection_week" in pack_summary or "first_negative_date" in pack_summary:
-                if fi_q:
-                    out = (
-                        f"[stub] Annettujen lukujen mukaan kassa ei mene negatiiviseksi. "
-                        f"Kauden lopun kassa on {cash} {currency}."
-                    )
-                else:
-                    out = (
-                        f"[stub] The pack figures do not show cash going negative. "
-                        f"Period-end cash is {cash} {currency}."
-                    )
-            else:
+                if cash_txt is not None:
+                    out += f" Period-end cash is {cash_txt} {currency}."
+            elif fi_q:
+                tail = f" Kauden lopun kassa on {cash_txt} {currency}." if cash_txt else ""
                 out = (
-                    f"[stub] No negative-cash figures were provided. "
-                    f"Period-end cash is {cash} {currency}."
+                    "[stub] Annettujen lukujen mukaan kassa ei mene negatiiviseksi."
+                    f"{tail}"
+                )
+            else:
+                tail = f" Period-end cash is {cash_txt} {currency}." if cash_txt else ""
+                out = (
+                    "[stub] The pack figures do not show cash going negative."
+                    f"{tail}"
                 )
             self._record(
                 latency_ms=(time.perf_counter() - t0) * 1000,
@@ -480,88 +515,8 @@ class StubLlmAdapter(LlmAdapter):
             )
             return out
 
-        if is_drop_q:
-            lines = [
-                f"[stub] Kysymys / Question: {question}",
-                f"Kassasaldo kauden lopussa / Cash at period end: {cash} {currency}",
-            ]
-            if hist_change is not None:
-                hist_from = pack_summary.get("balance_history_first_date")
-                hist_to = pack_summary.get("balance_history_last_date")
-                span = (
-                    f" ({hist_from} → {hist_to})"
-                    if hist_from and hist_to
-                    else ""
-                )
-                lines.append(
-                    f"Kassahistorian muutos{span} / Balance-history change: "
-                    f"{hist_change} {currency}"
-                )
-            if mom_cash is not None:
-                lines.append(
-                    f"Kassan MoM-muutos / MoM cash change: {mom_cash} {currency}"
-                )
-            if invest:
-                lines.append(
-                    f"Erityisinvestointi (parametri) / Special investment: {invest} {currency}"
-                )
-            if drops:
-                top = drops[0]
-                lines.append(
-                    "Suurin viikkomuutos historiassa / Largest weekly history move: "
-                    f"{top.get('from_date')} → {top.get('to_date')}: "
-                    f"{top.get('delta')} {currency}"
-                )
-            lines.append(
-                "Huom: stub-vastaus; luvut tulevat koodista — ei määritelmiä."
-            )
-            out = "\n".join(lines)
-            self._record(
-                latency_ms=(time.perf_counter() - t0) * 1000,
-                tokens_in=max(1, len(question) // 4),
-                tokens_out=max(1, len(out) // 4),
-            )
-            return out
-
-        lines = [
-            f"[stub] Kysymys / Question: {question}",
-            f"Kassasaldo kauden lopussa / Cash at period end: {cash} {currency}",
-        ]
-        if revenue is not None:
-            lines.append(
-                f"Viimeisimmän kuukauden liikevaihto / Last-month revenue: {revenue} {currency}"
-            )
-        if mom is not None:
-            lines.append(f"Liikevaihdon MoM-muutos / MoM revenue change: {mom} {currency}")
-        if mom_cash is not None:
-            lines.append(f"Kassan MoM-muutos / MoM cash change: {mom_cash} {currency}")
-        if hist_change is not None:
-            lines.append(
-                f"Kassahistorian muutos (alku→loppu) / Balance-history change: "
-                f"{hist_change} {currency}"
-            )
-        if invest:
-            lines.append(
-                f"Erityisinvestointi (parametri) / Special investment: {invest} {currency}"
-            )
-        if neg:
-            lines.append(
-                "Ennuste menee negatiiviseksi viikolla / Projection turns negative in week: "
-                f"{neg}"
-                + (
-                    f" ({neg_date}, saldo/balance {neg_bal} {currency})"
-                    if neg_date is not None
-                    else ""
-                )
-            )
-        elif "first_negative_projection_week" in pack_summary and neg is None:
-            lines.append(
-                "Ennuste ei mene negatiiviseksi annetuilla luvuilla / Projection stays non-negative."
-            )
-        lines.append(
-            "Huom: tämä on stub-vastaus; kielimalli ei keksi syitä — luvut tulevat koodista."
-        )
-        out = "\n".join(lines)
+        lines = [cash_sentence(), *grounded_extras(), "The amounts above come from the figures."]
+        out = " ".join(lines)
         self._record(
             latency_ms=(time.perf_counter() - t0) * 1000,
             tokens_in=max(1, len(question) // 4),

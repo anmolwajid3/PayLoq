@@ -5,6 +5,7 @@ import type { Lang } from "../i18n";
 import { t } from "../i18n";
 import { fmtEur } from "./format";
 import { resolveFieldSummary } from "./fieldSummary";
+import { formatLlmLabel } from "./llmLabel";
 
 type Series = { label: string; values: number[]; color: [number, number, number] };
 
@@ -188,12 +189,12 @@ export function buildRunPdf(run: Run, lang: Lang): jsPDF {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(90, 90, 90);
-  const llmLabel = run.llm_model ? `${run.llm_adapter} · ${run.llm_model}` : run.llm_adapter;
+  const llmLabel = formatLlmLabel(run.llm_adapter, run.llm_model);
   const created = run.created_at
     ? new Date(run.created_at).toLocaleString(lang === "fi" ? "fi-FI" : "en-IE")
     : "";
   doc.text(
-    `${run.source} · LLM ${llmLabel}${created ? ` · ${created}` : ""}`,
+    `${run.source}${llmLabel ? ` · LLM ${llmLabel}` : ""}${created ? ` · ${created}` : ""}`,
     MARGIN,
     y,
   );

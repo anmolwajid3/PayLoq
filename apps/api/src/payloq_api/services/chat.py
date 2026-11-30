@@ -7,6 +7,7 @@ from typing import Any
 
 from payloq_api.config import Settings
 from payloq_api.models import GenerationRun
+from payloq_llm.answer_model import require_named_model, resolve_configured_model
 from payloq_llm.chat_demo import (
     ChatDemoResult,
     build_chat_figures,
@@ -29,24 +30,30 @@ def resolve_run_chat_llm(
     *,
     llm_override: str | None = None,
     ollama_model_override: str | None = None,
-) -> tuple[str, str | None]:
+) -> tuple[str, str]:
     """
     Pick adapter + model for chat.
 
-    UI omits overrides → reuse the run's generate-time adapter/model.
-    Tests/CLI may pass ``llm_override`` (e.g. stub without Ollama).
+    Preset questions and free-form questions both call this. The names are the
+    real adapter and model. A missing model is an error.
+    Tests may pass ``llm_override="stub"``.
     """
-    if llm_override:
+    if llm_override == "stub":
+        return require_named_model("stub", "stub")
+    if llm_override == "ollama":
         model = ollama_model_override or run.llm_model or settings.ollama_model or DEFAULT_OLLAMA_MODEL
-        return llm_override, model if llm_override == "ollama" else None
+        return require_named_model("ollama", model)
+    if llm_override:
+        raise ValueError(f"Unknown LLM adapter: {llm_override}")
 
-    adapter = (run.llm_adapter or "none").split("->")[0].strip().lower()
+    adapter = (run.llm_adapter or "").split("->")[0].strip().lower()
     if adapter == "stub":
-        return "stub", None
-    if adapter == "ollama":
-        return "ollama", run.llm_model or settings.ollama_model or DEFAULT_OLLAMA_MODEL
-    # Preset runs (adapter none): use configured Ollama default — UI has no LLM picker.
-    return "ollama", run.llm_model or settings.ollama_model or DEFAULT_OLLAMA_MODEL
+        return require_named_model("stub", "stub")
+    if adapter in {"", "none"}:
+        # Legacy rows: same configured model a from-text answer would use.
+        return resolve_configured_model(settings)
+    model = ollama_model_override or run.llm_model or settings.ollama_model or DEFAULT_OLLAMA_MODEL
+    return require_named_model(adapter, model)
 
 
 def load_pack_from_run(run: GenerationRun) -> ScenarioPack:
@@ -86,16 +93,18 @@ def chat_on_run(
         llm_override=llm,
         ollama_model_override=ollama_model,
     )
+    # A missing model is an error. Do not silently answer with another model.
+    block_stub_fallback = no_fallback_stub or resolved_llm != "stub"
     return run_chat_demo(
         pack,
         question=question,
         preset=preset,
         language=language,
         llm=resolved_llm,
-        ollama_model=resolved_model or settings.ollama_model or DEFAULT_OLLAMA_MODEL,
+        ollama_model=resolved_model,
         ollama_host=ollama_host or settings.ollama_host or DEFAULT_OLLAMA_HOST,
         ollama_timeout=settings.ollama_timeout,
-        no_fallback_stub=no_fallback_stub,
+        no_fallback_stub=block_stub_fallback,
     )
 
 
@@ -121,18 +130,14 @@ def suggestions_for_run(
 
 
 def result_to_dict(result: ChatDemoResult, *, llm_model: str | None = None) -> dict[str, Any]:
-    adapter = result.llm_adapter or ""
-    # Labelling: stub answers never carry a model name.
-    if adapter == "stub" or adapter.endswith("->stub") or adapter.startswith("stub"):
-        adapter = "stub"
-        llm_model = None
+    adapter, model = require_named_model(result.llm_adapter, llm_model or result.llm_model)
     return {
         "question": result.question,
         "answer": result.answer,
         "figures": result.figures,
         "preset": result.preset,
         "llm_adapter": adapter,
-        "llm_model": llm_model,
+        "llm_model": model,
         "fallback_note": result.fallback_note,
         "metrics": result.metrics,
     }

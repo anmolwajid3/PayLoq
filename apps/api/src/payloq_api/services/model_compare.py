@@ -18,6 +18,7 @@ from payloq_benchmark.judge import run_llm_judge
 from payloq_benchmark.pack_summary import build_pack_summary
 from payloq_benchmark.scorecard import fi_band_label
 from payloq_llm.adapters import LlmAdapter, get_adapter, list_ollama_models
+from payloq_llm.answer_checker import answer_for_display, attach_week_tables, figures_for_answer
 from payloq_llm.defaults import (
     DEFAULT_COMPARE_FINANCE_MODEL,
     DEFAULT_COMPARE_MODELS,
@@ -196,9 +197,10 @@ def score_model_on_pack(
     mom = float(probe_grade.per_field.get("_mom", probe_grade.score))
 
     question = INTERPRET_QUESTION_FI if language == "fi" else INTERPRET_QUESTION_EN
+    shown_figures = figures_for_answer(pack_summary, question)
     interpretation = ""
     try:
-        interpretation = adapter.interpret_figures(question, pack_summary)
+        interpretation = adapter.interpret_figures(question, shown_figures)
     except Exception as exc:  # noqa: BLE001
         notes.append(f"interpret failed: {exc}")
 
@@ -275,6 +277,10 @@ def score_model_on_pack(
     judge_notes = primary["notes"] if primary else ""
     judge_axes = dict(primary["axes"]) if primary else {}
 
+    display, rejected = answer_for_display(interpretation, shown_figures)
+    if rejected:
+        notes.append("answer withheld: " + "; ".join(rejected))
+
     row: dict[str, Any] = {
         "model": model,
         "parameter_score": param_grade.score,
@@ -287,7 +293,8 @@ def score_model_on_pack(
         "fi_quality_score": fi_grade.score,
         "fi_band": fi_band_label(fi_grade.score),
         "latency_ms": round(latency_ms, 1),
-        "interpretation_answer": interpretation,
+        "interpretation_answer": display,
+        "answer_rejected": bool(rejected),
         "predicted_parameters": predicted,
         "probe_answers": answers,
         "parameter_field_scores": dict(param_grade.per_field or {}),
@@ -322,7 +329,7 @@ def run_model_comparison(
     Parameter key = pack.input.parameters_from_language_model (stated + assumed).
     Figures = build_pack_summary(pack). Models only extract/interpret.
     """
-    summary = build_pack_summary(pack)
+    summary = attach_week_tables(build_pack_summary(pack), pack)
     key = pack.input.parameters_from_language_model.model_dump()
     desc_fi = pack.input.scenario_description.fi or text
     desc_en = pack.input.scenario_description.en or text

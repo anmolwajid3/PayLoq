@@ -316,7 +316,7 @@ def test_chat_demo_on_run(client: TestClient):
     assert run.status_code == 200, run.text
     run_id = run.json()["id"]
 
-    # Explicit stub override for CI (preset runs have llm_adapter=none).
+    # Explicit stub override so CI does not call Ollama. The run itself stores a real name.
     chat = client.post(
         f"/api/runs/{run_id}/chat",
         headers=headers,
@@ -365,3 +365,101 @@ def test_chat_demo_on_run(client: TestClient):
     assert "cash_drop" not in refreshed_ids
     assert "cash_negative" not in refreshed_ids
     assert refreshed.json(), "expected dynamic follow-ups from run figures"
+
+
+def test_preset_run_records_a_real_model(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        "payloq_api.services.generate.resolve_configured_model",
+        lambda settings, host=None: ("ollama", "listed-model"),
+    )
+    login = client.post("/api/auth/login", json={"username": "payloq", "password": "payloq"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    run = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={"scenario_slug": "good", "seed": 1, "write_xlsx": False, "compare": False},
+    )
+    assert run.status_code == 200, run.text
+    body = run.json()
+    assert body["llm_adapter"] == "ollama"
+    assert body["llm_model"] == "listed-model"
+    assert body["llm_adapter"] != "none"
+    assert body["llm_model"] != "none"
+
+
+def test_preset_without_a_model_is_an_http_error(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    from payloq_llm.answer_model import ModelUnavailable
+
+    def boom(settings, host=None):
+        _ = (settings, host)
+        raise ModelUnavailable("No model is available.")
+
+    monkeypatch.setattr("payloq_api.services.generate.resolve_configured_model", boom)
+    login = client.post("/api/auth/login", json={"username": "payloq", "password": "payloq"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    run = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={"scenario_slug": "good", "seed": 1, "write_xlsx": False, "compare": False},
+    )
+    assert run.status_code == 503, run.text
+    assert run.json()["detail"] == "No model is available."
+    assert '"none"' not in run.text
+
+
+def test_preset_and_freeform_chat_use_the_same_model(client: TestClient):
+    login = client.post("/api/auth/login", json={"username": "payloq", "password": "payloq"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    run = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={"scenario_slug": "weak", "seed": 2, "write_xlsx": False, "compare": False},
+    )
+    assert run.status_code == 200, run.text
+    stored = run.json()
+    assert stored["llm_adapter"] == "ollama"
+    assert stored["llm_model"]
+    assert stored["llm_model"].lower() != "none"
+    run_id = stored["id"]
+    preset = client.post(
+        f"/api/runs/{run_id}/chat",
+        headers=headers,
+        json={"preset": "cash_drop", "language": "en", "llm": "stub"},
+    )
+    free = client.post(
+        f"/api/runs/{run_id}/chat",
+        headers=headers,
+        json={"question": "What is the ending cash?", "language": "en", "llm": "stub"},
+    )
+    assert preset.status_code == 200, preset.text
+    assert free.status_code == 200, free.text
+    assert preset.json()["llm_adapter"] == free.json()["llm_adapter"] == "stub"
+    assert preset.json()["llm_model"] == free.json()["llm_model"] == "stub"
+    assert "cash_end" not in preset.json()["answer"]
+    assert "cash_end" not in free.json()["answer"]
+
+
+def test_chat_without_a_model_is_an_http_error(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    from payloq_llm.answer_model import ModelUnavailable
+
+    login = client.post("/api/auth/login", json={"username": "payloq", "password": "payloq"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    run = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={"scenario_slug": "good", "seed": 3, "write_xlsx": False, "compare": False},
+    )
+    assert run.status_code == 200, run.text
+    run_id = run.json()["id"]
+
+    def boom(*_args, **_kwargs):
+        raise ModelUnavailable("No model is available.")
+
+    monkeypatch.setattr("payloq_api.routers.runs.resolve_run_chat_llm", boom)
+    for body in (
+        {"preset": "cash_negative", "language": "en"},
+        {"question": "What is the ending cash?", "language": "en"},
+    ):
+        chat = client.post(f"/api/runs/{run_id}/chat", headers=headers, json=body)
+        assert chat.status_code == 503, chat.text
+        assert chat.json()["detail"] == "No model is available."

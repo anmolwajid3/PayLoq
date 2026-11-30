@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 import cross_scenario.checks_b  # noqa: F401 — registers E-01…E-07
+import cross_scenario.checks_c  # noqa: F401 — registers E-08…E-12
 from cross_scenario.suite import (
     CHECK_IDS,
     SEEDS,
@@ -41,7 +42,7 @@ def test_x01_table(request: pytest.FixtureRequest) -> None:
     assert f"{n_scenarios} scenarios x {len(SEEDS)} seeds" in preamble
     assert set(SEEDS) == {1, 2, 3, 42, 99}
     assert result.failures == []
-    implemented = {f"E-{index:02d}" for index in range(1, 8)}
+    implemented = {f"E-{index:02d}" for index in range(1, 13)}
     for (case, check_id), status in result.cells.items():
         if check_id in implemented:
             assert status == "pass", f"{case} {check_id} is {status}"

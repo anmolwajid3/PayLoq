@@ -44,6 +44,8 @@ from payloq_api.services.generate import (
 from payloq_api.services.model_compare import load_comparison
 from payloq_api.services.progress import load_progress
 from payloq_llm.adapters import list_ollama_models
+from payloq_llm.answer_checker import AnswerRejected
+from payloq_llm.answer_model import ModelUnavailable, public_llm_fields
 from payloq_llm.defaults import DEFAULT_COMPARE_MODELS, UI_SUGGESTED_OLLAMA_TAGS
 
 router = APIRouter(tags=["runs"])
@@ -52,12 +54,13 @@ router = APIRouter(tags=["runs"])
 def _run_out(run: GenerationRun) -> RunOut:
     raw = load_progress(run.artifact_dir)
     progress = RunProgressOut(**raw) if raw else None
+    adapter, model = public_llm_fields(run.llm_adapter, run.llm_model)
     return RunOut(
         id=run.id or 0,
         scenario_id=run.scenario_id,
         source=run.source,
-        llm_adapter=run.llm_adapter,
-        llm_model=run.llm_model,
+        llm_adapter=adapter,
+        llm_model=model,
         llm_fallback_note=run.llm_fallback_note,
         seed=run.seed,
         status=run.status,
@@ -134,6 +137,13 @@ def generate_preset(
     scenario = session.exec(select(Scenario).where(Scenario.slug == body.scenario_slug)).first()
     if scenario is None:
         raise HTTPException(status_code=404, detail=f"Scenario '{body.scenario_slug}' not found")
+    try:
+        return _generate_preset(body, background_tasks, session, settings, scenario)
+    except ModelUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+def _generate_preset(body, background_tasks, session, settings, scenario) -> RunOut:
     kwargs = dict(
         seed=body.seed,
         write_xlsx=body.write_xlsx,
@@ -164,6 +174,13 @@ def generate_from_text(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> RunOut:
+    try:
+        return _generate_from_text(body, background_tasks, session, settings)
+    except ModelUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+def _generate_from_text(body, background_tasks, session, settings) -> RunOut:
     kwargs = dict(
         text=body.text,
         llm=body.llm,
@@ -259,13 +276,13 @@ def chat_run(
         raise HTTPException(status_code=400, detail="Run has no usable artifacts")
     if not body.question and not body.preset:
         raise HTTPException(status_code=400, detail="Provide question or preset")
-    _, resolved_model = resolve_run_chat_llm(
-        run,
-        settings,
-        llm_override=body.llm,
-        ollama_model_override=body.ollama_model,
-    )
     try:
+        _, resolved_model = resolve_run_chat_llm(
+            run,
+            settings,
+            llm_override=body.llm,
+            ollama_model_override=body.ollama_model,
+        )
         result = chat_on_run(
             run,
             settings,
@@ -279,6 +296,15 @@ def chat_run(
         )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ModelUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except AnswerRejected as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        text = str(exc).lower()
+        if "unavailable" in text or "timed out" in text or "no model" in text:
+            raise HTTPException(status_code=503, detail="No model is available.") from exc
+        raise HTTPException(status_code=500, detail=f"Chat failed: {exc}") from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

@@ -13,6 +13,7 @@ from payloq_llm.adapters import (
     get_adapter,
     input_from_text,
 )
+from payloq_llm.answer_model import require_named_model, resolve_configured_model
 from payloq_llm.defaults import DEFAULT_OLLAMA_HOST, DEFAULT_OLLAMA_MODEL
 from payloq_llm.nl_quality import assess_nl_params
 from payloq_schemas.field_map import build_field_summary_rows
@@ -86,10 +87,12 @@ def create_preset_run(
 ) -> GenerationRun:
     from payloq_api.services.progress import write_progress
 
+    adapter_name, model_name = resolve_configured_model(settings)
     run = GenerationRun(
         scenario_id=scenario.id,
         source="preset",
-        llm_adapter="none",
+        llm_adapter=adapter_name,
+        llm_model=model_name,
         seed=seed,
         status="running",
     )
@@ -329,14 +332,15 @@ def create_from_text_run(
     """Create a running from-text row and seed progress.json (does not call Ollama)."""
     from payloq_api.services.progress import write_progress
 
-    resolved_model = (
-        (ollama_model or settings.ollama_model or DEFAULT_OLLAMA_MODEL)
-        if llm == "ollama"
-        else None
-    )
+    if llm == "stub":
+        # Harness-only path. The run is created, then execute rejects stub.
+        llm_name, resolved_model = require_named_model("stub", "stub")
+    else:
+        resolved_model = ollama_model or settings.ollama_model or DEFAULT_OLLAMA_MODEL
+        llm_name, resolved_model = require_named_model(llm, resolved_model)
     run = GenerationRun(
         source="from_text",
-        llm_adapter=llm,
+        llm_adapter=llm_name,
         llm_model=resolved_model,
         seed=seed,
         status="running",
