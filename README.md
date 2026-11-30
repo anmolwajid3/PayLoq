@@ -52,6 +52,27 @@ uv run payloq list-scenarios
 
 Built-in scenarios: `good`, `weak`, `cash_critical`.
 
+## Cloud bench judge (Mac)
+
+The bench judge is `claude-sonnet-5-5`. It is the only judge, and it is not a compare candidate. Nothing is sent unless you set both of these in the same shell at `~/Desktop/PayLoq`:
+
+- `PAYLOQ_CLOUD_BENCH=1`
+- `OPENROUTER_API_KEY` — your OpenRouter Pro key
+
+The call uses OpenRouter's chat completions API and the slug `anthropic/claude-sonnet-5.5`. That slug is the OpenRouter name for the same judge. It is not a second model in the scorecard.
+
+`ANTHROPIC_API_KEY` is an optional alternate for a direct Anthropic key. If both keys are set, OpenRouter is used.
+
+Do not write either key into a file in this repo, and do not commit it. CI runs mocked tests only and does not call OpenRouter or Anthropic.
+
+```bash
+cd ~/Desktop/PayLoq
+export PAYLOQ_CLOUD_BENCH=1
+export OPENROUTER_API_KEY="your-openrouter-key"
+```
+
+Approve the cost estimate in [docs/task-b-full-scorecard.md](docs/task-b-full-scorecard.md) before that export. Then run the full scorecard script from that doc.
+
 ## Docs
 
 | Doc | Topic |

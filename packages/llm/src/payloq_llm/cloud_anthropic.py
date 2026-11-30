@@ -1,9 +1,16 @@
-"""Anthropic cloud reference adapter.
+"""Cloud reference adapter.
 
 The cloud reference model is the only benchmark judge. It is also a comparison
 row labelled ``cloud reference`` and is never a local recommendation candidate.
-Calls stay off unless ``PAYLOQ_CLOUD_BENCH=1`` and ``ANTHROPIC_API_KEY`` are
-both set. This module does not read a key from disk and does not log the key.
+The judge identity is ``claude-sonnet-5-5``.
+
+Calls stay off unless ``PAYLOQ_CLOUD_BENCH=1`` and a key are both set.
+``OPENROUTER_API_KEY`` is the primary key: the live call goes to OpenRouter's
+OpenAI-compatible chat completions API as ``anthropic/claude-sonnet-5.5``.
+``ANTHROPIC_API_KEY`` is an optional alternate that calls Anthropic directly
+when no OpenRouter key is set. If both keys are set, OpenRouter is used.
+
+This module does not read a key from disk and does not log the key.
 """
 
 from __future__ import annotations
@@ -33,6 +40,26 @@ CLOUD_REFERENCE_MODEL = "claude-sonnet-5-5"
 CLOUD_REFERENCE_LABEL = "cloud reference"
 ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2023-06-01"
+# OpenRouter's routable slug for the same judge. Not a second candidate.
+OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENROUTER_MODEL_SLUG = "anthropic/claude-sonnet-5.5"
+# Sonnet 5.5 thinking is mandatory on OpenRouter and shares this budget
+# with the visible reply. The bench identity stays CLOUD_REFERENCE_MODEL.
+OPENROUTER_MAX_TOKENS = 8192
+
+CLOUD_REFERENCE_OFF_MESSAGE = (
+    "Cloud reference is off. Set PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY "
+    "(or ANTHROPIC_API_KEY). No live call was made."
+)
+CLOUD_JUDGE_OFF_REASON = (
+    "cloud judge off: set PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY "
+    "(or ANTHROPIC_API_KEY) after approving the cost estimate. "
+    "Local judges are not used. No live call."
+)
+CLOUD_ROW_OFF_REASON = (
+    "cloud reference off: set PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY "
+    "(or ANTHROPIC_API_KEY) after approving the cost estimate. No live call."
+)
 
 # Planning rates for a Sonnet-class model. Not an Anthropic invoice.
 # Input 3 USD / million tokens, output 15 USD / million tokens, 0.92 USD→EUR.
@@ -74,18 +101,36 @@ class CloudReferenceError(RuntimeError):
 
 
 class CloudReferenceDisabled(CloudReferenceError):
-    """PAYLOQ_CLOUD_BENCH and ANTHROPIC_API_KEY are not both set."""
+    """PAYLOQ_CLOUD_BENCH and a cloud API key are not both set."""
 
 
 class CloudReferenceRefused(CloudReferenceError):
     """Input is outside the synthetic scenario set."""
 
 
-def cloud_reference_enabled() -> bool:
-    """True only when the bench flag and the API key are both present."""
+def _bench_flag_on() -> bool:
     flag = os.environ.get("PAYLOQ_CLOUD_BENCH", "").strip().lower()
-    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
-    return flag in {"1", "true", "yes", "on"} and bool(key)
+    return flag in {"1", "true", "yes", "on"}
+
+
+def _env_secret(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
+def cloud_transport_name() -> str | None:
+    """Armed transport. OpenRouter wins when both keys are present."""
+    if not _bench_flag_on():
+        return None
+    if _env_secret("OPENROUTER_API_KEY"):
+        return "openrouter"
+    if _env_secret("ANTHROPIC_API_KEY"):
+        return "anthropic"
+    return None
+
+
+def cloud_reference_enabled() -> bool:
+    """True only when the bench flag and a cloud API key are both present."""
+    return cloud_transport_name() is not None
 
 
 def mask_api_key(text: str, secret: str | None) -> str:
@@ -95,6 +140,28 @@ def mask_api_key(text: str, secret: str | None) -> str:
     if secret not in text:
         return text
     return text.replace(secret, _masked_token(secret))
+
+
+def _known_secrets(*extra: str | None) -> list[str]:
+    found: list[str] = []
+    for value in (
+        *extra,
+        os.environ.get("OPENROUTER_API_KEY", ""),
+        os.environ.get("ANTHROPIC_API_KEY", ""),
+    ):
+        secret = (value or "").strip()
+        if secret and secret not in found:
+            found.append(secret)
+    return found
+
+
+def mask_secrets(text: str, *extra: str | None) -> str:
+    """Mask the adapter key and any cloud key currently in the environment."""
+    if not text:
+        return text
+    for secret in _known_secrets(*extra):
+        text = mask_api_key(text, secret)
+    return text
 
 
 def _masked_token(secret: str) -> str:
@@ -129,19 +196,37 @@ class _MaskSecretFilter(logging.Filter):
         return True
 
 
-def _install_mask(secret: str) -> None:
-    if not secret:
-        return
-    for existing in logger.filters:
-        if isinstance(existing, _MaskSecretFilter) and existing._secret == secret:
-            return
-    logger.addFilter(_MaskSecretFilter(secret))
+def _install_mask(*secrets: str | None) -> None:
+    targets: list[logging.Logger] = [logger, logging.getLogger()]
+    for secret in _known_secrets(*secrets):
+        for target in targets:
+            already = any(
+                isinstance(existing, _MaskSecretFilter) and existing._secret == secret
+                for existing in target.filters
+            )
+            if not already:
+                target.addFilter(_MaskSecretFilter(secret))
+            for handler in target.handlers:
+                handler_has = any(
+                    isinstance(existing, _MaskSecretFilter) and existing._secret == secret
+                    for existing in handler.filters
+                )
+                if not handler_has:
+                    handler.addFilter(_MaskSecretFilter(secret))
 
 
 class AnthropicCloudAdapter(LlmAdapter):
-    """Messages API client. Same prompts as the local adapters. Network is opt-in."""
+    """Direct Anthropic Messages client. Same prompts as the local adapters.
+
+    Network is opt-in. OpenRouter is the primary bench transport; this class
+    runs only when ``ANTHROPIC_API_KEY`` is set and ``OPENROUTER_API_KEY`` is not.
+    """
 
     name = "anthropic"
+    endpoint = ANTHROPIC_MESSAGES_URL
+    provider_label = "Anthropic"
+    transport_name = "anthropic"
+    max_tokens = 1024
 
     def __init__(
         self,
@@ -209,7 +294,7 @@ class AnthropicCloudAdapter(LlmAdapter):
         except CloudReferenceError:
             raise
         except (ValueError, json.JSONDecodeError) as exc:
-            safe = mask_api_key(str(exc), self.api_key)
+            safe = mask_secrets(str(exc), self.api_key)
             raise CloudReferenceError(
                 f"Cloud reference returned invalid parameters JSON: {safe}"
             ) from None
@@ -243,7 +328,7 @@ class AnthropicCloudAdapter(LlmAdapter):
                 texts, description_fi=description_fi, description_en=description_en
             )
         except (ValueError, json.JSONDecodeError) as exc:
-            safe = mask_api_key(str(exc), self.api_key)
+            safe = mask_secrets(str(exc), self.api_key)
             raise CloudReferenceError(
                 f"Cloud reference returned invalid invoice texts JSON: {safe}"
             ) from None
@@ -279,10 +364,34 @@ class AnthropicCloudAdapter(LlmAdapter):
     def _assert_enabled(self) -> None:
         if self._enabled:
             return
-        raise CloudReferenceDisabled(
-            "Cloud reference is off. Set PAYLOQ_CLOUD_BENCH=1 and "
-            "ANTHROPIC_API_KEY. No live call was made."
-        )
+        raise CloudReferenceDisabled(CLOUD_REFERENCE_OFF_MESSAGE)
+
+    def _build_request(
+        self, content: str, *, system: str | None
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "messages": [{"role": "user", "content": content}],
+        }
+        if system:
+            payload["system"] = system
+        headers = {
+            "content-type": "application/json",
+            "x-api-key": self.api_key,
+            "anthropic-version": ANTHROPIC_VERSION,
+        }
+        return payload, headers
+
+    def _parse_completion(self, data: dict[str, Any]) -> tuple[str, int, int]:
+        text = _message_text(data)
+        usage = data.get("usage") or {}
+        tokens_in = int(usage.get("input_tokens") or 0)
+        tokens_out = int(usage.get("output_tokens") or 0)
+        return text, tokens_in, tokens_out
+
+    def _extra_metrics(self) -> dict[str, Any]:
+        return {"transport": self.transport_name}
 
     def _assert_synthetic(self, scenario_id: str | None) -> None:
         if scenario_id in SYNTHETIC_SCENARIO_IDS:
@@ -294,44 +403,32 @@ class AnthropicCloudAdapter(LlmAdapter):
 
     def _complete(self, content: str, *, system: str | None = None) -> str:
         self._assert_enabled()
-        payload: dict[str, Any] = {
-            "model": self.model,
-            "max_tokens": 1024,
-            "messages": [{"role": "user", "content": content}],
-        }
-        if system:
-            payload["system"] = system
-        headers = {
-            "content-type": "application/json",
-            "x-api-key": self.api_key,
-            "anthropic-version": ANTHROPIC_VERSION,
-        }
+        payload, headers = self._build_request(content, system=system)
         t0 = time.perf_counter()
         try:
             data = self._exchange(payload, headers)
         except CloudReferenceError:
             raise
         except Exception as exc:  # noqa: BLE001
-            safe = mask_api_key(str(exc), self.api_key)
+            safe = mask_secrets(str(exc), self.api_key)
             self.last_call_metrics = {
                 "latency_ms": (time.perf_counter() - t0) * 1000,
                 "adapter": self.name,
                 "model": self.model,
                 "error": safe,
                 "scenario_id": self.scenario_id,
+                **self._extra_metrics(),
             }
             logger.warning(
-                "cloud reference call failed model=%s scenario=%s error=%s",
+                "cloud reference call failed transport=%s model=%s scenario=%s error=%s",
+                self.transport_name,
                 self.model,
                 self.scenario_id,
                 safe,
             )
             raise CloudReferenceError(safe) from None
 
-        text = _message_text(data)
-        usage = data.get("usage") or {}
-        tokens_in = int(usage.get("input_tokens") or 0)
-        tokens_out = int(usage.get("output_tokens") or 0)
+        text, tokens_in, tokens_out = self._parse_completion(data)
         latency_ms = (time.perf_counter() - t0) * 1000
         cost = estimate_call_cost_eur(tokens_in, tokens_out)
         self.cost_eur_total = round(self.cost_eur_total + cost, 6)
@@ -343,10 +440,12 @@ class AnthropicCloudAdapter(LlmAdapter):
             "model": self.model,
             "est_cost_eur": cost,
             "scenario_id": self.scenario_id,
+            **self._extra_metrics(),
         }
         logger.info(
-            "cloud reference model=%s scenario=%s tokens_in=%s tokens_out=%s "
-            "latency_ms=%.1f est_cost_eur=%.6f",
+            "cloud reference transport=%s model=%s scenario=%s tokens_in=%s "
+            "tokens_out=%s latency_ms=%.1f est_cost_eur=%.6f",
+            self.transport_name,
             self.model,
             self.scenario_id,
             tokens_in,
@@ -364,19 +463,40 @@ class AnthropicCloudAdapter(LlmAdapter):
             return data
         body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
-            ANTHROPIC_MESSAGES_URL,
+            self.endpoint,
             data=body,
             headers=headers,
             method="POST",
         )
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-                return json.loads(resp.read().decode("utf-8"))
+                raw = resp.read().decode("utf-8")
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
+            safe = mask_secrets(
+                f"{self.provider_label} HTTP {exc.code}: {detail}",
+                self.api_key,
+            )
+            logger.warning(
+                "cloud reference HTTP error transport=%s model=%s scenario=%s error=%s",
+                self.transport_name,
+                self.model,
+                self.scenario_id,
+                safe,
+            )
+            raise CloudReferenceError(safe) from None
+        except Exception as exc:  # noqa: BLE001
+            raise CloudReferenceError(mask_secrets(str(exc), self.api_key)) from None
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            safe = mask_secrets(str(exc), self.api_key)
             raise CloudReferenceError(
-                mask_api_key(f"Anthropic HTTP {exc.code}: {detail}", self.api_key)
+                f"{self.provider_label} returned non-JSON: {safe}"
             ) from None
+        if not isinstance(parsed, dict):
+            raise CloudReferenceError("cloud transport did not return a JSON object")
+        return parsed
 
 
 def _message_text(data: dict[str, Any]) -> str:
@@ -397,14 +517,24 @@ def build_cloud_adapter(
     model: str | None = None,
     scenario_id: str | None = None,
 ) -> AnthropicCloudAdapter:
-    """Build an adapter from the environment. Raises when the flag or key is missing."""
+    """Build an adapter from the environment. Raises when the flag or key is missing.
+
+    OpenRouter is primary. A direct Anthropic key is used only when OpenRouter
+    is unset. The judge model recorded by either adapter is ``claude-sonnet-5-5``.
+    """
     if not cloud_reference_enabled():
-        raise CloudReferenceDisabled(
-            "Cloud reference is off. Set PAYLOQ_CLOUD_BENCH=1 and "
-            "ANTHROPIC_API_KEY. No live call was made."
+        raise CloudReferenceDisabled(CLOUD_REFERENCE_OFF_MESSAGE)
+    chosen = model or CLOUD_REFERENCE_MODEL
+    if cloud_transport_name() == "openrouter":
+        from payloq_llm.cloud_openrouter import OpenRouterCloudAdapter
+
+        return OpenRouterCloudAdapter(
+            api_key=_env_secret("OPENROUTER_API_KEY"),
+            model=chosen,
+            scenario_id=scenario_id,
         )
     return AnthropicCloudAdapter(
-        api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
-        model=model or CLOUD_REFERENCE_MODEL,
+        api_key=_env_secret("ANTHROPIC_API_KEY"),
+        model=chosen,
         scenario_id=scenario_id,
     )

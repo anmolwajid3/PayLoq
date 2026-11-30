@@ -1,7 +1,8 @@
 """Planning cost for one full Task B scorecard that uses the cloud reference.
 
 No network. Rates and token ceilings live next to the adapter. The figure is
-an approval ceiling, not an Anthropic invoice.
+an approval ceiling, not an OpenRouter or Anthropic invoice. Live Sonnet 5.5
+calls think on every request, so a real bill can sit above this ceiling.
 """
 
 from __future__ import annotations
@@ -127,7 +128,8 @@ def estimate_full_scorecard(start: Path | None = None) -> dict[str, Any]:
         "rates_note": (
             "Planning ceiling using Sonnet-class public rates "
             "(3 USD/MTok input, 15 USD/MTok output, 0.92 USD to EUR). "
-            "Not an Anthropic invoice and not a live call."
+            "Not an OpenRouter or Anthropic invoice and not a live call. "
+            "OpenRouter Sonnet 5.5 always thinks, so a live bill can be higher."
         ),
     }
 
@@ -160,8 +162,9 @@ def format_full_scorecard_estimate(start: Path | None = None) -> str:
             f"Output tokens (ceiling): {est['output_tokens']}",
             f"Estimated cost: {est['total_eur']:.4f} EUR ({est['total_usd']:.4f} USD).",
             (
-                "Do not set PAYLOQ_CLOUD_BENCH=1 or ANTHROPIC_API_KEY "
-                "until this estimate is approved. The judge stays off without both."
+                "Do not set PAYLOQ_CLOUD_BENCH=1 or OPENROUTER_API_KEY "
+                "(ANTHROPIC_API_KEY is an optional alternate) "
+                "until this estimate is approved. The judge stays off without the flag and a key."
             ),
         ]
     )

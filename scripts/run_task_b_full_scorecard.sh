@@ -50,10 +50,12 @@ fi
 echo "Full scorecard cloud-judge cost estimate (no API call):"
 uv run python -c 'from payloq_benchmark.cloud_cost import format_full_scorecard_estimate; print(format_full_scorecard_estimate())'
 
-if [[ -n "${PAYLOQ_CLOUD_BENCH:-}" && -n "${ANTHROPIC_API_KEY:-}" ]]; then
-  echo "Cloud judge is armed: PAYLOQ_CLOUD_BENCH and ANTHROPIC_API_KEY are set. The bench command will call Anthropic."
+if [[ -n "${PAYLOQ_CLOUD_BENCH:-}" && -n "${OPENROUTER_API_KEY:-}" ]]; then
+  echo "Cloud judge is armed: PAYLOQ_CLOUD_BENCH and OPENROUTER_API_KEY are set. The bench command will call OpenRouter for anthropic/claude-sonnet-5.5. The key is not printed."
+elif [[ -n "${PAYLOQ_CLOUD_BENCH:-}" && -n "${ANTHROPIC_API_KEY:-}" ]]; then
+  echo "Cloud judge is armed: PAYLOQ_CLOUD_BENCH and ANTHROPIC_API_KEY are set. The bench command will call Anthropic directly. The key is not printed."
 else
-  echo "Cloud judge is not armed. The bench command skips the judge and the cloud reference row. No Anthropic call."
+  echo "Cloud judge is not armed. Set PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY (ANTHROPIC_API_KEY is an optional alternate). The bench command skips the judge and the cloud reference row. No API call."
 fi
 
 PULLS=(

@@ -42,8 +42,8 @@ class Settings(BaseSettings):
     ollama_timeout: float = float(DEFAULT_TIMEOUT_S)
 
     # Cloud reference bench. PAYLOQ_CLOUD_BENCH=1 is not enough on its own:
-    # cloud_reference_enabled() also requires ANTHROPIC_API_KEY. The key is
-    # not a settings field, so it cannot appear in a dump of this model.
+    # also needs OPENROUTER_API_KEY (ANTHROPIC_API_KEY is optional). The key
+    # is not a settings field, so it cannot appear in a dump of this model.
     cloud_bench: bool = False
 
     @property
