@@ -36,6 +36,6 @@
     "enabled": false,
     "adapter": "anthropic",
     "model": "claude-sonnet-5-5",
-    "notes": "Bench judge is the cloud reference only. Off unless PAYLOQ_CLOUD_BENCH=1 and ANTHROPIC_API_KEY are set."
+    "notes": "Bench judge is the cloud reference only (claude-sonnet-5-5 via OpenRouter). Off unless PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY are set. ANTHROPIC_API_KEY is an optional alternate."
   }
 }

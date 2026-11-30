@@ -52,6 +52,28 @@ def test_dry_run_prints_real_command() -> None:
     assert "No API call" in result.stdout
 
 
+def test_dry_run_does_not_print_api_keys() -> None:
+    env = os.environ.copy()
+    env["PAYLOQ_CLOUD_BENCH"] = "1"
+    env["OPENROUTER_API_KEY"] = "sk-or-v1-fake-OPENROUTER-not-real"
+    env["ANTHROPIC_API_KEY"] = "sk-ant-fake-TESTKEY-not-real"
+    result = subprocess.run(
+        ["bash", "scripts/run_task_b_full_scorecard.sh", "--dry-run"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    combined = result.stdout + result.stderr
+    assert "sk-or-v1-fake-OPENROUTER-not-real" not in combined
+    assert "sk-ant-fake-TESTKEY-not-real" not in combined
+    assert "OPENROUTER_API_KEY" in result.stdout
+    assert "anthropic/claude-sonnet-5.5" in result.stdout
+    assert "The key is not printed." in result.stdout
+
+
 def test_script_aborts_when_judge_flag_missing() -> None:
     env = os.environ.copy()
     env["PAYLOQ_HELP_CMD"] = "printf '%s' 'usage: payloq bench'"

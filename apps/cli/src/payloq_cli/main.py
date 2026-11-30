@@ -255,8 +255,9 @@ def bench(
         "--judge/--no-judge",
         help=(
             "Score interpretation with the cloud reference judge "
-            "(claude-sonnet-5-5). Off unless PAYLOQ_CLOUD_BENCH=1 and "
-            "ANTHROPIC_API_KEY are set. No local judge."
+            "(claude-sonnet-5-5 via OpenRouter). Off unless "
+            "PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY are set "
+            "(ANTHROPIC_API_KEY is an optional alternate). No local judge."
         ),
     ),
     spotcheck: bool = typer.Option(

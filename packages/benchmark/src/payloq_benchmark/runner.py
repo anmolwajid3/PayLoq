@@ -12,7 +12,9 @@ from typing import Any
 from payloq_generator.engine import generate_pack, load_input
 from payloq_llm.adapters import FallbackAdapter, LlmAdapter, OllamaAdapter, get_adapter
 from payloq_llm.cloud_anthropic import (
+    CLOUD_JUDGE_OFF_REASON,
     CLOUD_REFERENCE_MODEL,
+    CLOUD_ROW_OFF_REASON,
     build_cloud_adapter,
     cloud_reference_enabled,
 )
@@ -413,11 +415,7 @@ def run_benchmark(
                 judge_skipped = {
                     "model": config.judge.model or CLOUD_REFERENCE_MODEL,
                     "adapter": "anthropic",
-                    "reason": (
-                        "cloud judge off: set PAYLOQ_CLOUD_BENCH=1 and "
-                        "ANTHROPIC_API_KEY after approving the cost estimate. "
-                        "Local judges are not used. No live call."
-                    ),
+                    "reason": CLOUD_JUDGE_OFF_REASON,
                 }
             else:
                 judge_adapter = build_cloud_adapter(
@@ -468,11 +466,7 @@ def run_benchmark(
                         "adapter": "anthropic",
                         "role": "cloud_reference",
                         "label": CLOUD_REFERENCE_LABEL,
-                        "reason": (
-                            "cloud reference off: set PAYLOQ_CLOUD_BENCH=1 and "
-                            "ANTHROPIC_API_KEY after approving the cost estimate. "
-                            "No live call."
-                        ),
+                        "reason": CLOUD_ROW_OFF_REASON,
                     }
                 )
                 continue
