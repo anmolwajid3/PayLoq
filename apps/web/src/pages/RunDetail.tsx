@@ -477,6 +477,61 @@ export function RunDetailPage() {
                 );
               })()}
 
+            {summary?.leaves_out_heading && (
+              <div className="panel">
+                <h3>{summary.leaves_out_heading}</h3>
+                <ul>
+                  {(summary.what_this_forecast_leaves_out || []).map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {summary?.overdue_sales && (
+              <div className="panel">
+                <h3>{summary.overdue_sales.label || t("overdueSales", lang)}</h3>
+                <p>
+                  {summary.overdue_sales.amount_eur.toLocaleString(lang === "fi" ? "fi-FI" : "en-IE", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}{" "}
+                  EUR
+                  <span className="summary-hint"> · {summary.overdue_sales.source}</span>
+                </p>
+              </div>
+            )}
+
+            {summary?.assumed_values && (
+              <div className="panel">
+                <h3>{t("assumedValues", lang)}</h3>
+                {summary.assumed_values.length === 0 ? (
+                  <p className="muted">{t("noIssues", lang)}</p>
+                ) : (
+                  <ul>
+                    {summary.assumed_values.map((row) => (
+                      <li key={row.field}>
+                        <code>{row.field}</code>: {String(row.value)} · {row.source}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {summary?.reference_only && summary.reference_only.length > 0 && (
+              <div className="panel">
+                <h3>{t("referenceOnly", lang)}</h3>
+                <ul>
+                  {summary.reference_only.map((row) => (
+                    <li key={row.field}>
+                      {row.label}: {String(row.value)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {summary?.balance_history && summary.balance_history.length > 0 && (
               <div className="panel">
                 <h3>{t("cashHistory", lang)}</h3>

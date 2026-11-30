@@ -240,6 +240,37 @@ export function buildRunPdf(run: Run, lang: Lang): jsPDF {
   });
   y = (doc.lastAutoTable?.finalY ?? y) + 6;
 
+  if (summary?.leaves_out_heading) {
+    y = sectionTitle(doc, summary.leaves_out_heading, y);
+    for (const line of summary.what_this_forecast_leaves_out || []) {
+      y = bodyText(doc, line, y);
+    }
+  }
+  if (summary?.overdue_sales) {
+    y = sectionTitle(doc, summary.overdue_sales.label || t("overdueSales", lang), y);
+    y = bodyText(
+      doc,
+      `${fmtEur(summary.overdue_sales.amount_eur, lang)} · ${summary.overdue_sales.source}`,
+      y,
+    );
+  }
+  if (summary?.reference_only && summary.reference_only.length) {
+    y = sectionTitle(doc, t("referenceOnly", lang), y);
+    for (const row of summary.reference_only) {
+      y = bodyText(doc, `${row.label}: ${row.value ?? "—"}`, y);
+    }
+  }
+  if (summary?.assumed_values) {
+    y = sectionTitle(doc, t("assumedValues", lang), y);
+    if (!summary.assumed_values.length) {
+      y = bodyText(doc, "—", y);
+    } else {
+      for (const row of summary.assumed_values) {
+        y = bodyText(doc, `${row.field}: ${row.value ?? "—"} (${row.source})`, y);
+      }
+    }
+  }
+
   if (run.llm_fallback_note) {
     y = sectionTitle(doc, t("llmFallback", lang), y);
     y = bodyText(doc, run.llm_fallback_note, y);

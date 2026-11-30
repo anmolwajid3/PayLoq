@@ -6,10 +6,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-from sqlmodel import Session
-
-from payloq_api.config import Settings
-from payloq_api.models import GenerationRun, Scenario
 from payloq_generator.engine import load_input
 from payloq_generator.pipeline import run_generation
 from payloq_llm.adapters import (
@@ -21,6 +17,11 @@ from payloq_llm.defaults import DEFAULT_OLLAMA_HOST, DEFAULT_OLLAMA_MODEL
 from payloq_llm.nl_quality import assess_nl_params
 from payloq_schemas.field_map import build_field_summary_rows
 from payloq_schemas.models import GeneratorInput, ScenarioPack
+from payloq_schemas.run_summary import build_run_summary
+from sqlmodel import Session
+
+from payloq_api.config import Settings
+from payloq_api.models import GenerationRun, Scenario
 
 
 def _pack_summary(
@@ -66,6 +67,7 @@ def _pack_summary(
             params=params_dict, options=options, lang=str(lang)
         ),
         "nl_soft_warnings": nl_soft_warnings or [],
+        **build_run_summary(pack),
     }
 
 
@@ -123,12 +125,13 @@ def execute_preset(
     language: str = "fi",
     ollama_host: str | None = None,
 ) -> GenerationRun:
+    from payloq_llm.defaults import DEFAULT_OLLAMA_HOST
+
     from payloq_api.services.model_compare import (
         resolve_compare_models,
         run_model_comparison,
     )
     from payloq_api.services.progress import write_progress
-    from payloq_llm.defaults import DEFAULT_OLLAMA_HOST
 
     out_dir = (
         Path(run.artifact_dir)
@@ -647,8 +650,8 @@ def execute_from_text_job(
     compare_models: list[str] | None = None,
 ) -> None:
     """Background worker: open a fresh DB session and finish the run."""
-    from payloq_api.db import get_engine
     from payloq_api.config import get_settings
+    from payloq_api.db import get_engine
 
     settings = get_settings()
     with Session(get_engine()) as session:

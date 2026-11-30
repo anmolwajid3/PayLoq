@@ -34,6 +34,8 @@ REVENUE_FACTOR_MAX: float = 2.0
 # Projection vs history weekly-move scale (VR-08). Ratio above this → WARNING only
 # (work order D: non-blocking; still logged for diagnostics).
 PROJECTION_HISTORY_SCALE_RATIO: float = 5.0
+# E-01: a weekly history step may exceed the largest month-end cash change by this much.
+WEEKLY_HISTORY_MOM_TOLERANCE_EUR: float = 1.0
 # Early projection negativity vs late history crisis (VR-08 timing).
 PROJECTION_EARLY_NEG_WEEK: int = 4
 HISTORY_LATE_NEG_WEEK: int = 18

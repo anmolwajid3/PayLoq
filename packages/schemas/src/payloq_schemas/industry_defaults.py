@@ -434,6 +434,7 @@ def calibrate_cost_shares_for_shape(
 
     - ``healthy`` / ``cash_critical`` → profitable variable-cost sum (VR-22 /
       work-order: cash-critical stress comes from payment timing, not a loss).
+      A cash-critical shape must not be pushed onto the loss-making cost sum.
     - ``weak`` / ``cash_tight`` → loss-making cost sum.
     Stated shares are never passed here (the caller calibrates assumed shares only).
     """

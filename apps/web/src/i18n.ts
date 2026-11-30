@@ -264,6 +264,12 @@ const dict = {
   },
   validationErrors: { fi: "Validointivirheet", en: "Validation errors" },
   validationWarnings: { fi: "Validointivaroitukset", en: "Validation warnings" },
+  assumedValues: { fi: "Oletetut arvot", en: "Assumed values" },
+  referenceOnly: { fi: "Vain viite", en: "Reference only" },
+  overdueSales: {
+    fi: "Erääntyneet myynnit (oletettu viikon 1 tulo)",
+    en: "Overdue sales (assumed week-1 inflow)",
+  },
   noIssues: { fi: "Ei ongelmia.", en: "No issues." },
   fromTextLabel: { fi: "Syötetty teksti", en: "Input text" },
   extractedParams: { fi: "Poimitut parametrit", en: "Extracted parameters" },

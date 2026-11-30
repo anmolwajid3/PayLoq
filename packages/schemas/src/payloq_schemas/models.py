@@ -6,7 +6,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-
 ParamSource = Literal["stated", "assumed", "derived"]
 
 
@@ -314,6 +313,9 @@ class MonthlyReport(BaseModel):
     month: str  # YYYY-MM
     income_statement: IncomeStatement
     balance_sheet: BalanceSheet
+    # One-off cash applied in this month (EUR). Outflow is positive here.
+    one_off_outflow_eur: float = 0.0
+    one_off_inflow_eur: float = 0.0
 
 
 class MonthlyReports(BaseModel):
@@ -346,6 +348,20 @@ class ProjectionWeek(BaseModel):
     sales_inflow: float
     purchase_outflow: float
     projected_balance: float
+    # Portion of sales_inflow that is overdue sales, assumed collected in week 1.
+    overdue_sales_inflow: float = 0.0
+    # One-off cash booked in this projection week. Historical investments stay 0.
+    one_off_outflow_eur: float = 0.0
+
+
+class AppliedCashEvent(BaseModel):
+    """One-off cash the generator booked into a reporting month."""
+
+    month_index: int
+    month: str
+    amount_eur: float
+    direction: Literal["inflow", "outflow"]
+    label: str | None = None
 
 
 class CashAndInvoices(BaseModel):
@@ -353,6 +369,8 @@ class CashAndInvoices(BaseModel):
     balance_history: list[BalanceHistoryPoint]
     open_invoices: list[OpenInvoice]
     projection_from_open_invoices: list[ProjectionWeek]
+    applied_cash_events: list[AppliedCashEvent] = Field(default_factory=list)
+    opening_fixed_assets_eur: float | None = None
 
     @field_validator("balance_history")
     @classmethod
