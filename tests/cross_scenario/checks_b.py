@@ -1,4 +1,4 @@
-"""Hard asserts for E-01 … E-07. E-08 … E-12 stay xfail in the suite."""
+"""Hard asserts for E-01 … E-07. E-08 … E-12 are registered in checks_c."""
 
 from __future__ import annotations
 

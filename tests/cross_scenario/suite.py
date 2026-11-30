@@ -1,8 +1,7 @@
 """X-01 row discovery and the pass / fail / not implemented table.
 
-E-01 … E-12 start as xfail labelled ``not implemented``. A later part replaces
-the function in ``CHECKS`` with a hard assert. This module does not generate
-packs: unimplemented checks return before any run work.
+E-01 … E-12 are hard asserts once the part that implements them has registered
+its checks. Anything still pointing at ``_not_implemented`` stays xfail.
 """
 
 from __future__ import annotations

@@ -4,6 +4,7 @@ import * as api from "../api";
 import type { Run } from "../api";
 import { useAuth } from "../auth";
 import { fmtEur } from "../lib/format";
+import { formatLlmLabel } from "../lib/llmLabel";
 import { t } from "../i18n";
 
 const PAGE_SIZE = 10;
@@ -162,9 +163,7 @@ export function RunsPage() {
             </thead>
             <tbody>
               {pageRows.map((r) => {
-                const llm = r.llm_model
-                  ? `${r.llm_adapter} · ${r.llm_model}`
-                  : r.llm_adapter;
+                const llm = formatLlmLabel(r.llm_adapter, r.llm_model) || "—";
                 const created = r.created_at
                   ? new Date(r.created_at).toLocaleString(
                       lang === "fi" ? "fi-FI" : "en-IE",

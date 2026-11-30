@@ -13,6 +13,8 @@ from payloq_api.config import Settings, get_settings
 from payloq_api.models import User
 from payloq_api.services import session_upload as su
 from payloq_llm.adapters import get_adapter
+from payloq_llm.answer_checker import AnswerRejected, figures_for_answer, require_displayable_answer
+from payloq_llm.answer_model import ModelUnavailable, require_named_model
 from payloq_llm.defaults import (
     DEFAULT_COMPARE_MODELS,
     DEFAULT_OLLAMA_HOST,
@@ -140,6 +142,7 @@ def situation_report(
             "open invoices, and near-term risks when the figures show them."
         )
     try:
+        _, model = require_named_model("ollama", model)
         adapter = get_adapter(
             "ollama",
             fallback_stub=False,
@@ -147,7 +150,12 @@ def situation_report(
             host=settings.ollama_host or DEFAULT_OLLAMA_HOST,
             timeout_s=settings.ollama_timeout,
         )
-        answer = adapter.interpret_figures(question, figures)
+        shown = figures_for_answer(figures, question)
+        answer = require_displayable_answer(adapter.interpret_figures(question, shown), shown)
+    except ModelUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except AnswerRejected as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Report failed: {exc}") from exc
 
@@ -173,6 +181,7 @@ def chat_company_data(
     model = body.ollama_model or sess.model or settings.ollama_model or DEFAULT_OLLAMA_MODEL
     figures = _figures_for_llm(sess)
     try:
+        _, model = require_named_model("ollama", model)
         adapter = get_adapter(
             "ollama",
             fallback_stub=False,
@@ -180,7 +189,14 @@ def chat_company_data(
             host=settings.ollama_host or DEFAULT_OLLAMA_HOST,
             timeout_s=settings.ollama_timeout,
         )
-        answer = adapter.interpret_figures(body.question, figures)
+        shown = figures_for_answer(figures, body.question)
+        answer = require_displayable_answer(
+            adapter.interpret_figures(body.question, shown), shown
+        )
+    except ModelUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except AnswerRejected as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Chat failed: {exc}") from exc
 

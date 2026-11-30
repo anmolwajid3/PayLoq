@@ -4,6 +4,7 @@ import type { ChatPreset, ChatResponse } from "../api";
 import type { Lang } from "../i18n";
 import { t } from "../i18n";
 import { fmtEur } from "../lib/format";
+import { formatLlmLabel } from "../lib/llmLabel";
 
 type Props = {
   runId: number;
@@ -86,6 +87,33 @@ const PRESET_META: Record<string, { icon: string; sparkKeys: string[] }> = {
   },
 };
 
+const PLAIN_FIGURE_LABELS: Record<string, { en: string; fi: string }> = {
+  balance_history_change: { en: "Cash change", fi: "Kassan muutos" },
+  mom_cash_change: { en: "Change from last month", fi: "Muutos edellisestä kuukaudesta" },
+  special_investment_eur: { en: "Special investment", fi: "Erikoisinvestointi" },
+  cash_end: { en: "Cash at period end", fi: "Kauden lopun kassa" },
+  cash_prev_month: { en: "Previous month cash", fi: "Edellisen kuukauden kassa" },
+  first_negative_date: { en: "Date", fi: "Päivä" },
+  first_negative_balance: { en: "Balance", fi: "Saldo" },
+  first_negative_projection_week: { en: "Week", fi: "Viikko" },
+  first_negative_projection_balance: { en: "Balance", fi: "Saldo" },
+  overdue_sales_sum: { en: "Overdue sales", fi: "Erääntyneet myynnit" },
+  open_sales_sum: { en: "Open sales", fi: "Avoimet myynnit" },
+  open_purchase_sum: { en: "Open purchases", fi: "Avoimet ostot" },
+  receivables: { en: "Receivables", fi: "Myyntisaamiset" },
+  payables: { en: "Payables", fi: "Ostovelat" },
+  target_cash_at_end_eur: { en: "Target cash", fi: "Kassatavoite" },
+  mom_revenue_change: { en: "Revenue change", fi: "Liikevaihdon muutos" },
+  revenue_last: { en: "Latest revenue", fi: "Viimeisin liikevaihto" },
+  revenue_prev: { en: "Previous revenue", fi: "Edellinen liikevaihto" },
+  projection_week_1_balance: { en: "Week 1 balance", fi: "Viikon 1 saldo" },
+  net_result_last: { en: "Net result", fi: "Nettotulos" },
+};
+
+function plainFigureLabel(key: string, lang: Lang): string {
+  return PLAIN_FIGURE_LABELS[key]?.[lang] ?? (lang === "fi" ? "Luku" : "Figure");
+}
+
 function historyKey(runId: number) {
   return `payloq_chat_history_${runId}`;
 }
@@ -127,11 +155,11 @@ function sparkValues(
         key.includes("result") ||
         key.includes("revenue");
       out.push({
-        label: key.replace(/_/g, " "),
+        label: plainFigureLabel(key, lang),
         value: isMoney ? fmtEur(v, lang) : String(v),
       });
     } else if (typeof v === "string") {
-      out.push({ label: key.replace(/_/g, " "), value: String(v) });
+      out.push({ label: plainFigureLabel(key, lang), value: String(v) });
     } else if (Array.isArray(v) && v.length > 0 && key === "largest_weekly_cash_drops") {
       const top = v[0] as { delta?: number; to_date?: string };
       if (typeof top?.delta === "number") {
@@ -268,13 +296,10 @@ export function ChatDemo({ runId, lang, llmAdapter, llmModel }: Props) {
     sessionStorage.removeItem(historyKey(runId));
   }
 
-  // Labelling: when stub is active, header shows "stub" — never a model name.
   const modelLabel =
     llmAdapter === "stub" || llmAdapter.includes("stub")
       ? "stub"
-      : llmModel
-        ? `${llmAdapter} · ${llmModel}`
-        : llmAdapter;
+      : formatLlmLabel(llmAdapter, llmModel) || "—";
 
   return (
     <aside className="run-chat-sidebar" aria-label={t("chatTitle", lang)}>
