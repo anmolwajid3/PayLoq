@@ -12,23 +12,37 @@ elif [[ $# -gt 0 ]]; then
   exit 2
 fi
 
+# Read --judge and --spotcheck from the Typer command, not from rendered --help.
+# PAYLOQ_HELP_CMD is a test hook: its output is treated as that option list.
 if [[ -n "${PAYLOQ_HELP_CMD:-}" ]]; then
-  help_text="$(eval "$PAYLOQ_HELP_CMD" 2>&1)" || {
+  bench_opts="$(eval "$PAYLOQ_HELP_CMD" 2>&1)" || {
     echo "abort: could not read payloq bench help" >&2
     exit 1
   }
 else
-  help_text="$(uv run payloq bench --help 2>&1)" || {
-    echo "abort: payloq bench --help failed" >&2
+  bench_opts="$(uv run python -c '
+import typer
+from payloq_cli.main import app
+
+cmd = typer.main.get_command(app)
+bench = cmd.commands.get("bench")
+found: set[str] = set()
+if bench is not None:
+    for param in bench.params:
+        found.update(param.opts)
+        found.update(getattr(param, "secondary_opts", ()) or ())
+print("\n".join(sorted(found)))
+')" || {
+    echo "abort: could not read payloq bench options" >&2
     exit 1
   }
 fi
 
-if [[ "$help_text" != *"--judge"* ]]; then
+if ! printf '%s\n' "$bench_opts" | grep -q -F -- '--judge'; then
   echo "abort: payloq bench is missing --judge" >&2
   exit 1
 fi
-if [[ "$help_text" != *"--spotcheck"* ]]; then
+if ! printf '%s\n' "$bench_opts" | grep -q -F -- '--spotcheck'; then
   echo "abort: payloq bench is missing --spotcheck" >&2
   exit 1
 fi
