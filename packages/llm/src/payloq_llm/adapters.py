@@ -1056,6 +1056,10 @@ def get_adapter(
         if fallback_stub:
             return FallbackAdapter(primary, StubLlmAdapter())
         return primary
+    if name in {"anthropic", "cloud"}:
+        from payloq_llm.cloud_anthropic import build_cloud_adapter
+
+        return build_cloud_adapter(model=model)
     raise ValueError(f"Unknown LLM adapter: {name}")
 
 

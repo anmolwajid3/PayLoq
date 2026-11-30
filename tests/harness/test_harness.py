@@ -21,7 +21,7 @@ def test_module_level_caches_are_listed() -> None:
     assert_registry_complete()
     labels = cache_labels()
     assert labels == [
-        "apps/api/src/payloq_api/config.py:53 get_settings",
+        "apps/api/src/payloq_api/config.py:64 get_settings",
         "apps/api/src/payloq_api/db.py:11 _engine",
         "packages/schemas/src/payloq_schemas/field_map.py:60 load_field_map",
     ]

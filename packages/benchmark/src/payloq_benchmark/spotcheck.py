@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 
 SPOTCHECK_HEADERS = [
@@ -54,6 +55,40 @@ def write_spotcheck_csv(
             )
             writer.writerow(out)
     return path
+
+
+def spotcheck_row_id(row: Mapping[str, Any]) -> str:
+    """Stable id. Answers and reviewer fields are not part of the id."""
+    return "|".join(
+        [
+            str(row.get("model") or ""),
+            str(row.get("scenario_id") or ""),
+            str(row.get("question") or ""),
+        ]
+    )
+
+
+def sample_spotcheck_rows(
+    rows: Iterable[Mapping[str, Any]],
+    *,
+    seed: int,
+    every: int = 3,
+) -> list[dict[str, Any]]:
+    """Keep rows whose id hashes into the sample for this seed.
+
+    ``sha256(f"{seed}|{row_id}")`` as an integer, modulo ``every``, equals 0.
+    The same seed and the same ids always return the same rows. Changing
+    ``model_answer`` does not change the selection. Human reviewer fields are
+    left untouched here; ``write_spotcheck_csv`` writes them empty.
+    """
+    if every < 1:
+        raise ValueError("every must be >= 1")
+    picked: list[dict[str, Any]] = []
+    for row in rows:
+        digest = hashlib.sha256(f"{int(seed)}|{spotcheck_row_id(row)}".encode()).hexdigest()
+        if int(digest, 16) % every == 0:
+            picked.append(dict(row))
+    return picked
 
 
 def write_spotcheck_readme(path: Path) -> Path:

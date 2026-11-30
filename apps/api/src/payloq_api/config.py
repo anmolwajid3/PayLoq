@@ -41,6 +41,17 @@ class Settings(BaseSettings):
     # Env: PAYLOQ_OLLAMA_TIMEOUT (compose sets 600 for the api service).
     ollama_timeout: float = float(DEFAULT_TIMEOUT_S)
 
+    # Cloud reference bench. PAYLOQ_CLOUD_BENCH=1 is not enough on its own:
+    # cloud_reference_enabled() also requires ANTHROPIC_API_KEY. The key is
+    # not a settings field, so it cannot appear in a dump of this model.
+    cloud_bench: bool = False
+
+    @property
+    def cloud_reference_enabled(self) -> bool:
+        from payloq_llm.cloud_anthropic import cloud_reference_enabled
+
+        return cloud_reference_enabled()
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

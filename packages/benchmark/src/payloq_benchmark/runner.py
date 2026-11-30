@@ -11,6 +11,11 @@ from typing import Any
 
 from payloq_generator.engine import generate_pack, load_input
 from payloq_llm.adapters import FallbackAdapter, LlmAdapter, OllamaAdapter, get_adapter
+from payloq_llm.cloud_anthropic import (
+    CLOUD_REFERENCE_MODEL,
+    build_cloud_adapter,
+    cloud_reference_enabled,
+)
 from payloq_llm.defaults import DEFAULT_OLLAMA_HOST, DEFAULT_OLLAMA_MODEL
 
 from payloq_benchmark.config import BenchmarkConfig, ModelSpec  # noqa: F401 — re-exported
@@ -32,8 +37,12 @@ from payloq_benchmark.metrics import (
     estimate_cost_eur,
 )
 from payloq_benchmark.pack_summary import build_pack_summary
+from payloq_benchmark.cloud_cost import estimate_full_scorecard
 from payloq_benchmark.scorecard import (
+    CLOUD_REFERENCE_LABEL,
+    annotate_scorecard_rows,
     fi_band_label,
+    local_recommendation_candidates,
     write_runs_csv,
     write_scorecard_csv,
     write_scorecard_json,
@@ -97,6 +106,8 @@ def _resolve_adapter(spec: ModelSpec) -> LlmAdapter:
             model=spec.model or DEFAULT_OLLAMA_MODEL,
             host=spec.host or DEFAULT_OLLAMA_HOST,
         )
+    if spec.adapter in {"anthropic", "cloud"}:
+        return build_cloud_adapter(model=spec.model or CLOUD_REFERENCE_MODEL)
     raise ValueError(f"Unknown adapter '{spec.adapter}' for model id '{spec.id}'")
 
 
@@ -257,11 +268,24 @@ def _run_one(
     detail["interpretation_question"] = question
 
     judge_score = None
-    if config.judge.enabled and judge_adapter is not None and interpretation:
+    judge_this = judge_adapter
+    if spec.adapter in {"anthropic", "cloud"} or spec.tier == "cloud_reference":
+        judge_this = None
+        detail["judge_skipped"] = (
+            "cloud reference is the judge and is not a compare candidate"
+        )
+        detail["label"] = CLOUD_REFERENCE_LABEL
+        detail["role"] = "cloud_reference"
+        detail["excluded_from_local_recommendation"] = True
+        notes_parts.insert(0, CLOUD_REFERENCE_LABEL)
+    elif config.judge.model and spec.model and spec.model == config.judge.model:
+        judge_this = None
+        detail["judge_skipped"] = "judge is not a compare candidate"
+    if config.judge.enabled and judge_this is not None and interpretation:
         t3 = time.perf_counter()
         try:
             jg = run_llm_judge(
-                judge_adapter,
+                judge_this,
                 question=question,
                 answer=interpretation,
                 pack_summary=pack_summary,
@@ -375,40 +399,41 @@ def run_benchmark(
 
     judge_adapter: LlmAdapter | None = None
     judge_skipped: dict[str, Any] | None = None
+    cloud_cost_estimate: dict[str, Any] | None = None
+    if config.judge.enabled and config.judge.adapter in {"anthropic", "cloud"}:
+        # Ceiling only. Computed before any adapter is built so a live call
+        # cannot start ahead of the estimate.
+        cloud_cost_estimate = estimate_full_scorecard(root)
     if config.judge.enabled:
-        # Prefer a live stronger model; never fall back to stub-as-judge
-        # (stub scores are harness wiring, not interpretation quality).
-        if config.judge.adapter == "ollama":
-            judge_spec = ModelSpec(
-                id=f"judge:{config.judge.model or DEFAULT_OLLAMA_MODEL}",
-                adapter="ollama",
-                model=config.judge.model or DEFAULT_OLLAMA_MODEL,
-                host=config.judge.host,
-                fallback_stub=False,
-            )
-            if config.skip_unavailable and not _ollama_host_available(judge_spec):
+        # The only live judge is the cloud reference. Stub remains for tests.
+        # Local model judges are recorded as skipped and are not called.
+        adapter_name = config.judge.adapter
+        if adapter_name in {"anthropic", "cloud"}:
+            if not cloud_reference_enabled():
                 judge_skipped = {
-                    "model": judge_spec.id,
-                    "adapter": "ollama",
+                    "model": config.judge.model or CLOUD_REFERENCE_MODEL,
+                    "adapter": "anthropic",
                     "reason": (
-                        f"Judge Ollama not reachable at "
-                        f"{judge_spec.host or DEFAULT_OLLAMA_HOST}"
+                        "cloud judge off: set PAYLOQ_CLOUD_BENCH=1 and "
+                        "ANTHROPIC_API_KEY after approving the cost estimate. "
+                        "Local judges are not used. No live call."
                     ),
                 }
             else:
-                judge_adapter = get_adapter(
-                    "ollama",
-                    fallback_stub=False,
-                    model=judge_spec.model,
-                    host=judge_spec.host or DEFAULT_OLLAMA_HOST,
+                judge_adapter = build_cloud_adapter(
+                    model=config.judge.model or CLOUD_REFERENCE_MODEL
                 )
+        elif adapter_name == "stub":
+            judge_adapter = get_adapter("stub")
         else:
-            judge_adapter = get_adapter(
-                config.judge.adapter,
-                fallback_stub=False,
-                model=config.judge.model or DEFAULT_OLLAMA_MODEL,
-                host=config.judge.host or DEFAULT_OLLAMA_HOST,
-            )
+            judge_skipped = {
+                "model": config.judge.model,
+                "adapter": adapter_name,
+                "reason": (
+                    "local judges are not used; the only judge is the cloud "
+                    f"reference {CLOUD_REFERENCE_MODEL}"
+                ),
+            }
 
     runs: list[ModelRunMetrics] = []
     spot_rows: list[dict[str, Any]] = []
@@ -435,12 +460,34 @@ def run_benchmark(
                 )
                 continue
 
-        adapter = _resolve_adapter(spec)
+        if spec.adapter in {"anthropic", "cloud"} or spec.tier == "cloud_reference":
+            if not cloud_reference_enabled():
+                skipped_models.append(
+                    {
+                        "model": spec.id,
+                        "adapter": "anthropic",
+                        "role": "cloud_reference",
+                        "label": CLOUD_REFERENCE_LABEL,
+                        "reason": (
+                            "cloud reference off: set PAYLOQ_CLOUD_BENCH=1 and "
+                            "ANTHROPIC_API_KEY after approving the cost estimate. "
+                            "No live call."
+                        ),
+                    }
+                )
+                continue
+            adapter = build_cloud_adapter(model=spec.model or CLOUD_REFERENCE_MODEL)
+        else:
+            adapter = _resolve_adapter(spec)
         for sid in config.scenario_ids:
             path = _scenario_input_path(root, sid)
             inp = load_input(path)
             if inp.options.scenario_id is None:
                 inp.options.scenario_id = sid
+            if hasattr(adapter, "bind_scenario"):
+                adapter.bind_scenario(sid)
+            if judge_adapter is not None and hasattr(judge_adapter, "bind_scenario"):
+                judge_adapter.bind_scenario(sid)
             key = inp.parameters_from_language_model.model_dump()
             # Figures from key params — code calculates; models only read/interpret.
             pack = generate_pack(inp, seed=config.seed)
@@ -480,6 +527,8 @@ def run_benchmark(
         # FR-B-10: extra Task-1 descriptions (not used for generation)
         extras_path = root / "benchmarks" / "task1_extra_descriptions.json"
         if extras_path.exists():
+            if hasattr(adapter, "bind_scenario"):
+                adapter.bind_scenario("task1_extra")
             extras = json.loads(extras_path.read_text(encoding="utf-8"))
             for extra in extras:
                 t0 = time.perf_counter()
@@ -566,6 +615,39 @@ def run_benchmark(
         for row in by_model_all
         if str(row.get("model") or "") != "stub"
     ]
+    cloud_ids = {
+        r.model
+        for r in runs
+        if r.adapter in {"anthropic", "cloud"} or (r.detail or {}).get("role") == "cloud_reference"
+    }
+    for skipped in skipped_models:
+        if skipped.get("role") != "cloud_reference":
+            continue
+        if skipped["model"] in cloud_ids:
+            continue
+        by_model.append(
+            {
+                "model": skipped["model"],
+                "label": CLOUD_REFERENCE_LABEL,
+                "role": "cloud_reference",
+                "excluded_from_local_recommendation": True,
+                "n": 0,
+                "status": "skipped",
+                "skip_reason": skipped.get("reason"),
+                "avg_parameter": None,
+                "avg_reading": None,
+                "avg_mom": None,
+                "avg_interpretation": None,
+                "avg_fi_quality": None,
+                "avg_judge": None,
+                "avg_latency_ms": None,
+                "tokens_total": 0,
+                "cost_eur": 0,
+            }
+        )
+        cloud_ids.add(skipped["model"])
+    by_model = annotate_scorecard_rows(by_model, cloud_model_ids=cloud_ids)
+    recommendation = local_recommendation_candidates(by_model)
     summary = {
         "batch_id": batch_id,
         "n_runs": len(runs),
@@ -576,8 +658,15 @@ def run_benchmark(
         "skip_unavailable": config.skip_unavailable,
         "skipped_models": skipped_models,
         "judge_enabled": bool(config.judge.enabled),
-        "judge_model": config.judge.model if config.judge.enabled else None,
+        "judge_model": (
+            (config.judge.model or CLOUD_REFERENCE_MODEL)
+            if config.judge.enabled and config.judge.adapter in {"anthropic", "cloud"}
+            else (config.judge.model if config.judge.enabled else None)
+        ),
+        "judge_adapter": config.judge.adapter if config.judge.enabled else None,
         "judge_skipped": judge_skipped,
+        "cloud_cost_estimate": cloud_cost_estimate,
+        "local_recommendation_models": [row.get("model") for row in recommendation],
         "hardware": hardware.as_dict(),
         "by_model": by_model,
         "stub_baseline": {

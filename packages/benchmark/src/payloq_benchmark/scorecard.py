@@ -7,10 +7,13 @@ import json
 from pathlib import Path
 from typing import Any, Iterable
 
+CLOUD_REFERENCE_LABEL = "cloud reference"
+
 # Aggregate scorecard columns (by_model).
 SCORECARD_CSV_HEADERS = [
     "batch_id",
     "model",
+    "label",
     "n",
     "avg_parameter",
     "avg_reading",
@@ -22,6 +25,7 @@ SCORECARD_CSV_HEADERS = [
     "avg_latency_ms",
     "tokens_total",
     "cost_eur",
+    "excluded_from_local_recommendation",
 ]
 
 # Flat per-run export.
@@ -44,6 +48,48 @@ RUNS_CSV_HEADERS = [
     "rough_cost_eur",
     "notes",
 ]
+
+
+def annotate_scorecard_rows(
+    by_model: Iterable[dict[str, Any]],
+    *,
+    cloud_model_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Label the cloud reference row and keep it out of the local recommendation."""
+    ids = cloud_model_ids or set()
+    out: list[dict[str, Any]] = []
+    for row in by_model:
+        item = dict(row)
+        is_cloud = (
+            str(item.get("model") or "") in ids
+            or item.get("label") == CLOUD_REFERENCE_LABEL
+            or item.get("role") == "cloud_reference"
+        )
+        if is_cloud:
+            item["label"] = CLOUD_REFERENCE_LABEL
+            item["role"] = "cloud_reference"
+            item["excluded_from_local_recommendation"] = True
+        else:
+            item.setdefault("label", "")
+            item["excluded_from_local_recommendation"] = bool(
+                item.get("excluded_from_local_recommendation", False)
+            )
+        out.append(item)
+    return out
+
+
+def local_recommendation_candidates(by_model: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Local models only. Stub and the cloud reference are not candidates."""
+    picked: list[dict[str, Any]] = []
+    for row in by_model:
+        if str(row.get("model") or "") == "stub":
+            continue
+        if row.get("excluded_from_local_recommendation"):
+            continue
+        if row.get("label") == CLOUD_REFERENCE_LABEL or row.get("role") == "cloud_reference":
+            continue
+        picked.append(row)
+    return picked
 
 
 def fi_band_label(score: float | None) -> str:
@@ -107,6 +153,7 @@ def write_scorecard_csv(
             out = {
                 "batch_id": batch_id,
                 "model": row.get("model"),
+                "label": row.get("label") or "",
                 "n": row.get("n"),
                 "avg_parameter": row.get("avg_parameter"),
                 "avg_reading": row.get("avg_reading"),
@@ -118,6 +165,9 @@ def write_scorecard_csv(
                 "avg_latency_ms": row.get("avg_latency_ms"),
                 "tokens_total": row.get("tokens_total"),
                 "cost_eur": row.get("cost_eur"),
+                "excluded_from_local_recommendation": row.get(
+                    "excluded_from_local_recommendation", False
+                ),
             }
             writer.writerow(out)
     return path

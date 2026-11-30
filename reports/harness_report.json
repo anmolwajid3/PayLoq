@@ -11,7 +11,7 @@
   "caches": [
     {
       "file": "apps/api/src/payloq_api/config.py",
-      "line": 53,
+      "line": 64,
       "name": "get_settings"
     },
     {

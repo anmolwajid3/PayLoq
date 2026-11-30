@@ -58,6 +58,8 @@ Built-in scenarios: `good`, `weak`, `cash_critical`.
 | --- | --- |
 | [docs/ollama-mac.md](docs/ollama-mac.md) | Mac Ollama / Compose |
 | [docs/evaluation.md](docs/evaluation.md) | Benchmark / scorecard |
+| [docs/task-b-full-scorecard.md](docs/task-b-full-scorecard.md) | Full Task B scorecard on Mac |
+| [docs/spotcheck-sampling.md](docs/spotcheck-sampling.md) | Human spot-check sample |
 | [docs/schema.md](docs/schema.md) | Pack schema |
 | [docs/app-windows.md](docs/app-windows.md) | Windows / Docker Desktop |
 | [docs/ollama-windows.md](docs/ollama-windows.md) | Windows Ollama |
@@ -73,6 +75,16 @@ scenarios/        built-in presets
 tests/
 docker-compose.yml
 ```
+
+## Deferred
+
+### Accounting entries and finer format controls
+
+An accounting-entries dataset, and finer controls over the amount and format of generated data, are deferred. The work order lists both as optional. They are not part of this generator.
+
+### Payloq server deploy (PL-10)
+
+Deploying this PoC onto Payloq's servers is deferred (PL-10). The machine to use now is the local checkout at `~/Desktop/PayLoq`.
 
 ## License
 
