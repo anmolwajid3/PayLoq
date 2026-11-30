@@ -97,6 +97,7 @@ def validate_pack(
     _check_covenant(pack, result)
     if answer_key is not None:
         _check_answer_key(pack, answer_key, result)
+    _check_error_log(pack, result)
     # F.2 Fidelity (blocking): stated values must match output params
     if check_fidelity:
         try:
@@ -155,6 +156,24 @@ def _add_one_month(yyyy_mm: str) -> str:
         y += 1
         m = 1
     return f"{y:04d}-{m:02d}"
+
+
+def _check_error_log(pack: ScenarioPack, result: ValidationResult) -> None:
+    """E-01 and E-02. Failures name the problem in a sentence."""
+    from payloq_validate.error_items import special_investment_problems, weekly_history_problems
+
+    for message in weekly_history_problems(pack):
+        result.add(
+            "weekly_history_from_month_end",
+            message,
+            rule_id="E-01",
+        )
+    for message in special_investment_problems(pack):
+        result.add(
+            "special_investment_outflow",
+            message,
+            rule_id="E-02",
+        )
 
 
 def _check_monthly(monthly: MonthlyReports, result: ValidationResult) -> None:
@@ -447,10 +466,9 @@ def _check_cash(
             result.add(
                 "projection_history_scale",
                 (
-                    f"Projection weekly cash moves (max {max_proj:,.0f} EUR) diverge "
-                    f"{ratio:.0f}x from history week moves "
-                    f"(max {max_hist:,.0f} EUR); warning when >"
-                    f"{PROJECTION_HISTORY_SCALE_RATIO:.0f}x (non-blocking)."
+                    f"The largest week-to-week cash change in the forecast is {max_proj:,.0f} EUR, "
+                    f"which is {ratio:.0f} times the largest week-to-week change in the cash history "
+                    f"({max_hist:,.0f} EUR). The forecast and the history are not on the same scale."
                 ),
                 severity="warning",
                 rule_id="VR-08",
@@ -478,9 +496,9 @@ def _check_cash(
                 result.add(
                     "projection_history_timing",
                     (
-                        f"Projection goes negative in week {first_proj} but balance "
-                        f"history first turns negative in week {first_hist}; "
-                        "severe early-vs-late timing mismatch."
+                        f"Cash in the forecast goes below zero in week {first_proj}, "
+                        f"while the cash history first goes below zero in week {first_hist}. "
+                        "Those two stories do not match."
                     ),
                     severity="error",
                     rule_id="VR-08",
@@ -740,8 +758,9 @@ def _check_covenant(pack: ScenarioPack, result: ValidationResult) -> None:
         result.add(
             "cash_below_covenant",
             (
-                f"Month-end cash is below the bank minimum {float(floor):,.0f} EUR in "
-                f"{len(below)} month(s); first in {first_month} ({first_cash:,.0f} EUR)."
+                f"Month-end cash is below the bank minimum of {float(floor):,.0f} EUR "
+                f"in {len(below)} month(s). The first time is {first_month}, "
+                f"when cash is {first_cash:,.0f} EUR."
             ),
             severity="warning",
             rule_id="COV-01",
@@ -769,7 +788,10 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
     if not big_move and sid not in {"invoices_out_of_balance", "test_only_broken"}:
         result.add(
             "revenue_volatility",
-            "No month-to-month revenue change ≥ 5% (VR-21)",
+            (
+                "Revenue does not change by 5 percent or more between any two months. "
+                "The forecast is unusually flat."
+            ),
             rule_id="VR-21",
             severity="error" if sid in {"good", "weak", "cash_critical", "cash_turning_critical_later"} else "warning",
         )
@@ -781,26 +803,26 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
         if sum(nets) <= 0:
             result.add(
                 "behaviour_good_profit",
-                "good scenario should be profitable overall",
+                "This healthy case is expected to make a profit across the months, and it does not.",
                 rule_id="VR-20",
             )
         if any(w.projected_balance < 0 for w in proj) or any(p.balance < 0 for p in hist):
             result.add(
                 "behaviour_good_cash",
-                "good scenario cash should stay non-negative",
+                "This healthy case is expected to keep cash at or above zero, and cash goes below zero.",
                 rule_id="VR-20",
             )
     elif sid == "weak":
         if sum(nets) >= 0:
             result.add(
                 "behaviour_weak_loss",
-                "weak scenario should show overall losses",
+                "This weak case is expected to show an overall loss, and the result is not a loss.",
                 rule_id="VR-20",
             )
         if cash_end > months[0].balance_sheet.assets.cash:
             result.add(
                 "behaviour_weak_cash",
-                "weak scenario cash should shrink",
+                "This weak case is expected to end with less cash than it started with, and cash grew.",
                 rule_id="VR-20",
             )
     elif sid == "cash_critical":
@@ -810,13 +832,16 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
         if not neg_proj and not neg_hist:
             result.add(
                 "behaviour_cash_critical",
-                "cash_critical must show negative cash in ≥1 week (projection or history)",
+                "This tight-cash case is expected to show cash below zero in at least one week, and it does not.",
                 rule_id="VR-20",
             )
         elif neg_proj and min(neg_proj) > 4:
             result.add(
                 "behaviour_cash_critical_timing",
-                f"cash_critical first negative projection week is {min(neg_proj)} (expected ~3)",
+                (
+                    f"Cash in the forecast first goes below zero in week {min(neg_proj)}. "
+                    "For a tight-cash case, that usually happens in the first few weeks."
+                ),
                 rule_id="VR-20",
                 numbers={"first_negative_week": min(neg_proj)},
                 severity="warning",
@@ -826,15 +851,20 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
         if sum(nets) <= 0:
             result.add(
                 "behaviour_cash_critical_pnl",
-                "cash_critical is often profitable (VR-22), but negative P&L is allowed; "
-                "VR-20 only requires negative cash somewhere",
+                (
+                    "This tight-cash case shows an overall loss. A cash shortfall can also "
+                    "happen when the business is profitable, so the loss is allowed, but it is worth a look."
+                ),
                 severity="warning",
                 rule_id="VR-22",
             )
         if sum(nets) > 0 and (neg_proj or neg_hist):
             result.add(
                 "profitable_with_negative_cash",
-                "VR-22: profitable scenario with negative cash (expected for cash_critical)",
+                (
+                    "The business is profitable overall, and cash still goes below zero. "
+                    "That can happen when supplier bills are paid before customers pay."
+                ),
                 severity="warning",
                 rule_id="VR-22",
             )
@@ -843,7 +873,7 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
         if not neg_hist:
             result.add(
                 "behaviour_later_critical",
-                "cash_turning_critical_later should go negative in balance history (~week 20)",
+                "Cash is expected to go below zero in the later weeks of the history, and it stays above zero.",
                 rule_id="VR-20",
             )
         else:
@@ -852,7 +882,10 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
             if abs(first - 20) > 4:
                 result.add(
                     "behaviour_later_critical_timing",
-                    f"first negative history week {first} (expected ~20 ±4)",
+                    (
+                        f"Cash in the history first goes below zero in week {first}. "
+                        "For this case, that usually happens around week 20."
+                    ),
                     rule_id="VR-20",
                     numbers={"first_negative_week": first},
                 )
@@ -862,9 +895,9 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
             result.add(
                 "behaviour_later_critical_early_proj",
                 (
-                    f"cash_turning_critical_later projection turns negative in week "
-                    f"{min(early_neg_proj)} (expected non-negative near term; "
-                    "history carries the ~week-20 crisis)"
+                    f"Cash in the near-term forecast goes below zero in week {min(early_neg_proj)}. "
+                    "This case is expected to stay above zero in those early weeks, "
+                    "with the shortfall showing up later in the history."
                 ),
                 rule_id="VR-20",
                 numbers={"first_negative_projection_week": min(early_neg_proj)},

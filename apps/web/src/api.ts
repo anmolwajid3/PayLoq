@@ -66,6 +66,17 @@ export type Run = {
       message_en?: string;
       message?: string;
     }[];
+    leaves_out_heading?: string;
+    what_this_forecast_leaves_out?: string[];
+    assumed_values?: { field: string; value: unknown; source: string }[];
+    reference_only?: { field: string; value: unknown; label: string }[];
+    overdue_sales?: {
+      label: string;
+      amount_eur: number;
+      week_1_inflow_eur?: number | null;
+      source: string;
+      shown_separately: boolean;
+    };
   } | null;
   from_text: string | null;
   created_at: string;

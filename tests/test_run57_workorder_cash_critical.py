@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from payloq_api.services.model_compare import resolve_judge_model
 from payloq_generator.engine import generate_pack
 from payloq_llm.text_sanitize import normalize_scenario_description
-from payloq_schemas.constants import PROJECTION_HISTORY_SCALE_RATIO
+from payloq_schemas.constants import WEEKLY_HISTORY_MOM_TOLERANCE_EUR
 from payloq_schemas.models import (
     CostShares,
     GeneratorInput,
@@ -14,7 +15,6 @@ from payloq_schemas.models import (
     ScenarioDescription,
     ScenarioMeta,
 )
-from payloq_api.services.model_compare import resolve_judge_model
 from payloq_validate.checks import validate_pack
 
 
@@ -46,17 +46,6 @@ def _run57_input() -> GeneratorInput:
             "days_payables_outstanding": "assumed",
             "monthly_revenue_growth": "assumed",
         },
-    )
-    # Calibrate assumed costs the same way assume.py does for cash_critical.
-    from payloq_schemas.industry_defaults import calibrate_cost_shares_for_shape
-
-    calibrated = calibrate_cost_shares_for_shape(
-        params.cost_shares_of_revenue.model_dump(),
-        start_revenue_eur=210_000.0,
-        scenario_shape="cash_critical",
-    )
-    params = params.model_copy(
-        update={"cost_shares_of_revenue": CostShares(**calibrated)}
     )
     return GeneratorInput(
         meta=ScenarioMeta(scenario="cash_critical", fictional=True, currency="EUR"),
@@ -106,23 +95,26 @@ def test_run57_cash_critical_is_profitable_with_history_scale() -> None:
     nets = [m.income_statement.net_result for m in pack.monthly_reports.months]
     assert sum(nets) > 0, "cash_critical must not assume a loss-making P&L"
 
+    months = pack.monthly_reports.months
+    mom = [
+        abs(months[i].balance_sheet.assets.cash - months[i - 1].balance_sheet.assets.cash)
+        for i in range(1, len(months))
+    ]
     hist = pack.cash_and_invoices.balance_history
-    proj = pack.cash_and_invoices.projection_from_open_invoices
     hist_moves = [
         abs(hist[i].balance - hist[i - 1].balance) for i in range(1, len(hist))
     ]
-    proj_moves = [
-        abs(float(w.sales_inflow) + float(w.purchase_outflow)) for w in proj
-    ]
+    max_mom = max(mom) if mom else 0.0
     max_hist = max(hist_moves) if hist_moves else 0.0
-    max_proj = max(proj_moves) if proj_moves else 0.0
-    assert max_hist > 5_000.0, "history must show supplier-scale week moves"
-    assert max_proj <= PROJECTION_HISTORY_SCALE_RATIO * max_hist * 1.05
+    assert max_hist <= max_mom + WEEKLY_HISTORY_MOM_TOLERANCE_EUR
 
     result = validate_pack(pack)
     scale = [i for i in result.issues if i.code == "projection_history_scale"]
-    assert not scale, f"unexpected VR-08 scale warning: {scale}"
+    assert all(i.severity == "warning" for i in scale)
+    history_err = [i for i in result.issues if i.code == "weekly_history_from_month_end"]
+    assert not history_err, history_err
     # Timing cliff still required somewhere (projection or history).
+    proj = pack.cash_and_invoices.projection_from_open_invoices
     neg = [w for w in proj if w.projected_balance < 0] or [
         p for p in hist if p.balance < 0
     ]

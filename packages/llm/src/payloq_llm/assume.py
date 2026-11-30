@@ -320,6 +320,8 @@ def apply_assumed_defaults(
     out["scenario_shape"] = shape or "unspecified"
     # Stable key order so input.json hashes do not depend on insertion path.
     out["field_sources"] = dict(sorted((str(k), v) for k, v in sources.items()))
+    # Assumed costs may be rescaled for a weak or healthy shape. cash_critical
+    # uses the profitable sum, never the loss sum (E-04).
     if (
         sources.get("cost_shares_of_revenue") == "assumed"
         and isinstance(out.get("cost_shares_of_revenue"), dict)

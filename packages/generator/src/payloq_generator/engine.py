@@ -17,6 +17,7 @@ from payloq_schemas.constants import (
     VAT_RATE_FI,
 )
 from payloq_schemas.models import (
+    AppliedCashEvent,
     Assets,
     BalanceHistoryPoint,
     BalanceSheet,
@@ -216,7 +217,9 @@ def generate_pack(
     scenario_id = _pack_label(inp, profile)
     one_offs = _collect_one_off_events(params)
 
-    partly_fixed = params.partly_fixed_costs or profile in {"weak", "cash_critical"}
+    # Cost behaviour follows the parameter. A scenario shape must not turn costs
+    # partly fixed on its own (E-04).
+    partly_fixed = bool(params.partly_fixed_costs)
 
     months, gen_meta = _generate_months(
         first_month=first_month,
@@ -290,49 +293,14 @@ def generate_pack(
             gen_meta["cash_critical_payables_bump_eur"] = payables
             last_bs = months[-1].balance_sheet
 
-    # Typical weekly cash settlement — keep history wave scale near open-invoice weeks.
-    dso_weeks = max(1.0, float(params.days_sales_outstanding) / 7.0)
-    wc_weekly = (abs(receivables) + abs(payables)) / max(dso_weeks, 4.0)
-    weekly_flow = max(10_000.0, last_rev / 3.2, wc_weekly * 0.55)
-    # cash_critical clusters supplier dues into ~one projection week (VR-20 cliff).
-    # When that cliff would exceed VR-08's history-scale ratio, punch one mid-window
-    # settlement step (rebounds next week) so max history delta stays in range —
-    # without inventing CAPEX.
-    settlement_eur = 0.0
-    if profile == "cash_critical" and abs(payables) > 1.0:
-        from payloq_schemas.constants import PROJECTION_HISTORY_SCALE_RATIO
-
-        # Observed smooth-wave max move is ~0.3× weekly_flow for cash_critical.
-        est_wave_move = max(weekly_flow * 0.3, 1.0)
-        cliff = abs(payables)
-        if cliff > PROJECTION_HISTORY_SCALE_RATIO * est_wave_move:
-            # Size the step so cliff / step <= threshold (with a little margin).
-            settlement_eur = _r(cliff / (PROJECTION_HISTORY_SCALE_RATIO * 0.92))
-            gen_meta["cash_critical_history_settlement_eur"] = settlement_eur
-
-    # cash_critical: weekly history must show supplier-scale settlements (VR-08 /
-    # work-order), not a smooth month-end polyline that cannot match the payable cliff.
-    if profile == "cash_critical" or settlement_eur > 0.0:
-        history = _generate_balance_history(
-            as_of=as_of,
-            end_cash=last_cash,
-            start_cash=months[0].balance_sheet.assets.cash,
-            profile=profile,
-            weeks=26,
-            seed=noise,
-            first_month=first_month,
-            one_off_events=one_offs,
-            weekly_flow_eur=weekly_flow,
-            cash_critical_settlement_eur=settlement_eur,
-        )
-    else:
-        month_cash_points = [
-            (_month_end(_add_months(first_month, i)), m.balance_sheet.assets.cash)
-            for i, m in enumerate(months)
-        ]
-        history = _history_from_month_cash(
-            as_of=as_of, weeks=26, month_points=month_cash_points
-        )
+    # E-01: weekly history comes only from month-end cash. No settlement wave.
+    month_cash_points = [
+        (_month_end(_add_months(first_month, i)), m.balance_sheet.assets.cash)
+        for i, m in enumerate(months)
+    ]
+    history = _history_from_month_cash(
+        as_of=as_of, weeks=26, month_points=month_cash_points
+    )
     # Enforce exact link to last month cash (VR-07)
     history[-1] = BalanceHistoryPoint(
         week=len(history),
@@ -394,6 +362,16 @@ def generate_pack(
         ),
         months=months,
     )
+    applied = [
+        AppliedCashEvent(
+            month_index=int(ev["month_index"]),
+            month=str(ev["month"]),
+            amount_eur=float(ev["amount_eur"]),
+            direction=ev["direction"],
+            label=ev.get("label"),
+        )
+        for ev in (gen_meta.get("one_off_events_applied") or [])
+    ]
     cash = CashAndInvoices(
         meta=ScenarioMeta(
             fictional=True,
@@ -407,6 +385,8 @@ def generate_pack(
         balance_history=history,
         open_invoices=invoices,
         projection_from_open_invoices=projection,
+        applied_cash_events=applied,
+        opening_fixed_assets_eur=gen_meta.get("opening_fixed_assets_eur"),
     )
     gen_meta["projection_assumptions"] = {
         k: PROJECTION_ASSUMPTIONS[k] for k in sorted(PROJECTION_ASSUMPTIONS)
@@ -531,6 +511,7 @@ def _generate_months(
         "opening_equity_eur": equity_prev,
         "balance_imbalance_by_month_eur": [],
         "cash_method": "indirect_roll_forward",
+        "opening_fixed_assets_eur": fixed_assets0,
     }
 
     for i in range(n):
@@ -624,6 +605,8 @@ def _generate_months(
         months.append(
             MonthlyReport(
                 month=_fmt_month(month_date),
+                one_off_outflow_eur=capex,
+                one_off_inflow_eur=draws,
                 income_statement=IncomeStatement(
                     revenue=revenue,
                     materials_and_services=materials_and_services,
@@ -666,7 +649,7 @@ def _generate_months(
             gap = _r(final_cash - params.target_cash_at_end_eur)
             gen_meta["ending_cash_vs_target_eur"] = gap
             gen_meta["ending_cash_note"] = (
-                f"ending_cash_from_flows={final_cash}; stated target gap={gap}"
+                f"ending_cash_from_flows={final_cash}; reference-only target gap={gap}"
             )
         else:
             gen_meta["ending_cash_note"] = f"ending_cash_from_flows={final_cash}"
@@ -710,99 +693,6 @@ def _history_from_month_cash(
             )
         )
     return out
-
-
-def _generate_balance_history(
-    *,
-    as_of: date,
-    end_cash: float,
-    start_cash: float,
-    profile: str,
-    weeks: int,
-    seed: int,
-    first_month: date | None = None,
-    one_off_events: list[OneOffCashEvent] | None = None,
-    weekly_flow_eur: float = 8_000.0,
-    cash_critical_settlement_eur: float = 0.0,
-) -> list[BalanceHistoryPoint]:
-    """
-    Build 26-week balance history.
-
-    One-off events (e.g. €95k roof repair) punch a discrete step into the week
-    nearest the event month-end so the outflow is visible in weekly history even
-    when the calendar month falls near/before the history window.
-
-    ``weekly_flow_eur`` sizes the settlement wave so history week moves stay in the
-    same order of magnitude as open-invoice projection weeks (VR-08 scale).
-
-    ``cash_critical_settlement_eur`` adds one mid-window outflow step (then rebound
-    to the base path) so VR-08 scale matches a large purchase cliff without driving
-    early history negative (first crisis stays in the open-invoice projection).
-    """
-    # Map one-off events → week index (1..weeks)
-    event_by_week: dict[int, float] = {}
-    if one_off_events and first_month is not None:
-        hist_start = as_of - timedelta(days=7 * (weeks - 1))
-        for ev in one_off_events:
-            event_month = _add_months(first_month, ev.month_index - 1)
-            event_day = _month_end(event_month)
-            signed = ev.amount_eur if ev.direction == "inflow" else -ev.amount_eur
-            if event_day < hist_start:
-                # Still show the outflow: place near the start of the history window
-                w = 2
-            elif event_day >= as_of:
-                w = max(2, weeks - 1)
-            else:
-                delta_days = (event_day - hist_start).days
-                w = int(round(delta_days / 7.0)) + 1
-                w = min(weeks - 1, max(2, w))
-            event_by_week[w] = event_by_week.get(w, 0.0) + signed
-
-    # Mid-window settlement pulse for cash_critical vs large payable cliff (VR-08).
-    # Do not shrink the pulse to starting-cash headroom: that left history smooth
-    # while the projection cliff was 100× larger (Run #57). Mid-window may dip;
-    # week 1 stays on the base path (settle_w ≥ 8).
-    settlement = max(0.0, float(cash_critical_settlement_eur))
-    if settlement > 0.0:
-        settle_w = min(weeks - 3, max(8, 10 + (seed % 6)))
-        event_by_week[settle_w] = event_by_week.get(settle_w, 0.0) - settlement
-
-    flow = max(5_000.0, float(weekly_flow_eur))
-    points: list[BalanceHistoryPoint] = []
-    for week_idx in range(1, weeks + 1):
-        w_from_end = weeks - week_idx  # 25..0
-        d = as_of - timedelta(days=7 * w_from_end)
-        t = (week_idx - 1) / max(1, weeks - 1)
-        base = start_cash + (end_cash - start_cash) * t
-        # Settlement-scale wave + occasional pulse (not a flat ±4k sine).
-        wave = flow * 0.7 * math.sin((week_idx + seed) * 0.55)
-        pulse = 0.0
-        if week_idx % 3 == (seed % 3) and week_idx not in (1, weeks):
-            pulse = flow * (0.45 if (week_idx // 3) % 2 == 0 else -0.3)
-        if profile == "good":
-            bal = base + abs(wave) * 0.55 + pulse * 0.65
-        elif profile == "weak":
-            bal = base - abs(wave) * 0.4 + pulse * 0.45
-        elif profile == "cash_turning_critical_later":
-            if week_idx < 18:
-                bal = start_cash - (start_cash - 40_000.0) * (week_idx / 18.0) * 0.35
-                bal = bal + wave * 0.2 + pulse * 0.35
-            elif week_idx <= 22:
-                bal = 15_000.0 - 8_000.0 * (week_idx - 18)
-            else:
-                bal = base + wave * 0.15
-        else:
-            bal = base + wave * 0.3 + pulse * 0.4
-        # One-off events: single-week step (visible outflow/inflow), not a lasting drag.
-        # Week-to-week delta ≈ event amount; following weeks resume the base path.
-        if week_idx in event_by_week and week_idx < weeks:
-            bal = bal + event_by_week[week_idx]
-        if week_idx == weeks:
-            bal = end_cash
-        points.append(
-            BalanceHistoryPoint(week=week_idx, date=d.isoformat(), balance=_r(bal))
-        )
-    return points
 
 
 def _split_amounts(total: float, n: int, seed: int) -> list[float]:
@@ -1038,12 +928,15 @@ def _project_from_invoices(
 ) -> list[ProjectionWeek]:
     sales = [0.0] * weeks
     purch = [0.0] * weeks
+    overdue_sales = [0.0] * weeks
 
     for inv in invoices:
         due = date.fromisoformat(inv.due_date)
         if inv.type == "sales":
             if inv.status == "overdue" or due <= as_of:
+                # E-06: overdue sales are an assumed week-1 inflow, kept separate.
                 sales[0] += inv.amount_incl_vat
+                overdue_sales[0] += inv.amount_incl_vat
             else:
                 w = _week_index(as_of, due, weeks)
                 if w is not None:
@@ -1070,6 +963,8 @@ def _project_from_invoices(
                 sales_inflow=si,
                 purchase_outflow=po,
                 projected_balance=bal,
+                overdue_sales_inflow=_r(overdue_sales[i]),
+                one_off_outflow_eur=0.0,
             )
         )
     return out
@@ -1114,7 +1009,10 @@ def write_pack(
         if stale.exists():
             stale.unlink()
 
+    from payloq_schemas.run_summary import build_run_summary
+
     answer_key = build_answer_key(pack) if write_data_files else None
+    run_summary = build_run_summary(pack)
     ver = software_version or SOFTWARE_VERSION
     gen_meta = getattr(pack, "_generator_meta", None) or {}
     run_log = {
@@ -1135,14 +1033,18 @@ def write_pack(
             if pack.input.meta.note and "behavior_profile=" in (pack.input.meta.note or "")
             else None
         ),
-        "ending_cash": gen_meta.get("ending_cash_note")
-        or {
+        "ending_cash": {
             "ending_cash_eur": gen_meta.get("ending_cash_eur"),
-            "target_cash_at_end_eur": gen_meta.get("target_cash_at_end_eur"),
-            "delta_eur": gen_meta.get("ending_cash_vs_target_eur"),
-            "note": "parameters drive ending cash via dynamics; not forced exact equality",
+            "note": gen_meta.get("ending_cash_note")
+            or "parameters drive ending cash via dynamics; not forced exact equality",
+            "reference_only": {
+                "field": "target_cash_at_end_eur",
+                "value": gen_meta.get("target_cash_at_end_eur"),
+                "label": "Target cash (reference only)",
+            },
         },
         "one_off_events_applied": gen_meta.get("one_off_events_applied") or [],
+        "run_summary": run_summary,
         "test_only_broken": test_only_broken or False,
         "python_version": __import__("sys").version.split()[0],
     }

@@ -5,8 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 from openpyxl import Workbook
-
 from payloq_schemas.models import ScenarioPack
+from payloq_schemas.run_summary import (
+    LEAVES_OUT_HEADING,
+    LEAVES_OUT_LINES,
+    REFERENCE_ONLY_LABEL,
+    build_run_summary,
+)
 
 
 def write_scenario_xlsx(
@@ -63,9 +68,9 @@ def _scenario_sheet(ws, pack: ScenarioPack) -> None:
             inp.parameters_from_language_model.days_payables_outstanding,
         ),
         (
-            "Kassatavoite / Target cash at end (EUR)",
+            f"Kassatavoite / {REFERENCE_ONLY_LABEL} (EUR)",
             inp.parameters_from_language_model.target_cash_at_end_eur,
-            inp.parameters_from_language_model.target_cash_at_end_eur,
+            REFERENCE_ONLY_LABEL,
         ),
         (
             "Erityisinvestointi / Special investment (EUR)",
@@ -201,13 +206,21 @@ def _projection_sheet(ws, pack: ScenarioPack) -> None:
             "Viikko / Week",
             "Viikon loppu / Week end",
             "Myyntitulot / Sales inflow",
+            "Erääntyneet myynnit / Overdue sales inflow (assumed, shown separately)",
             "Ostoimenot / Purchase outflow",
             "Ennustettu saldo / Projected balance",
         ]
     )
     for w in pack.cash_and_invoices.projection_from_open_invoices:
         ws.append(
-            [w.week, w.week_end, w.sales_inflow, w.purchase_outflow, w.projected_balance]
+            [
+                w.week,
+                w.week_end,
+                w.sales_inflow,
+                w.overdue_sales_inflow,
+                w.purchase_outflow,
+                w.projected_balance,
+            ]
         )
 
 
@@ -241,3 +254,13 @@ def _assumptions_sheet(ws, pack: ScenarioPack) -> None:
         assumed_rows += 1
     if assumed_rows == 0:
         ws.append(["(none)", "", "stated"])
+    summary = build_run_summary(pack)
+    ws.append([])
+    ws.append([LEAVES_OUT_HEADING, "", ""])
+    for line in LEAVES_OUT_LINES:
+        ws.append([line, "", ""])
+    ws.append([])
+    overdue = summary["overdue_sales"]
+    ws.append([overdue["label"], overdue["amount_eur"], overdue["source"]])
+    for item in summary["reference_only"]:
+        ws.append([item["label"], item["value"], "reference only"])

@@ -6,11 +6,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from payloq_schemas.models import GeneratorInput, ScenarioPack
+from payloq_validate.checks import ValidationResult, validate_pack
+
 from payloq_generator.answer_key import build_answer_key
 from payloq_generator.engine import break_receivables_mismatch, generate_pack, write_pack
 from payloq_generator.params_clamp import clamp_parameters
-from payloq_schemas.models import GeneratorInput, ScenarioPack
-from payloq_validate.checks import ValidationResult, validate_pack
 
 # Failures fixed by the stated inputs and the description. Redrawing generation
 # noise cannot change them, so a later noise seed must not be used to pass.
@@ -20,6 +21,8 @@ _INPUT_DETERMINED_CODES = frozenset(
         "behaviour_weak_loss",
         "behaviour_weak_cash",
         "fidelity",
+        "special_investment_outflow",
+        "weekly_history_from_month_end",
     }
 )
 
@@ -227,6 +230,9 @@ def run_generation(
         )
 
     rules = ", ".join(last_result.failing_rule_ids()) or "unknown"
+    details = " ".join(
+        issue.message for issue in last_result.issues if issue.severity == "error"
+    )
     return GenerationOutcome(
         ok=False,
         pack=last_pack,
@@ -237,7 +243,7 @@ def run_generation(
         param_clips=clips,
         test_only_broken=deliberate_broken,
         error_message=(
-            f"status error: {rules}; input facts: "
-            f"{_triggering_input_facts(working, last_result)}"
+            f"status error: {rules}. {details} "
+            f"Input facts: {_triggering_input_facts(working, last_result)}"
         ),
     )
