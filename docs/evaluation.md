@@ -52,11 +52,11 @@ Finnish is required for the PoC, but many open finance models are EN-primary. Po
 | finance | `FableForge-AI/nexus-finance:q4_k_m` | Open finance-tuned (~1.5B); FI band separate |
 | finance | FinGPT GGUF (`hf.co/gaianet/…`) | Optional — verify HF license; schema-format risk |
 | excluded | FinTral, FinBERT, FinMA (until GGUF) | See `models.task_b.md` |
-| cloud | Claude API | Synthetic data only — not wired yet |
+| cloud | `claude-sonnet-5-5` | Cloud reference and the only bench judge. Off unless `PAYLOQ_CLOUD_BENCH=1` and `ANTHROPIC_API_KEY` are set. See [task-b-full-scorecard.md](task-b-full-scorecard.md). |
 
 Minimal example (stub + sizes + finance): [`benchmarks/matrix.example.json`](../benchmarks/matrix.example.json).
 
-When Ollama is down, `skip_unavailable` (default **on**) skips live cells; stub still runs. Judge (when `--judge`) is skipped the same way — never stubbed as a judge.
+When Ollama is down, `skip_unavailable` (default **on**) skips live cells; stub still runs. `--judge` uses the cloud reference only (`claude-sonnet-5-5`). It does not call a local model. Without `PAYLOQ_CLOUD_BENCH=1` and `ANTHROPIC_API_KEY` the judge is skipped and no request is sent. Approve the cost estimate in [task-b-full-scorecard.md](task-b-full-scorecard.md) before setting those variables.
 
 Seeded Task B scorecard (human-readable + Mac commands): Project store `docs/task-b-seeded-scorecard.md`; committed copies under `reports/task-b-*`.
 

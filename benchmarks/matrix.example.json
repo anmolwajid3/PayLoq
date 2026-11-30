@@ -34,7 +34,8 @@
   ],
   "judge": {
     "enabled": false,
-    "adapter": "ollama",
-    "model": "qwen2.5:7b"
+    "adapter": "anthropic",
+    "model": "claude-sonnet-5-5",
+    "notes": "Bench judge is the cloud reference only. Off unless PAYLOQ_CLOUD_BENCH=1 and ANTHROPIC_API_KEY are set."
   }
 }

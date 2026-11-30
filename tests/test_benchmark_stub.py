@@ -273,7 +273,9 @@ def test_matrix_cpu_config_loads() -> None:
     assert any(
         m.model and "nexus-finance" in m.model for m in cfg.models
     )
-    assert cfg.judge.model == "qwen2.5:7b"
+    assert cfg.judge.adapter == "anthropic"
+    assert cfg.judge.model == "claude-sonnet-5-5"
+    assert cfg.judge.enabled is False
     example = load_matrix_config(root / "benchmarks" / "matrix.example.json")
     assert any(
         m.tier in {"finance_tuned", "finance_tuned_if_available"}

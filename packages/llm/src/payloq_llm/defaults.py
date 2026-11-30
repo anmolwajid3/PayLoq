@@ -116,6 +116,8 @@ DEFAULT_COMPARE_FINANCE_MODEL = "FableForge-AI/nexus-finance:q4_k_m"
 # Extra finance cell via HF→Ollama GGUF (verify license before pull).
 TASK_B_FINGPT_OLLAMA_TAG = "hf.co/gaianet/FinGPT-MT-Llama-3-8B-LoRA-GGUF:Q4_K_M"
 
+# Generate compare still names local judge tags. The bench judge is the cloud
+# reference only (claude-sonnet-5-5); see payloq_llm.cloud_anthropic.
 # LLM-as-judge for interpretation (Generate compare + PDF). Never stubbed.
 # Prefer models that are NOT the pack model (work-order: separate judge).
 # Multi-judge panel: every pulled tag from this list (≠ pack) scores each answer.

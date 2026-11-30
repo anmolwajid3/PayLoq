@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from payloq_llm.cloud_anthropic import CLOUD_REFERENCE_MODEL
 from payloq_llm.defaults import RECOMMENDED_CPU_MODELS
 
 
@@ -15,7 +16,7 @@ class ModelSpec:
     """One cell in the model matrix."""
 
     id: str
-    adapter: str = "stub"  # stub | ollama
+    adapter: str = "stub"  # stub | ollama | anthropic
     model: str | None = None  # Ollama tag, e.g. llama3.2:1b
     host: str | None = None
     # Default False: stub answers must not contaminate live scorecard cells.
@@ -234,7 +235,11 @@ class BenchmarkConfig:
             out_dir=Path(out),
             scenarios_root=scenarios_root,
             seed=seed,
-            judge=JudgeConfig(enabled=judge, adapter="stub" if not judge else "ollama"),
+            judge=JudgeConfig(
+                enabled=judge,
+                adapter="anthropic" if judge else "stub",
+                model=CLOUD_REFERENCE_MODEL if judge else None,
+            ),
             write_spotcheck=spotcheck,
             skip_unavailable=True if skip_unavailable is None else skip_unavailable,
         )
@@ -289,7 +294,7 @@ DEFAULT_MATRIX_EXAMPLE: dict[str, Any] = {
     ],
     "judge": {
         "enabled": False,
-        "adapter": "ollama",
-        "model": "qwen2.5:7b",
+        "adapter": "anthropic",
+        "model": CLOUD_REFERENCE_MODEL,
     },
 }

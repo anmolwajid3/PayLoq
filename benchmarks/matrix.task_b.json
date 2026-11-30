@@ -39,7 +39,7 @@
       "family": "qwen2.5",
       "fallback_stub": false,
       "size_hint": "~7B",
-      "notes": "Task A default extract model; also primary local judge when not pack"
+      "notes": "Task A default extract model. Not the bench judge."
     },
     {
       "id": "ollama:llama3.2:1b",
@@ -127,14 +127,21 @@
       "fallback_stub": false,
       "size_hint": "~8B FinGPT LoRA GGUF",
       "notes": "Community GGUF of FinGPT-MT-Llama-3-8B-LoRA. Verify license on HF before use. Built for finance tasks — test schema/JSON extract before trusting param scores. EN-primary."
+    },
+    {
+      "id": "cloud:claude-sonnet-5-5",
+      "adapter": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "tier": "cloud_reference",
+      "fallback_stub": false,
+      "notes": "Cloud reference comparison row. Off unless PAYLOQ_CLOUD_BENCH=1 and ANTHROPIC_API_KEY are set. Excluded from the local recommendation. This model is the judge and is not a compare candidate for itself."
     }
   ],
   "judge": {
-    "enabled": true,
-    "adapter": "ollama",
-    "model": "qwen2.5:7b",
-    "panel": ["qwen2.5:7b", "llama3.1:8b", "mistral:7b", "llama3.2:3b"],
-    "notes": "Multi-judge when pulled; never self-judge the pack model. Enable/disable with --judge / --no-judge."
+    "enabled": false,
+    "adapter": "anthropic",
+    "model": "claude-sonnet-5-5",
+    "notes": "The only judge. Cloud reference claude-sonnet-5-5. No local judges. Stays off until the full-scorecard cost estimate is approved. Requires PAYLOQ_CLOUD_BENCH=1 and ANTHROPIC_API_KEY. The judge is never a compare candidate."
   },
   "catalog_excluded": [
     {
@@ -152,10 +159,6 @@
     {
       "name": "FinBERT",
       "reason": "Classification-only — cannot interpret cash projections. Optional sentiment baseline only, outside generative Task B."
-    },
-    {
-      "name": "Claude (cloud reference)",
-      "reason": "No cloud adapter in-repo yet. Synthetic data only when added; keep behind PAYLOQ_CLOUD_BENCH flag."
     }
   ]
 }

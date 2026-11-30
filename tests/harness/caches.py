@@ -19,7 +19,7 @@ _SCAN_ROOTS = ("packages", "apps")
 
 # file, line, symbol. Line is the decorator or the assignment, not the def.
 KNOWN_CACHES: tuple[tuple[str, int, str], ...] = (
-    ("apps/api/src/payloq_api/config.py", 53, "get_settings"),
+    ("apps/api/src/payloq_api/config.py", 64, "get_settings"),
     ("apps/api/src/payloq_api/db.py", 11, "_engine"),
     ("packages/schemas/src/payloq_schemas/field_map.py", 60, "load_field_map"),
 )

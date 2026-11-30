@@ -253,7 +253,11 @@ def bench(
     judge: bool = typer.Option(
         False,
         "--judge/--no-judge",
-        help="Optional LLM judge on interpretation answers (synthetic data only).",
+        help=(
+            "Score interpretation with the cloud reference judge "
+            "(claude-sonnet-5-5). Off unless PAYLOQ_CLOUD_BENCH=1 and "
+            "ANTHROPIC_API_KEY are set. No local judge."
+        ),
     ),
     spotcheck: bool = typer.Option(
         True,
@@ -278,6 +282,10 @@ def bench(
     from payloq_benchmark.scorecard import fi_band_label
 
     root = _repo_root()
+    if judge:
+        from payloq_benchmark.cloud_cost import format_full_scorecard_estimate
+
+        typer.echo(format_full_scorecard_estimate(root))
     cfg = BenchmarkConfig.from_cli(
         models=models,
         scenarios=scenarios,
