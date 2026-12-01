@@ -1,0 +1,362 @@
+"""Spot-check sample, blind rows, and agreement status.
+
+The fixed set is every ready-made scenario at seeds 1, 2, 3, 42, and 99,
+for each race model. The random set is 10 further answers per model. The
+same sampling seed always selects the same random cases.
+
+Agreement is the share of a model's reviewed rows where the human verdict
+matches the stored judge verdict. Exact 80% ranks the model. 79% is below
+the threshold. This module does not call a model and does not read an API key.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from pathlib import Path
+from typing import Any
+
+from payloq_benchmark.config import BenchmarkConfig
+from payloq_benchmark.graders import DEFAULT_PROBES
+from payloq_benchmark.ranking import (
+    AGREEMENT_THRESHOLD,
+    RACE_ON,
+    STATUS_BELOW,
+    STATUS_PENDING,
+    STATUS_RANKED,
+    STATUS_WITHHELD,
+    agreement_status,
+)
+
+FIXED_SEEDS: tuple[int, ...] = (1, 2, 3, 42, 99)
+RANDOM_PER_MODEL = 10
+RANDOM_SAMPLE_SEED = 42
+
+VERDICT_AGREE = "agree"
+VERDICT_DISAGREE = "disagree"
+VERDICT_UNSURE = "unsure"
+VERDICTS = frozenset({VERDICT_AGREE, VERDICT_DISAGREE, VERDICT_UNSURE})
+
+JUDGE_PASS = "pass"
+JUDGE_FAIL = "fail"
+JUDGE_VERDICTS = frozenset({JUDGE_PASS, JUDGE_FAIL})
+
+DECISION_WITHHOLD = "withhold"
+DECISION_CHANGE_JUDGE = "change_judge"
+DECISIONS = frozenset({DECISION_WITHHOLD, DECISION_CHANGE_JUDGE})
+
+# Scores and the judge verdict stay off the wire until the reviewer submits.
+HIDDEN_BEFORE_SUBMIT = frozenset(
+    {
+        "judge_score",
+        "auto_score",
+        "judge_verdict",
+        "code_interpretation_score",
+        "interpretation_score",
+        "fi_quality_score",
+        "composite",
+        "composite_score",
+        "parameter_score",
+        "reading_score",
+        "mom_score",
+        "avg_judge",
+        "avg_parameter",
+        "avg_reading",
+        "avg_mom",
+        "avg_interpretation",
+    }
+)
+
+_HIDDEN_OVERLAY_KEYS = ("model_answer", "judge_verdict", "judge_score", "auto_score")
+
+
+def ready_made_scenario_ids(root: Path) -> list[str]:
+    """Preset directories that ship an input file. Sorted, so the sample is stable."""
+    base = Path(root) / "scenarios"
+    if not base.is_dir():
+        return []
+    return sorted(
+        path.name for path in base.iterdir() if path.is_dir() and (path / "input.json").is_file()
+    )
+
+
+def spotcheck_models() -> list[str]:
+    """Race models the reviewer checks. The optional model and the judge are out."""
+    return list(RACE_ON)
+
+
+def interpretation_question() -> str:
+    return BenchmarkConfig().interpretation_question_en
+
+
+def probe_questions() -> list[tuple[str, str]]:
+    return [(probe.id, probe.question_en) for probe in DEFAULT_PROBES]
+
+
+def make_row_id(
+    set_name: str,
+    model: str,
+    scenario_id: str,
+    seed: int,
+    question_id: str,
+) -> str:
+    return "|".join((set_name, model, scenario_id, str(int(seed)), question_id))
+
+
+def build_catalog(root: Path, *, random_seed: int = RANDOM_SAMPLE_SEED) -> list[dict[str, Any]]:
+    """Fixed grid plus the random sample. Answers and judge scores are empty here."""
+    scenarios = ready_made_scenario_ids(root)
+    models = spotcheck_models()
+    fixed_question = interpretation_question()
+    rows: list[dict[str, Any]] = []
+    for model in models:
+        for scenario_id in scenarios:
+            for seed in FIXED_SEEDS:
+                rows.append(
+                    _blank_row(
+                        set_name="fixed",
+                        model=model,
+                        scenario_id=scenario_id,
+                        seed=seed,
+                        question_id="interpretation",
+                        question=fixed_question,
+                    )
+                )
+    cases = random_cases(scenarios, probe_questions(), seed=random_seed, k=RANDOM_PER_MODEL)
+    questions = dict(probe_questions())
+    for model in models:
+        for scenario_id, seed, question_id in cases:
+            rows.append(
+                _blank_row(
+                    set_name="random",
+                    model=model,
+                    scenario_id=scenario_id,
+                    seed=seed,
+                    question_id=question_id,
+                    question=questions[question_id],
+                )
+            )
+    rows.sort(key=_sort_key)
+    return rows
+
+
+def random_cases(
+    scenarios: list[str],
+    questions: list[tuple[str, str]],
+    *,
+    seed: int,
+    k: int,
+) -> list[tuple[str, int, str]]:
+    """Same seed and same pool always return the same cases, in sorted order."""
+    pool = sorted(
+        (scenario_id, sample_seed, question_id)
+        for scenario_id in scenarios
+        for sample_seed in FIXED_SEEDS
+        for question_id, _question in questions
+    )
+    if k >= len(pool):
+        return pool
+    if k < 1:
+        return []
+    picked = random.Random(int(seed)).sample(pool, k)
+    picked.sort()
+    return picked
+
+
+def apply_hidden(
+    rows: list[dict[str, Any]], hidden: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Copy only answer text and judge fields. Other hidden keys never join a row."""
+    merged: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        extra = hidden.get(str(row.get("row_id") or ""))
+        if isinstance(extra, dict):
+            for key in _HIDDEN_OVERLAY_KEYS:
+                if key in extra and extra[key] is not None:
+                    item[key] = extra[key]
+        merged.append(item)
+    return merged
+
+
+def apply_verdicts(rows: list[dict[str, Any]], verdicts: dict[str, str]) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        verdict = verdicts.get(str(row.get("row_id") or ""))
+        if verdict in VERDICTS:
+            item["verdict"] = verdict
+        merged.append(item)
+    return merged
+
+
+def project_row(row: dict[str, Any], *, reveal: bool) -> dict[str, Any]:
+    """Public row. Judge and automatic scores stay off until ``reveal``."""
+    public: dict[str, Any] = {
+        "row_id": str(row.get("row_id") or ""),
+        "set": str(row.get("set") or ""),
+        "model": str(row.get("model") or ""),
+        "scenario_id": str(row.get("scenario_id") or ""),
+        "seed": int(row.get("seed") or 0),
+        "question_id": str(row.get("question_id") or ""),
+        "question": str(row.get("question") or ""),
+        "model_answer": str(row.get("model_answer") or ""),
+    }
+    verdict = row.get("verdict")
+    if verdict in VERDICTS:
+        public["verdict"] = verdict
+    if reveal:
+        judge_verdict = row.get("judge_verdict")
+        if judge_verdict in JUDGE_VERDICTS:
+            public["judge_verdict"] = judge_verdict
+        for key in ("judge_score", "auto_score"):
+            value = _finite_number(row.get(key))
+            if value is not None:
+                public[key] = value
+    return public
+
+
+def strip_hidden_scores(value: Any) -> Any:
+    """Drop score keys anywhere in a not-yet-submitted payload."""
+    if isinstance(value, dict):
+        return {
+            key: strip_hidden_scores(inner)
+            for key, inner in value.items()
+            if key not in HIDDEN_BEFORE_SUBMIT
+        }
+    if isinstance(value, list):
+        return [strip_hidden_scores(inner) for inner in value]
+    return value
+
+
+def verdicts_match(human: str, judge_verdict: str) -> bool:
+    """Agree matches a passing judge. Disagree matches a failing judge. Unsure does not."""
+    if human == VERDICT_AGREE and judge_verdict == JUDGE_PASS:
+        return True
+    return human == VERDICT_DISAGREE and judge_verdict == JUDGE_FAIL
+
+
+def agreement_ratio(pairs: list[tuple[str, str]]) -> float | None:
+    """Share of pairs that match. An empty list has no agreement yet."""
+    if not pairs:
+        return None
+    matches = sum(1 for human, judge in pairs if verdicts_match(human, judge))
+    return matches / len(pairs)
+
+
+def agreement_for_rows(rows: list[dict[str, Any]]) -> float | None:
+    """Agreement over reviewed rows. A row with no judge verdict cannot match.
+
+    No judge verdicts at all means the judge has not been scored, so agreement
+    stays unknown instead of dropping the model below the threshold.
+    """
+    reviewed = [row for row in rows if row.get("verdict") in VERDICTS]
+    if not reviewed:
+        return None
+    judged = [row for row in reviewed if row.get("judge_verdict") in JUDGE_VERDICTS]
+    if not judged:
+        return None
+    pairs = [(str(row.get("verdict")), str(row.get("judge_verdict") or "")) for row in reviewed]
+    return agreement_ratio(pairs)
+
+
+def agreements_by_model(rows: list[dict[str, Any]]) -> dict[str, float | None]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        grouped.setdefault(str(row.get("model") or ""), []).append(row)
+    return {model: agreement_for_rows(items) for model, items in grouped.items()}
+
+
+def status_from_agreement(
+    agreement: float | None,
+    *,
+    decision: str | None = None,
+) -> str:
+    """Map agreement to a ranking status. Withhold overrides the share.
+
+    ``agreement_status`` ranks exact 80% and marks 79% below threshold.
+    """
+    if decision == DECISION_WITHHOLD:
+        return STATUS_WITHHELD
+    if agreement is None:
+        return STATUS_PENDING
+    return agreement_status(float(agreement))
+
+
+def decision_pending(status: str, decision: str | None) -> bool:
+    """Below threshold, and the reviewer has not chosen withhold or change judge."""
+    return status == STATUS_BELOW and decision is None
+
+
+def fixed_case_pairs(rows: list[dict[str, Any]]) -> set[tuple[str, int]]:
+    return {
+        (str(row["scenario_id"]), int(row["seed"])) for row in rows if row.get("set") == "fixed"
+    }
+
+
+def _blank_row(
+    *,
+    set_name: str,
+    model: str,
+    scenario_id: str,
+    seed: int,
+    question_id: str,
+    question: str,
+) -> dict[str, Any]:
+    return {
+        "row_id": make_row_id(set_name, model, scenario_id, seed, question_id),
+        "set": set_name,
+        "model": model,
+        "scenario_id": scenario_id,
+        "seed": int(seed),
+        "question_id": question_id,
+        "question": question,
+        "model_answer": "",
+    }
+
+
+def _sort_key(row: dict[str, Any]) -> tuple[str, str, str, int, str]:
+    return (
+        str(row.get("set") or ""),
+        str(row.get("model") or ""),
+        str(row.get("scenario_id") or ""),
+        int(row.get("seed") or 0),
+        str(row.get("question_id") or ""),
+    )
+
+
+def _finite_number(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+        if math.isfinite(number):
+            return number
+    return None
+
+
+__all__ = [
+    "AGREEMENT_THRESHOLD",
+    "DECISION_CHANGE_JUDGE",
+    "DECISION_WITHHOLD",
+    "FIXED_SEEDS",
+    "HIDDEN_BEFORE_SUBMIT",
+    "RANDOM_PER_MODEL",
+    "RANDOM_SAMPLE_SEED",
+    "STATUS_BELOW",
+    "STATUS_PENDING",
+    "STATUS_RANKED",
+    "STATUS_WITHHELD",
+    "agreement_for_rows",
+    "agreement_ratio",
+    "agreements_by_model",
+    "apply_hidden",
+    "apply_verdicts",
+    "build_catalog",
+    "decision_pending",
+    "fixed_case_pairs",
+    "project_row",
+    "ready_made_scenario_ids",
+    "status_from_agreement",
+    "strip_hidden_scores",
+]

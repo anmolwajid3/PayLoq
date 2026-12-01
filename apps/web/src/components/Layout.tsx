@@ -27,6 +27,9 @@ export function Layout() {
           <NavLink to="/scorecards" className={({ isActive }) => (isActive ? "active" : "")}>
             {t("scorecards", lang)}
           </NavLink>
+          <NavLink to="/spotcheck" className={({ isActive }) => (isActive ? "active" : "")}>
+            {t("spotcheck", lang)}
+          </NavLink>
           <div className="lang-toggle" aria-label="Language">
             <button
               type="button"
