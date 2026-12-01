@@ -8,8 +8,15 @@ import pytest
 from payloq_generator.engine import generate_pack, load_input
 from payloq_generator.pipeline import run_generation
 from payloq_llm.assume import apply_assumed_defaults
-from payloq_schemas.constants import LOSS_SHAPE_COST_SUM_TARGET
-from payloq_schemas.industry_defaults import draw_assumed_defaults
+from payloq_schemas.constants import COST_SHARE_SUM_MIN, LOSS_SHAPE_COST_SUM_TARGET
+from payloq_schemas.industry_defaults import draw_assumed_defaults, healthy_variable_cost_sum
+from payloq_schemas.models import (
+    GeneratorInput,
+    Options,
+    ParametersFromLanguageModel,
+    ScenarioDescription,
+    ScenarioMeta,
+)
 from payloq_schemas.run_summary import LEAVES_OUT_HEADING, build_run_summary
 from payloq_validate.checks import validate_pack
 from payloq_validate.error_items import (
@@ -101,6 +108,87 @@ def test_e04_shape_does_not_push_assumed_costs_to_a_loss() -> None:
         assert source in {"stated", "assumed"}
         if source == "assumed":
             assert field in listed
+    assert filled["partly_fixed_costs"] is False
+    assert filled["field_sources"]["partly_fixed_costs"] == "assumed"
+
+
+def test_e04_cash_critical_does_not_assume_partly_fixed_costs() -> None:
+    """Shape must not turn personnel and other costs partly fixed."""
+    critical, _ = apply_assumed_defaults(
+        {"scenario_shape": "cash_critical", "cost_shares_of_revenue": None},
+        industry="other",
+        company_size="small",
+        seed=11,
+        scenario_shape="cash_critical",
+    )
+    assert critical["partly_fixed_costs"] is False
+    assert critical["field_sources"]["partly_fixed_costs"] == "assumed"
+
+    stated, _ = apply_assumed_defaults(
+        {
+            "scenario_shape": "cash_critical",
+            "partly_fixed_costs": True,
+            "cost_shares_of_revenue": None,
+        },
+        industry="other",
+        company_size="small",
+        seed=11,
+        scenario_shape="cash_critical",
+    )
+    assert stated["partly_fixed_costs"] is True
+    assert stated["field_sources"]["partly_fixed_costs"] == "stated"
+
+    weak, _ = apply_assumed_defaults(
+        {"scenario_shape": "weak", "cost_shares_of_revenue": None},
+        industry="other",
+        company_size="small",
+        seed=11,
+        scenario_shape="weak",
+    )
+    assert weak["partly_fixed_costs"] is True
+    assert weak["field_sources"]["partly_fixed_costs"] == "assumed"
+
+
+def test_e04_assumed_cash_critical_stays_profitable_inside_the_cost_band() -> None:
+    """When the 0.9 cost-share floor still leaves a margin, the year is a profit."""
+    checked = 0
+    for seed in range(1, 41):
+        filled, _ = apply_assumed_defaults(
+            {"scenario_shape": "cash_critical", "cost_shares_of_revenue": None},
+            industry="metal workshop",
+            company_size="small",
+            seed=seed,
+            scenario_shape="cash_critical",
+            description="A small machine shop. Cash is critical within three weeks.",
+        )
+        revenue = float(filled["monthly_revenue_start_eur"])
+        if healthy_variable_cost_sum(revenue) <= COST_SHARE_SUM_MIN + 1e-9:
+            continue
+        checked += 1
+        assert filled["partly_fixed_costs"] is False
+        params = ParametersFromLanguageModel.model_validate(filled)
+        pack = generate_pack(
+            GeneratorInput(
+                meta=ScenarioMeta(scenario="cash_critical", fictional=True, currency="EUR"),
+                options=Options(
+                    industry="metal workshop",
+                    company_size="small",
+                    scenario_id="cash_critical",
+                    months=12,
+                    language="en",
+                    as_of="2026-10-31",
+                ),
+                scenario_description=ScenarioDescription(
+                    en="Cash is critical within three weeks.",
+                    fi="",
+                ),
+                parameters_from_language_model=params,
+            ),
+            seed=seed,
+        )
+        nets = [month.income_statement.net_result for month in pack.monthly_reports.months]
+        assert sum(nets) > 0, seed
+    assert checked > 0
 
 
 def test_e05_every_summary_names_what_the_forecast_leaves_out() -> None:

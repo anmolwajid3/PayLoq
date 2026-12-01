@@ -185,7 +185,8 @@ class StubLlmAdapter(LlmAdapter):
                 invest_from_nl = True
             else:
                 invest = 0.0
-            growth, partly = 0.0, True
+            # Cash stress is payment timing. Do not assume partly fixed costs.
+            growth, partly = 0.0, False
             notes = "stub: cash_critical heuristic from NL keywords"
         elif sid == "weak" or any(
             k in text for k in ("laskee", "falling", "tappioll", "weak", "heikko")
@@ -238,7 +239,6 @@ class StubLlmAdapter(LlmAdapter):
                     cash = 40_000.0
                 if nl_invest is None and not invest_from_nl:
                     invest = max(invest, 95_000.0)
-                partly = True
         if winter_collapse or (hotelish and any(k in text for k in ("winter", "talvi", "off-season"))):
             # Jan..Dec: winter collapse Oct–Mar (indices 9,10,11,0,1,2)
             if bakeryish and not hotelish:

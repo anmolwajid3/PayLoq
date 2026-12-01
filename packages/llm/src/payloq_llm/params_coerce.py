@@ -297,8 +297,10 @@ def coerce_parameters_dict(
         out["special_investment_month"] = 2
     if "one_off_events" not in out or out.get("one_off_events") is None:
         out["one_off_events"] = []
+    # Missing flag stays false. A cash-critical description must not turn
+    # personnel and other costs partly fixed (E-04 / C3).
     if "partly_fixed_costs" not in out or out.get("partly_fixed_costs") is None:
-        out["partly_fixed_costs"] = bool(looks_cash_critical(blob))
+        out["partly_fixed_costs"] = False
 
     # --- factors ---
     try:
