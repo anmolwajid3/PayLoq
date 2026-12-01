@@ -1,4 +1,4 @@
-"""C3 decision note: the cost form stays unbuilt until Anmol approves it."""
+"""C3 decision note: Generate cost fields are approved; the form is not built yet."""
 
 from __future__ import annotations
 
@@ -16,13 +16,14 @@ CASH_CRITICAL = (
 )
 
 
-def test_c3_decision_note_waits_for_approval() -> None:
+def test_c3_decision_note_records_cost_field_approval() -> None:
     text = NOTE.read_text(encoding="utf-8")
-    assert "Waiting for Anmol" in text
-    assert "No cost form is included" in text
+    assert "Approved by Anmol" in text
+    assert "approve the Generate cost fields" in text
+    assert "The form is not in this change" in text
+    assert "small-revenue options stay unapproved" in text
     assert "partly_fixed_costs" in text
     assert "0.9" in text
-    assert "Approve the form" in text
 
 
 def test_c3_repair_and_coerce_do_not_force_partly_fixed_costs() -> None:

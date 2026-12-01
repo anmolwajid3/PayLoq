@@ -1,12 +1,12 @@
 # C3 — Explicit cost inputs
 
-**Status:** Waiting for Anmol. No cost form is included in this change.
+**Status:** Approved by Anmol (2026-12-01 Europe/Helsinki): **approve the Generate cost fields** described below. The form is not in this change. The small-revenue options stay unapproved.
 
-## What to confirm
+Anmol also said cost inputs and OpenRouter costs are fine. The company pays, and those costs do not block the work.
 
-Add optional cost fields on Generate, or leave costs in the description and the assumption tables.
+## Decision
 
-Until you approve the form below, Generate keeps the fields it has today: description, model, compare models, language, industry, company size, months, and seed.
+Add the optional cost fields on Generate when that form is built. Until then, Generate keeps the fields it has today: description, model, compare models, language, industry, company size, months, and seed.
 
 ## Current cost behaviour
 
@@ -45,12 +45,8 @@ Assumed cost shares have to stay inside 0.9–1.0 (FR-A-11). The generator also 
 
 At a 0.9 cost-share sum, those fixed charges use the whole residual once monthly revenue is about 78,000 EUR, and they use the 2% healthy margin once monthly revenue is about 97,500 EUR. Below that, an assumed cash-critical year can still be a loss even with fully variable costs. Typing the four shares cannot go under 0.9: the existing clamp lifts them back into the band.
 
-If small-revenue cash-critical cases should stay profitable without a higher stated revenue, that is a separate confirm. The two options are: allow assumed cash-critical shares below 0.9, or scale depreciation and the loan with revenue. Both stay as they are until you ask.
+If small-revenue cash-critical cases should stay profitable without a higher stated revenue, that is a separate confirm. The two options are: allow assumed cash-critical shares below 0.9, or scale depreciation and the loan with revenue. Anmol did not choose either. Both stay as they are.
 
-## Reply
+## Recorded reply
 
-One of:
-
-1. Approve the form as described.
-2. Approve the form, and also pick one of the two small-revenue options above.
-3. Reject the form. The assumption rules in this note stay, and Generate stays without cost fields.
+2026-12-01 Europe/Helsinki: approve the Generate cost fields only. Do not change the 0.9 floor or the fixed depreciation and loan. Do not add the form UI until a later change builds the approved fields.
