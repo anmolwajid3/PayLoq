@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -288,6 +289,54 @@ def decision_pending(status: str, decision: str | None) -> bool:
     return status == STATUS_BELOW and decision is None
 
 
+def answer_overlays_for_runs(
+    *,
+    model: str,
+    seed: int,
+    runs: Iterable[Any],
+    scenario_ids: Iterable[str] | None = None,
+) -> dict[str, dict[str, str]]:
+    """Map one seed's bench answers onto Spot-check row ids.
+
+    The fixed row for a scenario keeps the interpretation text. Each probe
+    answer is stored under the random-sample id for that probe. Blank text is
+    omitted. Scores are not copied; the race must not invent them.
+    """
+    allowed = None if scenario_ids is None else {str(item) for item in scenario_ids}
+    overlays: dict[str, dict[str, str]] = {}
+    for run in runs:
+        scenario_id, detail = _scenario_and_detail(run)
+        if not scenario_id or (allowed is not None and scenario_id not in allowed):
+            continue
+        interpretation = str(detail.get("interpretation_answer") or "").strip()
+        if interpretation:
+            row_id = make_row_id("fixed", model, scenario_id, seed, "interpretation")
+            overlays[row_id] = {"model_answer": interpretation}
+        probes = detail.get("probe_answers") or {}
+        if not isinstance(probes, dict):
+            continue
+        for probe_id, text in probes.items():
+            body = str(text or "").strip()
+            probe = str(probe_id or "").strip()
+            if not body or not probe:
+                continue
+            row_id = make_row_id("random", model, scenario_id, seed, probe)
+            overlays[row_id] = {"model_answer": body}
+    return overlays
+
+
+def _scenario_and_detail(run: Any) -> tuple[str, dict[str, Any]]:
+    if isinstance(run, dict):
+        scenario_id = str(run.get("scenario_id") or "")
+        detail = run.get("detail") or {}
+    else:
+        scenario_id = str(getattr(run, "scenario_id", "") or "")
+        detail = getattr(run, "detail", None) or {}
+    if not isinstance(detail, dict):
+        detail = {}
+    return scenario_id, detail
+
+
 def fixed_case_pairs(rows: list[dict[str, Any]]) -> set[tuple[str, int]]:
     return {
         (str(row["scenario_id"]), int(row["seed"])) for row in rows if row.get("set") == "fixed"
@@ -350,6 +399,7 @@ __all__ = [
     "agreement_for_rows",
     "agreement_ratio",
     "agreements_by_model",
+    "answer_overlays_for_runs",
     "apply_hidden",
     "apply_verdicts",
     "build_catalog",

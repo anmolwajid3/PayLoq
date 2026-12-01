@@ -295,8 +295,8 @@ def test_t25_race_write_is_what_scorecards_reads(
         present = {"mistral:7b", "gemma2:2b", FINGPT_TAG}
         return {model: model in present for model in models}
 
-    def execute(model, *, judge, out_dir, repo_root, host):
-        _ = (out_dir, repo_root, host)
+    def execute(model, *, judge, out_dir, repo_root, host, artifact_dir=None):
+        _ = (out_dir, repo_root, host, artifact_dir)
         calls.append((model, judge))
         if model == "gemma2:2b":
             raise TimeoutError("model timed out")
@@ -379,8 +379,8 @@ def test_running_job_is_visible_after_reload(
         _ = host
         return {model: model == "mistral:7b" for model in models}
 
-    def execute(model, *, judge, out_dir, repo_root, host):
-        _ = (model, judge, out_dir, repo_root, host)
+    def execute(model, *, judge, out_dir, repo_root, host, artifact_dir=None):
+        _ = (model, judge, out_dir, repo_root, host, artifact_dir)
         entered.set()
         assert release.wait(5)
         return {
@@ -424,8 +424,8 @@ def test_optional_model_runs_only_when_asked(
         _ = host
         return {model: False for model in models}
 
-    def execute(model, *, judge, out_dir, repo_root, host):
-        _ = (judge, out_dir, repo_root, host)
+    def execute(model, *, judge, out_dir, repo_root, host, artifact_dir=None):
+        _ = (judge, out_dir, repo_root, host, artifact_dir)
         calls.append(model)
         return {"model": model, "unavailable": True}
 
@@ -498,8 +498,8 @@ def test_judge_flag_follows_the_toggle_and_the_openrouter_key(
         _ = host
         return {model: model == "mistral:7b" for model in models}
 
-    def execute(model, *, judge, out_dir, repo_root, host):
-        _ = (out_dir, repo_root, host)
+    def execute(model, *, judge, out_dir, repo_root, host, artifact_dir=None):
+        _ = (out_dir, repo_root, host, artifact_dir)
         flags.append(judge)
         return {"model": model, "parameter_score": 0.2, "latency_ms": 2}
 
