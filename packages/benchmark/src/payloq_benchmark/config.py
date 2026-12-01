@@ -132,6 +132,8 @@ class JudgeConfig:
     adapter: str = "stub"
     model: str | None = None
     host: str | None = None
+    # In-app race. Uses the OpenRouter key only and ignores the Mac bench flag.
+    product: bool = False
 
 
 @dataclass

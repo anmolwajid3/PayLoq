@@ -1103,6 +1103,20 @@ textarea {
   gap: 0.25rem;
 }
 
+.race-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem;
+  margin: 0.75rem 0;
+}
+
+.check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 .pagination {
   display: flex;
   align-items: center;

@@ -60,6 +60,9 @@ CLOUD_ROW_OFF_REASON = (
     "cloud reference off: set PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY "
     "after approving the cost estimate. No live call."
 )
+PRODUCT_JUDGE_KEY_MISSING = (
+    "Live judging is on, but the OpenRouter key is not set. No live call."
+)
 
 # Planning rates for a Sonnet-class model. Not an Anthropic invoice.
 # Input 3 USD / million tokens, output 15 USD / million tokens, 0.92 USD→EUR.
@@ -129,6 +132,11 @@ def cloud_transport_name() -> str | None:
 def cloud_reference_enabled() -> bool:
     """True only when the bench flag and a cloud API key are both present."""
     return cloud_transport_name() is not None
+
+
+def product_openrouter_ready() -> bool:
+    """True when the in-app race can call OpenRouter. The shell flag is ignored."""
+    return bool(_env_secret("OPENROUTER_API_KEY"))
 
 
 def mask_api_key(text: str, secret: str | None) -> str:
@@ -508,6 +516,29 @@ def _message_text(data: dict[str, Any]) -> str:
     if not text:
         raise CloudReferenceError("cloud reference returned an empty message")
     return text
+
+
+def build_product_cloud_adapter(
+    *,
+    model: str | None = None,
+    scenario_id: str | None = None,
+) -> AnthropicCloudAdapter:
+    """OpenRouter adapter for the in-app race. The shell flag is not consulted.
+
+    The recorded judge stays ``claude-sonnet-5-5``. The request uses the
+    OpenRouter slug. This builder reads only ``OPENROUTER_API_KEY``.
+    """
+    api_key = _env_secret("OPENROUTER_API_KEY")
+    if not api_key:
+        raise CloudReferenceDisabled(PRODUCT_JUDGE_KEY_MISSING)
+    from payloq_llm.cloud_openrouter import OpenRouterCloudAdapter
+
+    return OpenRouterCloudAdapter(
+        api_key=api_key,
+        model=model or CLOUD_REFERENCE_MODEL,
+        scenario_id=scenario_id,
+        enabled=True,
+    )
 
 
 def build_cloud_adapter(
