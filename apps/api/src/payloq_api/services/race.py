@@ -25,7 +25,12 @@ from payloq_benchmark.ranking import (
     canonical_model,
 )
 from payloq_benchmark.runner import _ollama_tag_present
-from payloq_benchmark.spotcheck_review import ready_made_scenario_ids
+from payloq_benchmark.spotcheck_review import (
+    FIXED_SEEDS,
+    answer_overlays_for_runs,
+    build_catalog,
+    ready_made_scenario_ids,
+)
 from payloq_llm.adapters import list_ollama_models
 from payloq_llm.cloud_anthropic import mask_secrets, product_openrouter_ready
 
@@ -203,52 +208,75 @@ def execute_model(
     out_dir: Path,
     repo_root: Path,
     host: str,
+    artifact_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run one approved model through the bench and return its summary row.
 
     The full Task B shell script is not invoked. One live model, the ready-made
-    scenarios, and the in-app judge switch.
+    scenarios, and the in-app judge switch. Each fixed spot-check seed is run
+    so the answer text exists. The scorecard row stays the seed-42 summary.
+    Answer text is written to the hidden store Spot-check reads. The bench CSV
+    flag stays off: that file is not the in-app sheet, and it has no seed.
     """
     from payloq_benchmark.runner import run_benchmark
 
+    from payloq_api.services.spotcheck import merge_hidden_answers
+
     scenarios = ready_made_scenario_ids(repo_root)
-    config = BenchmarkConfig(
-        scenario_ids=scenarios,
-        models=[
-            ModelSpec(
-                id=model,
-                adapter="ollama",
-                model=model,
-                host=host,
-                fallback_stub=False,
-            )
-        ],
-        out_dir=Path(out_dir),
-        scenarios_root=Path(repo_root),
-        seed=42,
-        judge=JudgeConfig(
-            enabled=judge,
-            adapter="cloud" if judge else "stub",
-            model=JUDGE_NAME if judge else None,
-            product=judge,
-        ),
-        write_spotcheck=False,
-        skip_unavailable=True,
-    )
-    result = run_benchmark(config, scenarios_root=Path(repo_root))
-    summary = result.summary
-    for skipped in summary.get("skipped_models") or []:
-        skipped_name = str(skipped.get("model") or "")
-        if skipped_name in {model, f"ollama:{model}"}:
+    wanted = {
+        str(row["row_id"])
+        for row in build_catalog(Path(repo_root))
+        if str(row.get("model") or "") == model
+    }
+    overlays: dict[str, dict[str, str]] = {}
+    summary: dict[str, Any] | None = None
+    for seed in FIXED_SEEDS:
+        config = BenchmarkConfig(
+            scenario_ids=scenarios,
+            models=[
+                ModelSpec(
+                    id=model,
+                    adapter="ollama",
+                    model=model,
+                    host=host,
+                    fallback_stub=False,
+                )
+            ],
+            out_dir=Path(out_dir),
+            scenarios_root=Path(repo_root),
+            seed=int(seed),
+            judge=JudgeConfig(
+                enabled=judge,
+                adapter="cloud" if judge else "stub",
+                model=JUDGE_NAME if judge else None,
+                product=judge,
+            ),
+            write_spotcheck=False,
+            skip_unavailable=True,
+        )
+        result = run_benchmark(config, scenarios_root=Path(repo_root))
+        if _model_was_skipped(result.summary, model):
             return {"model": model, "unavailable": True}
-    match = None
-    for row in summary.get("by_model") or []:
-        name = str(row.get("model") or "")
-        if name in {model, f"ollama:{model}"}:
-            match = row
-            break
+        if summary is None or int(seed) == 42:
+            summary = result.summary
+        overlays.update(
+            answer_overlays_for_runs(
+                model=model,
+                seed=int(seed),
+                runs=result.runs,
+                scenario_ids=scenarios,
+            )
+        )
+    if summary is None:
+        return {"model": model, "unavailable": True}
+    match = _summary_match(summary, model)
     if match is None:
         return {"model": model, "unavailable": True}
+    kept = {row_id: extra for row_id, extra in overlays.items() if row_id in wanted}
+    store = _answers_artifact_dir(Path(out_dir), artifact_dir)
+    if kept and store is not None:
+        merge_hidden_answers(store, kept)
+        logger.info("race stored spot-check answers model=%s rows=%s", model, len(kept))
     outcome = dict(match)
     outcome["model"] = model
     return outcome
@@ -295,6 +323,7 @@ def _run(
                     out_dir=artifact_dir / "scorecards" / "race_work" / _safe(model),
                     repo_root=repo_root,
                     host=host,
+                    artifact_dir=artifact_dir,
                 )
             except TimeoutError:
                 raw = {"model": model, "timeout": True}
@@ -331,6 +360,35 @@ def _run(
             current = _THREADS.get(_key(artifact_dir))
             if current is threading.current_thread():
                 _THREADS.pop(_key(artifact_dir), None)
+
+
+def _model_was_skipped(summary: dict[str, Any], model: str) -> bool:
+    for skipped in summary.get("skipped_models") or []:
+        if not isinstance(skipped, dict):
+            continue
+        skipped_name = str(skipped.get("model") or "")
+        if skipped_name in {model, f"ollama:{model}"}:
+            return True
+    return False
+
+
+def _summary_match(summary: dict[str, Any], model: str) -> dict[str, Any] | None:
+    for row in summary.get("by_model") or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("model") or "")
+        if name in {model, f"ollama:{model}"}:
+            return row
+    return None
+
+
+def _answers_artifact_dir(out_dir: Path, artifact_dir: Path | None) -> Path | None:
+    """Directory whose scorecards folder holds ``spotcheck_hidden.json``."""
+    if artifact_dir is not None:
+        return Path(artifact_dir)
+    if out_dir.parent.name == "race_work":
+        return out_dir.parent.parent.parent
+    return None
 
 
 def normalize_outcome(model: str, raw: dict[str, Any]) -> dict[str, Any]:

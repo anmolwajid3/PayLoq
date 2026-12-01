@@ -22,6 +22,7 @@ from payloq_benchmark.ranking import (
     STATUS_RANKED,
 )
 from payloq_benchmark.spotcheck_review import (
+    _HIDDEN_OVERLAY_KEYS,
     DECISIONS,
     FIXED_SEEDS,
     RANDOM_PER_MODEL,
@@ -79,6 +80,32 @@ def state_path(artifact_dir: Path) -> Path:
 
 def hidden_path(artifact_dir: Path) -> Path:
     return Path(artifact_dir) / "scorecards" / "spotcheck_hidden.json"
+
+
+def merge_hidden_answers(artifact_dir: Path, updates: dict[str, dict[str, Any]]) -> None:
+    """Write answer text into the store the Spot-check tab already reads.
+
+    Rows for other models stay. A new value replaces only the key it carries,
+    so a later race does not wipe a judge field it did not measure.
+    """
+    if not updates:
+        return
+    hidden = _load_hidden(artifact_dir)
+    for row_id, extra in updates.items():
+        if not row_id or not isinstance(extra, dict):
+            continue
+        current = dict(hidden.get(row_id) or {})
+        for key, value in extra.items():
+            if key not in _HIDDEN_OVERLAY_KEYS or value is None:
+                continue
+            if isinstance(value, str) and not value.strip():
+                continue
+            current[key] = value
+        if current:
+            hidden[row_id] = current
+    if not hidden:
+        return
+    _write_json(hidden_path(artifact_dir), {"rows": hidden})
 
 
 def spotcheck_payload(artifact_dir: Path, repo_root: Path) -> dict[str, Any]:
