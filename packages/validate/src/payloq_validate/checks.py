@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from payloq_schemas.behaviour_expectations import expectation_lines
 from payloq_schemas.constants import (
     FORBIDDEN_TEXT_WORDS,
     HISTORY_LATE_NEG_WEEK,
@@ -800,39 +801,42 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
         # VR-22 / Run #9: never apply good-profit to cash-stressed packs.
         # _behaviour_sid already prefers cash_critical when NL/params say so;
         # keep an extra guard if sid is the ready-made "good" preset only.
+        good = expectation_lines("good", "en")
         if sum(nets) <= 0:
             result.add(
                 "behaviour_good_profit",
-                "This healthy case is expected to make a profit across the months, and it does not.",
+                good[0] + ", and it does not.",
                 rule_id="VR-20",
             )
         if any(w.projected_balance < 0 for w in proj) or any(p.balance < 0 for p in hist):
             result.add(
                 "behaviour_good_cash",
-                "This healthy case is expected to keep cash at or above zero, and cash goes below zero.",
+                good[1] + ", and cash goes below zero.",
                 rule_id="VR-20",
             )
     elif sid == "weak":
+        weak = expectation_lines("weak", "en")
         if sum(nets) >= 0:
             result.add(
                 "behaviour_weak_loss",
-                "This weak case is expected to show an overall loss, and the result is not a loss.",
+                weak[0] + ", and the result is not a loss.",
                 rule_id="VR-20",
             )
         if cash_end > months[0].balance_sheet.assets.cash:
             result.add(
                 "behaviour_weak_cash",
-                "This weak case is expected to end with less cash than it started with, and cash grew.",
+                weak[1] + ", and cash grew.",
                 rule_id="VR-20",
             )
     elif sid == "cash_critical":
         # VR-20 MUST: negative cash somewhere (projection and/or history).
+        crit = expectation_lines("cash_critical", "en")
         neg_proj = [w.week for w in proj if w.projected_balance < 0]
         neg_hist = [p.week for p in hist if p.balance < 0]
         if not neg_proj and not neg_hist:
             result.add(
                 "behaviour_cash_critical",
-                "This tight-cash case is expected to show cash below zero in at least one week, and it does not.",
+                crit[0] + ", and it does not.",
                 rule_id="VR-20",
             )
         elif neg_proj and min(neg_proj) > 4:
@@ -840,7 +844,7 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
                 "behaviour_cash_critical_timing",
                 (
                     f"Cash in the forecast first goes below zero in week {min(neg_proj)}. "
-                    "For a tight-cash case, that usually happens in the first few weeks."
+                    + crit[1]
                 ),
                 rule_id="VR-20",
                 numbers={"first_negative_week": min(neg_proj)},
@@ -869,11 +873,12 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
                 rule_id="VR-22",
             )
     elif sid == "cash_turning_critical_later":
+        later = expectation_lines("cash_turning_critical_later", "en")
         neg_hist = [p.week for p in hist if p.balance < 0]
         if not neg_hist:
             result.add(
                 "behaviour_later_critical",
-                "Cash is expected to go below zero in the later weeks of the history, and it stays above zero.",
+                later[0] + ", and it stays above zero.",
                 rule_id="VR-20",
             )
         else:
@@ -884,7 +889,7 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
                     "behaviour_later_critical_timing",
                     (
                         f"Cash in the history first goes below zero in week {first}. "
-                        "For this case, that usually happens around week 20."
+                        + later[1]
                     ),
                     rule_id="VR-20",
                     numbers={"first_negative_week": first},
@@ -896,8 +901,7 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
                 "behaviour_later_critical_early_proj",
                 (
                     f"Cash in the near-term forecast goes below zero in week {min(early_neg_proj)}. "
-                    "This case is expected to stay above zero in those early weeks, "
-                    "with the shortfall showing up later in the history."
+                    + later[2]
                 ),
                 rule_id="VR-20",
                 numbers={"first_negative_projection_week": min(early_neg_proj)},

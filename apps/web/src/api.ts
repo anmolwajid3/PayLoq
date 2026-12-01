@@ -7,6 +7,9 @@ export type Scenario = {
   title_en: string;
   description_fi: string;
   description_en: string;
+  behaviour_profile: string;
+  behaviour_fi: string;
+  behaviour_en: string;
   is_preset: boolean;
   input_json: Record<string, unknown>;
   created_at: string;
@@ -16,6 +19,7 @@ export type Scenario = {
 export type Run = {
   id: number;
   scenario_id: number | null;
+  scenario_slug?: string | null;
   source: string;
   llm_adapter: string;
   llm_model: string | null;
@@ -274,8 +278,46 @@ export async function getScenario(slug: string) {
   return request<Scenario>(`/api/scenarios/${encodeURIComponent(slug)}`);
 }
 
-export async function listRuns(limit = 50) {
-  return request<Run[]>(`/api/runs?limit=${limit}`);
+export type RunListQuery = {
+  scenario?: string;
+  status?: string;
+  model?: string;
+  source?: string;
+  seed?: number;
+  date_from?: string;
+  date_to?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export type RunList = {
+  items: Run[];
+  total: number;
+  limit: number;
+  offset: number;
+  models: string[];
+};
+
+export async function listRuns(query: RunListQuery = {}) {
+  const params = new URLSearchParams();
+  const entries: [string, string | number | undefined][] = [
+    ["scenario", query.scenario],
+    ["status", query.status],
+    ["model", query.model],
+    ["source", query.source],
+    ["seed", query.seed],
+    ["date_from", query.date_from],
+    ["date_to", query.date_to],
+    ["q", query.q],
+    ["limit", query.limit ?? 50],
+    ["offset", query.offset ?? 0],
+  ];
+  for (const [key, value] of entries) {
+    if (value === undefined || value === "") continue;
+    params.set(key, String(value));
+  }
+  return request<RunList>(`/api/runs?${params.toString()}`);
 }
 
 export async function getRun(id: number) {

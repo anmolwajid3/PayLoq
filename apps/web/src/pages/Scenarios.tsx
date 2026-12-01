@@ -8,6 +8,11 @@ import { t } from "../i18n";
 
 const PAGE_SIZE = 10;
 
+function behaviourText(s: Scenario, lang: "fi" | "en") {
+  if (lang === "fi") return s.behaviour_fi || s.description_fi;
+  return s.behaviour_en || s.description_en;
+}
+
 function exportScenarioPdf(s: Scenario, lang: "fi" | "en") {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const margin = 14;
@@ -31,12 +36,13 @@ function exportScenarioPdf(s: Scenario, lang: "fi" | "en") {
   write("PayLoq", true, 16);
   write(title, true, 13);
   write(`slug: ${s.slug}${s.is_preset ? " · preset" : ""}`, false, 9);
-  write(t("description", lang), true, 11);
-  write(lang === "fi" ? s.description_fi : s.description_en, false, 9);
+  write(t("behaviour", lang), true, 11);
+  if (s.behaviour_profile) write(`behaviour: ${s.behaviour_profile}`, false, 9);
+  write(behaviourText(s, lang), false, 9);
   write("FI", true, 10);
-  write(s.description_fi, false, 8);
+  write(behaviourText(s, "fi"), false, 8);
   write("EN", true, 10);
-  write(s.description_en, false, 8);
+  write(behaviourText(s, "en"), false, 8);
   doc.save(`payloq-scenario-${s.slug}.pdf`);
 }
 
@@ -67,6 +73,9 @@ export function ScenariosPage() {
         s.slug,
         s.title_fi,
         s.title_en,
+        s.behaviour_fi,
+        s.behaviour_en,
+        s.behaviour_profile,
         s.description_fi,
         s.description_en,
       ]
@@ -107,6 +116,7 @@ export function ScenariosPage() {
         <div>
           <h1>{t("scenarios", lang)}</h1>
           <p className="muted">{t("scenariosHint", lang)}</p>
+          <p className="muted">{t("behaviourHint", lang)}</p>
         </div>
         <Link className="btn btn-primary" to="/generate">
           {t("generate", lang)}
@@ -146,14 +156,14 @@ export function ScenariosPage() {
                 <th>{t("scenario", lang)}</th>
                 <th>Slug</th>
                 <th>{t("type", lang)}</th>
-                <th>{t("description", lang)}</th>
+                <th>{t("behaviour", lang)}</th>
                 <th>{t("actions", lang)}</th>
               </tr>
             </thead>
             <tbody>
               {pageRows.map((s) => {
                 const title = lang === "fi" ? s.title_fi : s.title_en;
-                const desc = lang === "fi" ? s.description_fi : s.description_en;
+                const desc = behaviourText(s, lang);
                 return (
                   <tr key={s.id}>
                     <td>

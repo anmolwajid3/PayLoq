@@ -1,0 +1,50 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import type { Scenario } from "../api";
+import { ScenariosPage } from "./Scenarios";
+
+vi.mock("../api", () => ({
+  listScenarios: vi.fn(),
+  generatePreset: vi.fn(),
+}));
+
+vi.mock("../auth", () => ({
+  useAuth: () => ({ lang: "en" as const }),
+}));
+
+import * as api from "../api";
+
+const row: Scenario = {
+  id: 1,
+  slug: "good",
+  title_fi: "Hyvä tilanne",
+  title_en: "Good situation",
+  description_fi: "Pieni konepaja, markkinointiteksti.",
+  description_en: "A small machine shop with a healthy cash position and steady growth.",
+  behaviour_profile: "good",
+  behaviour_fi: "Tämän terveen tapauksen odotetaan tuottavan voittoa koko jakson aikana.",
+  behaviour_en: "This healthy case is expected to make a profit across the months.",
+  is_preset: true,
+  input_json: {},
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
+
+afterEach(() => {
+  cleanup();
+});
+
+it("shows generator behaviour text instead of the stored blurb", async () => {
+  vi.mocked(api.listScenarios).mockResolvedValue([row]);
+  render(
+    <MemoryRouter>
+      <ScenariosPage />
+    </MemoryRouter>,
+  );
+  expect(
+    await screen.findByText("This healthy case is expected to make a profit across the months."),
+  ).toBeTruthy();
+  expect(screen.queryByText(/machine shop/i)).toBeNull();
+  expect(screen.queryByText(/konepaja/i)).toBeNull();
+});

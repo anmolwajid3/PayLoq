@@ -43,6 +43,10 @@ class ScenarioOut(BaseModel):
     title_en: str
     description_fi: str
     description_en: str
+    # Derived from the generator profile and field map, not description_fi/en.
+    behaviour_profile: str = ""
+    behaviour_fi: str = ""
+    behaviour_en: str = ""
     is_preset: bool
     input_json: dict[str, Any]
     created_at: datetime
@@ -208,6 +212,7 @@ class RunProgressOut(BaseModel):
 class RunOut(BaseModel):
     id: int
     scenario_id: Optional[int]
+    scenario_slug: Optional[str] = None
     source: str
     llm_adapter: str
     llm_model: Optional[str] = None
@@ -230,6 +235,14 @@ class RunOut(BaseModel):
         default=None,
         description="Live percent/stage from progress.json while status is running.",
     )
+
+
+class RunListOut(BaseModel):
+    items: list[RunOut]
+    total: int
+    limit: int
+    offset: int
+    models: list[str] = Field(default_factory=list)
 
 
 class HealthOut(BaseModel):
