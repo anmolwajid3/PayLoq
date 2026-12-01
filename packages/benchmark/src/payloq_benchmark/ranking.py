@@ -18,6 +18,8 @@ STATUS_RANKED = "ranked"
 STATUS_BELOW = "below_threshold"
 STATUS_PENDING = "decision_pending"
 STATUS_WITHHELD = "withheld"
+STATUS_UNAVAILABLE = "unavailable"
+STATUS_TIMED_OUT = "timed_out"
 RANKING_STATUSES = frozenset(
     {STATUS_RANKED, STATUS_BELOW, STATUS_PENDING, STATUS_WITHHELD}
 )
@@ -180,6 +182,43 @@ def select_top_ranked(
     return eligible[:limit]
 
 
+def canonical_model(model: str) -> str:
+    """Race tag for a stored name. FinGPT aliases share one tag."""
+    if model in _FINGPT_ALIASES:
+        return FINGPT_TAG
+    return model
+
+
+def apply_run_availability(
+    entries: list[dict[str, Any]], rows: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Mark a configured race model unavailable when the stored row says so.
+
+    The optional model stays off until a run includes it. A missing row does
+    not change the catalog.
+    """
+    by_model: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if row.get("stored") is False:
+            continue
+        model = canonical_model(str(row.get("model") or ""))
+        if model and model not in by_model:
+            by_model[model] = row
+    updated: list[dict[str, Any]] = []
+    for entry in entries:
+        item = dict(entry)
+        row = by_model.get(str(item.get("model") or ""))
+        if row is not None and _unavailable_row(row):
+            item["availability"] = STATUS_UNAVAILABLE
+            item["message"] = None
+            item["message_fi"] = None
+        elif item.get("optional") and row is not None and row.get("race_included") is True:
+            item["availability"] = "on"
+            item["included"] = True
+        updated.append(item)
+    return updated
+
+
 def race_catalog() -> list[dict[str, Any]]:
     """Models the race may run, plus the optional entry that stays off."""
     entries: list[dict[str, Any]] = []
@@ -235,6 +274,8 @@ def build_scorecard_view(rows: list[dict[str, Any]] | None) -> dict[str, Any]:
         for row in display
         if str(row.get("model") or "") not in selected_names
     ]
+    race = apply_run_availability(race_catalog(), stored)
+    fingpt = next(item for item in race if item["model"] == FINGPT_TAG)
     return {
         "judge": {
             "name": JUDGE_NAME,
@@ -247,8 +288,8 @@ def build_scorecard_view(rows: list[dict[str, Any]] | None) -> dict[str, Any]:
         "top": top,
         "why": why,
         "others": others,
-        "race": race_catalog(),
-        "fingpt": _fingpt_entry(),
+        "race": race,
+        "fingpt": dict(fingpt),
     }
 
 
@@ -261,14 +302,14 @@ def exclusion_reason(row: dict[str, Any], selected_names: set[str]) -> str | Non
         if _is_optional_off(model):
             return "Optional model, off."
         return "No stored scorecard yet."
-    if row.get("unavailable") is True:
+    if _unavailable_row(row):
         return "Unavailable."
-    if _is_optional_off(model):
+    if _timed_out(row):
+        return "Timed out."
+    if _is_optional_off(model) and row.get("race_included") is not True:
         return "Optional model, off."
     if _is_judge(row):
         return "Judge is not a compare candidate."
-    if _timed_out(row):
-        return "Timed out."
     if row.get("excluded_from_ranking") is True or row.get(
         "excluded_from_local_recommendation"
     ) is True:
@@ -291,9 +332,11 @@ def _eligible(row: dict[str, Any]) -> bool:
     model = str(row.get("model") or "")
     if not model or row.get("stored") is False:
         return False
-    if _is_optional_off(model) or _is_judge(row):
+    if _is_optional_off(model) and row.get("race_included") is not True:
         return False
-    if row.get("unavailable") is True or _timed_out(row):
+    if _is_judge(row):
+        return False
+    if _unavailable_row(row) or _timed_out(row):
         return False
     if row.get("excluded_from_ranking") is True or row.get(
         "excluded_from_local_recommendation"
@@ -306,9 +349,13 @@ def _eligible(row: dict[str, Any]) -> bool:
 
 def _card(row: dict[str, Any], *, reason: str | None) -> dict[str, Any]:
     stored = row.get("stored") is not False
-    status = resolve_status(row) if stored else None
+    status = operational_status(row) if stored else None
+    if status is None and stored:
+        status = resolve_status(row)
     spot = row.get("spot_check_status")
-    if spot not in RANKING_STATUSES:
+    if status in {STATUS_UNAVAILABLE, STATUS_TIMED_OUT}:
+        spot = status
+    elif spot not in RANKING_STATUSES:
         spot = status if status in RANKING_STATUSES else None
     resource = row.get("resource_use", row.get("resource"))
     card: dict[str, Any] = {
@@ -345,17 +392,25 @@ def _clean_row(row: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
-def _fingpt_entry() -> dict[str, Any]:
-    for entry in race_catalog():
-        if entry["model"] == FINGPT_TAG:
-            return dict(entry)
-    raise RuntimeError("FinGPT is missing from the race list")
-
-
 def _canonical_model(model: str) -> str:
-    if model in _FINGPT_ALIASES:
-        return FINGPT_TAG
-    return model
+    return canonical_model(model)
+
+
+def operational_status(row: dict[str, Any]) -> str | None:
+    """Run outcome that keeps a model out of the ranked set."""
+    if _unavailable_row(row):
+        return STATUS_UNAVAILABLE
+    if _timed_out(row):
+        return STATUS_TIMED_OUT
+    return None
+
+
+def _unavailable_row(row: dict[str, Any]) -> bool:
+    if row.get("unavailable") is True:
+        return True
+    if str(row.get("run_status") or "") == STATUS_UNAVAILABLE:
+        return True
+    return str(row.get("status") or "") == STATUS_UNAVAILABLE
 
 
 def _is_optional_off(model: str) -> bool:
@@ -371,6 +426,8 @@ def _is_judge(row: dict[str, Any]) -> bool:
 
 def _timed_out(row: dict[str, Any]) -> bool:
     if row.get("timeout") is True:
+        return True
+    if str(row.get("status") or "") == STATUS_TIMED_OUT:
         return True
     return str(row.get("run_status") or "") in {"timeout", "timed_out"}
 

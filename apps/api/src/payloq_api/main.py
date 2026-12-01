@@ -13,14 +13,23 @@ from payloq_api.db import init_db
 from payloq_api.routers import auth, company_data, runs, scenarios, scorecards, spotcheck
 from payloq_api.schemas import HealthOut
 from payloq_api.seed import seed
+from payloq_api.services.judge_toggle import reset_judge_toggle
+from payloq_api.services.race import reconcile_stale_race
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
+def on_startup() -> None:
+    """Process start: judging is off, and a leftover race is not still running."""
     settings = get_settings()
     settings.artifact_dir.mkdir(parents=True, exist_ok=True)
     init_db()
     seed()
+    reset_judge_toggle()
+    reconcile_stale_race(settings.artifact_dir)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    on_startup()
     yield
 
 

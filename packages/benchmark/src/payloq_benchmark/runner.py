@@ -453,7 +453,24 @@ def run_benchmark(
         # Local model judges are recorded as skipped and are not called.
         adapter_name = config.judge.adapter
         if adapter_name in {"anthropic", "cloud"}:
-            if not cloud_reference_enabled():
+            if config.judge.product:
+                from payloq_llm.cloud_anthropic import (
+                    PRODUCT_JUDGE_KEY_MISSING,
+                    build_product_cloud_adapter,
+                    product_openrouter_ready,
+                )
+
+                if not product_openrouter_ready():
+                    judge_skipped = {
+                        "model": config.judge.model or CLOUD_REFERENCE_MODEL,
+                        "adapter": "openrouter",
+                        "reason": PRODUCT_JUDGE_KEY_MISSING,
+                    }
+                else:
+                    judge_adapter = build_product_cloud_adapter(
+                        model=config.judge.model or CLOUD_REFERENCE_MODEL
+                    )
+            elif not cloud_reference_enabled():
                 judge_skipped = {
                     "model": config.judge.model or CLOUD_REFERENCE_MODEL,
                     "adapter": "anthropic",

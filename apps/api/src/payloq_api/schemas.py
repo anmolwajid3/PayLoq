@@ -296,6 +296,38 @@ class RaceEntryOut(BaseModel):
     message_fi: str | None = None
 
 
+class RaceModelProgress(BaseModel):
+    model: str
+    state: str
+
+
+class RaceJobOut(BaseModel):
+    status: str
+    percent: int
+    stage: str
+    label_en: str
+    label_fi: str
+    models_total: int
+    models_done: int
+    current_model: str | None = None
+    started_by: str | None = None
+    started_at: str | None = None
+    finished_at: str | None = None
+    error: str | None = None
+    judge_enabled: bool
+    include_optional: bool
+    judge_note: str | None = None
+    models: list[RaceModelProgress] = Field(default_factory=list)
+
+
+class RaceStartIn(BaseModel):
+    include_optional: bool = False
+
+
+class JudgeToggleIn(BaseModel):
+    enabled: bool
+
+
 class ScorecardOut(BaseModel):
     judge: ScorecardJudgeOut
     judge_toggle: JudgeToggleOut
@@ -308,6 +340,7 @@ class ScorecardOut(BaseModel):
     race: list[RaceEntryOut]
     fingpt: RaceEntryOut
     store_error: str | None = None
+    race_job: RaceJobOut
 
 
 class SpotcheckVerdictIn(BaseModel):

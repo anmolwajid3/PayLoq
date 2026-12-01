@@ -46,9 +46,12 @@ def scorecard_payload(artifact_dir: Path) -> dict[str, Any]:
     rows, store_error = load_rows(artifact_dir)
     view = build_scorecard_view(rows)
     toggle = snapshot()
+    from payloq_api.services.race import job_snapshot
+
     view["judge_toggle"] = toggle
     view["judge"]["live"] = bool(toggle["enabled"])
     view["store_error"] = store_error
+    view["race_job"] = job_snapshot(artifact_dir)
     masked = mask_secrets(json.dumps(view, ensure_ascii=False))
     parsed = json.loads(masked)
     if not isinstance(parsed, dict):

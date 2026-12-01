@@ -497,10 +497,48 @@ export type ScorecardBoard = {
     message_fi?: string | null;
   };
   store_error: string | null;
+  race_job?: RaceJob;
+};
+
+export type RaceJob = {
+  status: string;
+  percent: number;
+  stage: string;
+  label_en: string;
+  label_fi: string;
+  models_total: number;
+  models_done: number;
+  current_model: string | null;
+  started_by: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+  judge_enabled: boolean;
+  include_optional: boolean;
+  judge_note: string | null;
+  models: { model: string; state: string }[];
 };
 
 export async function getScorecards() {
   return request<ScorecardBoard>("/api/scorecards");
+}
+
+export async function getRace() {
+  return request<RaceJob>("/api/scorecards/race");
+}
+
+export async function startRace(body: { include_optional: boolean }) {
+  return request<RaceJob>("/api/scorecards/race", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function setLiveJudging(enabled: boolean) {
+  return request<ScorecardBoard["judge_toggle"]>("/api/scorecards/judge", {
+    method: "POST",
+    body: JSON.stringify({ enabled }),
+  });
 }
 
 export type SpotcheckVerdict = "agree" | "disagree" | "unsure";
