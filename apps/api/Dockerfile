@@ -12,6 +12,8 @@ COPY packages ./packages
 COPY apps/cli ./apps/cli
 COPY apps/api ./apps/api
 COPY scenarios ./scenarios
+# The in-app race resolves benchmarks/matrix.task_b.json from PAYLOQ_REPO_ROOT.
+COPY benchmarks ./benchmarks
 
 RUN uv sync --package payloq-api --no-dev
 
