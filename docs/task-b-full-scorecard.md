@@ -35,9 +35,9 @@ Do not set the environment variables below until you approve this estimate. With
 
 `PAYLOQ_CLOUD_BENCH=1`
 
-`OPENROUTER_API_KEY` is the primary key. It is read from the environment. Do not write the key into a file in this repo, and do not commit it.
+`OPENROUTER_API_KEY` is the only key. It is read from the environment. Do not write the key into a file in this repo, and do not commit it.
 
-`ANTHROPIC_API_KEY` is an optional alternate when you have a direct Anthropic key and `OPENROUTER_API_KEY` is unset. If both keys are set, OpenRouter is used. Do not write that key into a file either.
+This flag arms the Mac bench command only. The Scorecards page stays off until a signed-in user turns live judging on in the app.
 
 ## Dry run
 

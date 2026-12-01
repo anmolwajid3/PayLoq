@@ -59,11 +59,11 @@ The bench judge is `claude-sonnet-5-5`. It is the only judge, and it is not a co
 - `PAYLOQ_CLOUD_BENCH=1`
 - `OPENROUTER_API_KEY` — your OpenRouter Pro key
 
-The call uses OpenRouter's chat completions API and the slug `anthropic/claude-sonnet-5.5`. That slug is the OpenRouter name for the same judge. It is not a second model in the scorecard.
+The call uses OpenRouter's chat completions API and the slug `anthropic/claude-sonnet-5.5`. That slug is the OpenRouter name for the same judge. It is not a second model in the scorecard. The bench reads `OPENROUTER_API_KEY` only.
 
-`ANTHROPIC_API_KEY` is an optional alternate for a direct Anthropic key. If both keys are set, OpenRouter is used.
+Do not write the key into a file in this repo, and do not commit it. CI runs mocked tests only and does not call OpenRouter.
 
-Do not write either key into a file in this repo, and do not commit it. CI runs mocked tests only and does not call OpenRouter or Anthropic.
+The Scorecards page does not use this shell flag. Live judging there stays off until a signed-in user turns it on in the app.
 
 ```bash
 cd ~/Desktop/PayLoq

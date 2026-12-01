@@ -249,3 +249,62 @@ class HealthOut(BaseModel):
     status: str
     database: str
     artifact_dir: str
+
+
+class ScorecardModelOut(BaseModel):
+    model: str
+    status: str | None = None
+    composite: float | None = None
+    latency_ms: float | None = None
+    parameter_score: float | None = None
+    reading_score: float | None = None
+    mom_score: float | None = None
+    interpretation_score: float | None = None
+    judge_score: float | None = None
+    resource_use: Any = None
+    spot_check_status: str | None = None
+    agreement: float | None = None
+    exclusion_reason: str | None = None
+
+
+class ScorecardWhyOut(BaseModel):
+    en: str
+    fi: str
+
+
+class JudgeToggleOut(BaseModel):
+    enabled: bool
+    updated_by: str | None = None
+    updated_at: str | None = None
+    resets_on_restart: bool
+    armed_by_shell: bool
+
+
+class ScorecardJudgeOut(BaseModel):
+    name: str
+    wire_model: str
+    provider: str
+    live: bool
+
+
+class RaceEntryOut(BaseModel):
+    model: str
+    included: bool
+    optional: bool
+    availability: str
+    message: str | None = None
+    message_fi: str | None = None
+
+
+class ScorecardOut(BaseModel):
+    judge: ScorecardJudgeOut
+    judge_toggle: JudgeToggleOut
+    agreement_threshold: float
+    top_limit: int
+    top_count: int
+    top: list[ScorecardModelOut]
+    why: ScorecardWhyOut
+    others: list[ScorecardModelOut]
+    race: list[RaceEntryOut]
+    fingpt: RaceEntryOut
+    store_error: str | None = None

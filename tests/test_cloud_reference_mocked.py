@@ -173,8 +173,8 @@ def test_settings_flag_defaults_off(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "anthropic_api_key" not in Settings.model_fields
     assert "openrouter_api_key" not in Settings.model_fields
     monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
-    assert settings.cloud_reference_enabled is True
-    assert cloud_transport_name() == "anthropic"
+    assert settings.cloud_reference_enabled is False
+    assert cloud_transport_name() is None
     dumped = json.dumps(settings.model_dump(mode="json"))
     assert FAKE_KEY not in dumped
     monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR_KEY)
@@ -216,29 +216,17 @@ def test_scorecard_cloud_row_skipped_when_flag_off(tmp_path: Path) -> None:
     assert FAKE_KEY not in blob
 
 
-def test_mocked_judge_does_not_score_itself(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+def test_anthropic_key_does_not_arm_the_bench(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    caplog.set_level(logging.INFO, logger="payloq.cloud")
     monkeypatch.setenv("PAYLOQ_CLOUD_BENCH", "1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    called = False
 
-    def transport(payload, headers):
-        assert headers["x-api-key"] == FAKE_KEY
-        text = payload["messages"][-1]["content"]
-        if "Score ONLY" in text:
-            body = json.dumps(
-                {
-                    "factual": 0.8,
-                    "understandable": 0.8,
-                    "no_invented_causes": 0.8,
-                    "overall": 0.8,
-                    "notes": "mock-judge",
-                }
-            )
-        else:
-            body = "Cash end is taken from the given figures."
-        return _ok_payload(body)
+    def transport(_payload, _headers):
+        nonlocal called
+        called = True
+        return _ok_payload("nope")
 
     set_cloud_transport(transport)
     cfg = BenchmarkConfig(
@@ -257,22 +245,16 @@ def test_mocked_judge_does_not_score_itself(
         write_spotcheck=False,
     )
     result = run_benchmark(cfg, scenarios_root=REPO)
-    stub_rows = [r for r in result.runs if r.model == "stub" and r.scenario_id == "good"]
-    cloud_rows = [
-        r for r in result.runs if r.model == "cloud:claude-sonnet-5-5" and r.scenario_id == "good"
-    ]
-    assert stub_rows[0].judge_score == pytest.approx(0.8)
-    assert cloud_rows[0].judge_score is None
-    assert "not a compare candidate" in (cloud_rows[0].detail.get("judge_skipped") or "")
-    assert cloud_rows[0].detail.get("label") == "cloud reference"
-    assert "cloud:claude-sonnet-5-5" not in result.summary["local_recommendation_models"]
-    scorecard = json.loads((tmp_path / "on" / "scorecard.json").read_text(encoding="utf-8"))
-    cloud = next(row for row in scorecard["by_model"] if row["model"] == "cloud:claude-sonnet-5-5")
-    assert cloud["label"] == "cloud reference"
-    assert cloud["excluded_from_local_recommendation"] is True
+    assert called is False
+    assert result.summary["judge_skipped"]["reason"]
+    assert "ANTHROPIC_API_KEY" not in result.summary["judge_skipped"]["reason"]
+    assert "No live call" in result.summary["judge_skipped"]["reason"]
+    assert any(r.model == "stub" for r in result.runs)
+    assert all(r.model != "cloud:claude-sonnet-5-5" for r in result.runs)
+    assert all(r.judge_score is None for r in result.runs)
     blob = (tmp_path / "on" / "results.json").read_text(encoding="utf-8")
     assert FAKE_KEY not in blob
-    assert FAKE_KEY not in caplog.text
+    assert "ANTHROPIC_API_KEY" not in blob
 
 
 def test_local_judge_is_not_called(tmp_path: Path) -> None:
@@ -490,16 +472,24 @@ def test_flag_without_key_stays_off(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cloud_reference_enabled() is False
 
 
-def test_anthropic_key_alone_keeps_direct_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_anthropic_key_alone_does_not_arm(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PAYLOQ_CLOUD_BENCH", "1")
     monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    called = False
 
-    def transport(payload, headers):
-        assert headers["x-api-key"] == FAKE_KEY
-        assert payload["model"] == "claude-sonnet-5-5"
-        return _ok_payload("direct anthropic reply")
+    def transport(_payload, _headers):
+        nonlocal called
+        called = True
+        return _ok_payload("direct reply")
 
     set_cloud_transport(transport)
-    adapter = build_cloud_adapter(scenario_id="good")
-    assert type(adapter) is AnthropicCloudAdapter
-    assert adapter.chat("hello") == "direct anthropic reply"
+    assert cloud_reference_enabled() is False
+    assert cloud_transport_name() is None
+    with pytest.raises(CloudReferenceDisabled) as exc:
+        build_cloud_adapter(scenario_id="good")
+    assert called is False
+    message = str(exc.value)
+    assert "ANTHROPIC_API_KEY" not in message
+    assert FAKE_KEY not in message
+    assert "OPENROUTER_API_KEY" in message
+    assert "No live call" in message

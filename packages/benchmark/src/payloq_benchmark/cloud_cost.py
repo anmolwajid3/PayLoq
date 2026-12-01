@@ -163,7 +163,6 @@ def format_full_scorecard_estimate(start: Path | None = None) -> str:
             f"Estimated cost: {est['total_eur']:.4f} EUR ({est['total_usd']:.4f} USD).",
             (
                 "Do not set PAYLOQ_CLOUD_BENCH=1 or OPENROUTER_API_KEY "
-                "(ANTHROPIC_API_KEY is an optional alternate) "
                 "until this estimate is approved. The judge stays off without the flag and a key."
             ),
         ]

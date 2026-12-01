@@ -12,6 +12,7 @@ const dict = {
   scenarios: { fi: "Skenaariot", en: "Scenarios" },
   generate: { fi: "Generoi", en: "Generate" },
   runs: { fi: "Ajot", en: "Runs" },
+  scorecards: { fi: "Tulostaulukot", en: "Scorecards" },
   open: { fi: "Avaa", en: "Open" },
   preset: { fi: "Valmis", en: "Preset" },
   custom: { fi: "Oma", en: "Custom" },
@@ -303,6 +304,27 @@ const dict = {
   },
   severityError: { fi: "virhe", en: "error" },
   severityWarning: { fi: "varoitus", en: "warning" },
+  scorecardsHint: {
+    fi: "Parhaat rankatut mallit tallennetuista luvuista. Live-tuomarointi on pois päältä.",
+    en: "Best ranked models from stored figures. Live judging is off.",
+  },
+  liveJudgingOff: { fi: "Live-tuomarointi on pois päältä.", en: "Live judging is off." },
+  liveJudgingOn: { fi: "Live-tuomarointi on päällä.", en: "Live judging is on." },
+  whyThese: { fi: "Miksi nämä", en: "Why these" },
+  otherModels: { fi: "Muut mallit", en: "Other models" },
+  raceModels: { fi: "Kisamallit", en: "Race models" },
+  showingRanked: { fi: "Näytetään {count} rankattua.", en: "Showing {count} ranked." },
+  colComposite: { fi: "Yhdistelmä", en: "Composite" },
+  colResource: { fi: "Resurssit", en: "Resource use" },
+  colSpotCheck: { fi: "Pistokoe", en: "Spot-check" },
+  colExclusion: { fi: "Syy", en: "Reason" },
+  raceOn: { fi: "Mukana", en: "On" },
+  raceOptionalOff: { fi: "Valinnainen, pois", en: "Optional, off" },
+  raceUnavailable: { fi: "Ei käytettävissä", en: "Unavailable" },
+  agreementRule: {
+    fi: "Rankattu, kun yhteisymmärrys on vähintään {threshold}.",
+    en: "Ranked when agreement is at least {threshold}.",
+  },
 } as const;
 
 export type MsgKey = keyof typeof dict;
