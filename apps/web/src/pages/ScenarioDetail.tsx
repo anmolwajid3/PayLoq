@@ -54,14 +54,15 @@ export function ScenarioDetailPage() {
                 {lang === "fi" ? scenario.title_fi : scenario.title_en}
                 {scenario.is_preset && <span className="badge">{t("preset", lang)}</span>}
               </h1>
+              <p className="muted">{t("behaviourHint", lang)}</p>
               <div className="bilingual-block">
                 <div>
                   <span className="lang-chip">FI</span>
-                  <p>{scenario.description_fi}</p>
+                  <p>{scenario.behaviour_fi || scenario.description_fi}</p>
                 </div>
                 <div>
                   <span className="lang-chip">EN</span>
-                  <p>{scenario.description_en}</p>
+                  <p>{scenario.behaviour_en || scenario.description_en}</p>
                 </div>
               </div>
             </div>

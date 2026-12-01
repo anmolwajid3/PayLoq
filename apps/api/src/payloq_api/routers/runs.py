@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import FileResponse
-from sqlmodel import Session, select
+from sqlalchemy import String, cast, or_
+from sqlmodel import Session, col, select
 
 from payloq_api.auth import get_current_user
 from payloq_api.config import Settings, get_settings
@@ -22,6 +24,7 @@ from payloq_api.schemas import (
     GeneratePresetRequest,
     OllamaModelOut,
     OllamaModelsResponse,
+    RunListOut,
     RunOut,
     RunProgressOut,
 )
@@ -51,13 +54,24 @@ from payloq_llm.defaults import DEFAULT_COMPARE_MODELS, UI_SUGGESTED_OLLAMA_TAGS
 router = APIRouter(tags=["runs"])
 
 
-def _run_out(run: GenerationRun) -> RunOut:
+def _scenario_slug(run: GenerationRun, explicit: str | None = None) -> str | None:
+    if explicit and explicit.strip():
+        return explicit.strip()
+    summary = run.pack_summary if isinstance(run.pack_summary, dict) else {}
+    raw = summary.get("scenario")
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return None
+
+
+def _run_out(run: GenerationRun, *, scenario_slug: str | None = None) -> RunOut:
     raw = load_progress(run.artifact_dir)
     progress = RunProgressOut(**raw) if raw else None
     adapter, model = public_llm_fields(run.llm_adapter, run.llm_model)
     return RunOut(
         id=run.id or 0,
         scenario_id=run.scenario_id,
+        scenario_slug=_scenario_slug(run, scenario_slug),
         source=run.source,
         llm_adapter=adapter,
         llm_model=model,
@@ -77,16 +91,112 @@ def _run_out(run: GenerationRun) -> RunOut:
     )
 
 
-@router.get("/runs", response_model=list[RunOut])
+def _like(needle: str):
+    escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped.lower()}%"
+
+
+def _contains(column, needle: str):
+    from sqlalchemy import func
+
+    return func.lower(func.coalesce(column, "")).like(needle, escape="\\")
+
+
+@router.get("/runs", response_model=RunListOut)
 def list_runs(
     _: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
+    scenario: str | None = None,
+    status: str | None = None,
+    model: str | None = None,
+    source: str | None = None,
+    seed: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    q: str | None = None,
     limit: int = 50,
-) -> list[RunOut]:
+    offset: int = 0,
+) -> RunListOut:
+    """Filterable run list. Pagination is limit/offset over the filtered set."""
+    from sqlalchemy import func
+
+    limit = min(max(int(limit), 1), 200)
+    offset = max(int(offset), 0)
+    joined = select(GenerationRun).outerjoin(Scenario, GenerationRun.scenario_id == Scenario.id)
+    filters = []
+    slug = (scenario or "").strip().lower()
+    if slug:
+        pack_slug = func.lower(
+            func.coalesce(GenerationRun.pack_summary["scenario"].as_string(), "")
+        )
+        filters.append(or_(func.lower(func.coalesce(Scenario.slug, "")) == slug, pack_slug == slug))
+    if status and status.strip():
+        filters.append(GenerationRun.status == status.strip())
+    if model and model.strip():
+        filters.append(GenerationRun.llm_model == model.strip())
+    if source and source.strip():
+        filters.append(GenerationRun.source == source.strip())
+    if seed is not None:
+        filters.append(GenerationRun.seed == seed)
+    if date_from is not None:
+        start = datetime.combine(date_from, time.min, tzinfo=UTC)
+        filters.append(GenerationRun.created_at >= start)
+    if date_to is not None:
+        end = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=UTC)
+        filters.append(GenerationRun.created_at < end)
+    needle = (q or "").strip().lower()
+    if needle:
+        pattern = _like(needle)
+        filters.append(
+            or_(
+                cast(GenerationRun.id, String).like(pattern, escape="\\"),
+                _contains(GenerationRun.source, pattern),
+                _contains(GenerationRun.status, pattern),
+                _contains(GenerationRun.llm_adapter, pattern),
+                _contains(GenerationRun.llm_model, pattern),
+                _contains(GenerationRun.from_text, pattern),
+                _contains(GenerationRun.error_message, pattern),
+                _contains(Scenario.slug, pattern),
+                _contains(GenerationRun.pack_summary["scenario"].as_string(), pattern),
+            )
+        )
+    filtered = joined.where(*filters) if filters else joined
+    count_from = (
+        select(func.count(func.distinct(GenerationRun.id)))
+        .select_from(GenerationRun)
+        .outerjoin(Scenario, GenerationRun.scenario_id == Scenario.id)
+    )
+    if filters:
+        count_from = count_from.where(*filters)
+    total = int(session.scalar(count_from) or 0)
     rows = session.exec(
-        select(GenerationRun).order_by(GenerationRun.id.desc()).limit(min(limit, 200))
+        filtered.order_by(GenerationRun.id.desc()).offset(offset).limit(limit)
     ).all()
-    return [_run_out(r) for r in rows]
+    ids = [row.scenario_id for row in rows if row.scenario_id]
+    slug_by_id: dict[int, str] = {}
+    if ids:
+        found = session.exec(select(Scenario).where(col(Scenario.id).in_(ids))).all()
+        slug_by_id = {row.id: row.slug for row in found if row.id is not None}
+    raw_models = session.exec(select(GenerationRun.llm_model).distinct()).all()
+    model_names: set[str] = set()
+    for item in raw_models:
+        text = item[0] if isinstance(item, tuple) else item
+        if isinstance(text, str) and text.strip():
+            model_names.add(text.strip())
+    models = sorted(model_names)
+    return RunListOut(
+        items=[
+            _run_out(
+                row,
+                scenario_slug=slug_by_id.get(row.scenario_id) if row.scenario_id else None,
+            )
+            for row in rows
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+        models=models,
+    )
 
 
 @router.get("/runs/{run_id}", response_model=RunOut)

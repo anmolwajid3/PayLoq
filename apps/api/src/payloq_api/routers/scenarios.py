@@ -12,12 +12,24 @@ from payloq_api.auth import get_current_user
 from payloq_api.db import get_session
 from payloq_api.models import Scenario, User
 from payloq_api.schemas import ScenarioCreate, ScenarioOut
+from payloq_generator.behaviour_text import describe_behaviour
 from payloq_schemas.models import GeneratorInput
 
 router = APIRouter(prefix="/scenarios", tags=["scenarios"])
 
 
+def _behaviour(input_json: dict) -> tuple[str, str, str]:
+    """Profile and FI/EN text from the generator. Empty when input_json is not a pack input."""
+    try:
+        text = describe_behaviour(GeneratorInput.model_validate(input_json))
+    except Exception:
+        # A bad custom row still lists. The stored blurb stays as the UI fallback.
+        return "", "", ""
+    return text["profile"], text["description_fi"], text["description_en"]
+
+
 def _out(s: Scenario) -> ScenarioOut:
+    profile, behaviour_fi, behaviour_en = _behaviour(s.input_json or {})
     return ScenarioOut(
         id=s.id or 0,
         slug=s.slug,
@@ -25,6 +37,9 @@ def _out(s: Scenario) -> ScenarioOut:
         title_en=s.title_en,
         description_fi=s.description_fi,
         description_en=s.description_en,
+        behaviour_profile=profile,
+        behaviour_fi=behaviour_fi,
+        behaviour_en=behaviour_en,
         is_preset=s.is_preset,
         input_json=s.input_json,
         created_at=s.created_at,

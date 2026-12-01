@@ -463,3 +463,130 @@ def test_chat_without_a_model_is_an_http_error(client: TestClient, monkeypatch: 
         chat = client.post(f"/api/runs/{run_id}/chat", headers=headers, json=body)
         assert chat.status_code == 503, chat.text
         assert chat.json()["detail"] == "No model is available."
+
+
+def _headers(client: TestClient) -> dict[str, str]:
+    login = client.post("/api/auth/login", json={"username": "payloq", "password": "payloq"})
+    assert login.status_code == 200, login.text
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+
+def test_runs_list_filters_pagination_and_search(client: TestClient):
+    """C1: scenario, status, model, date range, seed, plus limit/offset."""
+    from datetime import UTC, datetime
+
+    from payloq_api.db import get_engine
+    from payloq_api.models import GenerationRun
+    from sqlmodel import Session
+
+    headers = _headers(client)
+    scenarios = client.get("/api/scenarios", headers=headers).json()
+    good_id = next(row["id"] for row in scenarios if row["slug"] == "good")
+    weak_id = next(row["id"] for row in scenarios if row["slug"] == "weak")
+
+    def add(**kwargs) -> int:
+        with Session(get_engine()) as session:
+            row = GenerationRun(**kwargs)
+            session.add(row)
+            session.commit()
+            session.refresh(row)
+            assert row.id is not None
+            return row.id
+
+    early = add(
+        scenario_id=good_id,
+        source="preset",
+        llm_adapter="ollama",
+        llm_model="c1-filter-alpha",
+        seed=707,
+        status="ok",
+        pack_summary={"scenario": "good"},
+        created_at=datetime(2026, 3, 2, 8, 0, tzinfo=UTC),
+    )
+    late = add(
+        scenario_id=weak_id,
+        source="from_text",
+        llm_adapter="ollama",
+        llm_model="c1-filter-beta",
+        seed=909,
+        status="error",
+        error_message="c1-needle-zeta",
+        from_text="c1-needle-zeta",
+        pack_summary={"scenario": "weak"},
+        created_at=datetime(2026, 5, 20, 8, 0, tzinfo=UTC),
+    )
+
+    matched = client.get(
+        "/api/runs",
+        headers=headers,
+        params={
+            "scenario": "weak",
+            "status": "error",
+            "model": "c1-filter-beta",
+            "source": "from_text",
+            "seed": 909,
+            "date_from": "2026-05-01",
+            "date_to": "2026-05-31",
+            "q": "c1-needle-zeta",
+        },
+    )
+    assert matched.status_code == 200, matched.text
+    body = matched.json()
+    ids = [item["id"] for item in body["items"]]
+    assert ids == [late]
+    assert body["total"] == 1
+    assert body["items"][0]["scenario_slug"] == "weak"
+    assert "c1-filter-alpha" in body["models"]
+    assert "c1-filter-beta" in body["models"]
+
+    march = client.get(
+        "/api/runs",
+        headers=headers,
+        params={
+            "date_from": "2026-03-01",
+            "date_to": "2026-03-31",
+            "seed": 707,
+            "model": "c1-filter-alpha",
+            "scenario": "good",
+        },
+    )
+    assert march.status_code == 200, march.text
+    march_ids = [item["id"] for item in march.json()["items"]]
+    assert early in march_ids
+    assert late not in march_ids
+
+    page = client.get("/api/runs", headers=headers, params={"limit": 1, "offset": 0})
+    assert page.status_code == 200, page.text
+    assert len(page.json()["items"]) == 1
+    assert page.json()["total"] >= 2
+    assert page.json()["limit"] == 1
+    assert page.json()["offset"] == 0
+
+    for run_id in (early, late):
+        deleted = client.delete(f"/api/runs/{run_id}", headers=headers)
+        assert deleted.status_code == 200, deleted.text
+
+
+def test_scenario_behaviour_comes_from_generator(client: TestClient):
+    """C2: list/detail text is describe_behaviour, not the stored blurb."""
+    from payloq_generator.behaviour_text import describe_behaviour
+    from payloq_generator.engine import _infer_profile
+    from payloq_schemas.models import GeneratorInput
+
+    headers = _headers(client)
+    rows = client.get("/api/scenarios", headers=headers).json()
+    assert rows
+    for row in rows:
+        if not row["is_preset"]:
+            continue
+        described = describe_behaviour(GeneratorInput.model_validate(row["input_json"]))
+        assert row["behaviour_profile"] == described["profile"] == _infer_profile(
+            GeneratorInput.model_validate(row["input_json"])
+        )
+        assert row["behaviour_en"] == described["description_en"]
+        assert row["behaviour_fi"] == described["description_fi"]
+        assert row["description_en"] not in row["behaviour_en"]
+        assert row["description_fi"] not in row["behaviour_fi"]
+        detail = client.get(f"/api/scenarios/{row['slug']}", headers=headers)
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["behaviour_en"] == row["behaviour_en"]

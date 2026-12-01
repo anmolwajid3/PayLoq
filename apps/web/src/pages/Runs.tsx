@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
-import type { Run } from "../api";
+import type { Run, Scenario } from "../api";
 import { useAuth } from "../auth";
 import { fmtEur } from "../lib/format";
 import { formatLlmLabel } from "../lib/llmLabel";
@@ -9,57 +9,89 @@ import { t } from "../i18n";
 
 const PAGE_SIZE = 10;
 
+function deleteConfirmMessage(run: Run, lang: "fi" | "en") {
+  return lang === "fi" ? `Poistetaanko ajo #${run.id}?` : `Delete run #${run.id}?`;
+}
+
 export function RunsPage() {
   const { lang } = useAuth();
   const navigate = useNavigate();
   const [rows, setRows] = useState<Run[]>([]);
+  const [total, setTotal] = useState(0);
+  const [models, setModels] = useState<string[]>([]);
+  const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [q, setQ] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "ok" | "error" | "running">("all");
-  const [sourceFilter, setSourceFilter] = useState<"all" | "from_text" | "preset">("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [sourceFilter, setSourceFilter] = useState("all");
+  const [scenarioFilter, setScenarioFilter] = useState("all");
+  const [modelFilter, setModelFilter] = useState("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [seedText, setSeedText] = useState("");
   const [page, setPage] = useState(1);
 
-  function reload() {
-    api
-      .listRuns(200)
-      .then(setRows)
-      .catch((e) => setError(e instanceof Error ? e.message : "Error"));
-  }
+  const seedNum = seedText.trim() === "" ? undefined : Number(seedText);
+  const query = useMemo(
+    () => ({
+      scenario: scenarioFilter === "all" ? undefined : scenarioFilter,
+      status: statusFilter === "all" ? undefined : statusFilter,
+      model: modelFilter === "all" ? undefined : modelFilter,
+      source: sourceFilter === "all" ? undefined : sourceFilter,
+      seed: seedNum !== undefined && Number.isFinite(seedNum) ? seedNum : undefined,
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
+      q: q.trim() || undefined,
+      limit: PAGE_SIZE,
+      offset: (page - 1) * PAGE_SIZE,
+    }),
+    [
+      scenarioFilter,
+      statusFilter,
+      modelFilter,
+      sourceFilter,
+      seedNum,
+      dateFrom,
+      dateTo,
+      q,
+      page,
+    ],
+  );
 
   useEffect(() => {
-    reload();
+    api.listScenarios().then(setScenarios).catch(() => setScenarios([]));
   }, []);
 
-  const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return rows.filter((r) => {
-      if (statusFilter !== "all" && r.status !== statusFilter) return false;
-      if (sourceFilter !== "all" && r.source !== sourceFilter) return false;
-      if (!needle) return true;
-      const blob = [
-        String(r.id),
-        r.source,
-        r.status,
-        r.llm_adapter,
-        r.llm_model || "",
-        r.from_text || "",
-        r.pack_summary?.scenario || "",
-        r.error_message || "",
-      ]
-        .join(" ")
-        .toLowerCase();
-      return blob.includes(needle);
-    });
-  }, [rows, q, statusFilter, sourceFilter]);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listRuns(query)
+      .then((pageResult) => {
+        if (cancelled) return;
+        setRows(pageResult.items);
+        setTotal(pageResult.total);
+        setModels(pageResult.models);
+        setError(null);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [query]);
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pageSafe = Math.min(page, pageCount);
-  const pageRows = filtered.slice((pageSafe - 1) * PAGE_SIZE, pageSafe * PAGE_SIZE);
 
   useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
+
+  function resetPage() {
     setPage(1);
-  }, [q, statusFilter, sourceFilter]);
+  }
 
   async function onPdf(run: Run) {
     if (run.status !== "ok") return;
@@ -76,15 +108,16 @@ export function RunsPage() {
   }
 
   async function onDelete(run: Run) {
-    const ok = window.confirm(
-      lang === "fi" ? `Poistetaanko ajo #${run.id}?` : `Delete run #${run.id}?`,
-    );
+    const ok = window.confirm(deleteConfirmMessage(run, lang));
     if (!ok) return;
     setBusyId(run.id);
     setError(null);
     try {
       await api.deleteRun(run.id);
-      setRows((prev) => prev.filter((r) => r.id !== run.id));
+      const pageResult = await api.listRuns(query);
+      setRows(pageResult.items);
+      setTotal(pageResult.total);
+      setModels(pageResult.models);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error");
     } finally {
@@ -92,13 +125,53 @@ export function RunsPage() {
     }
   }
 
-  function onEditRegenerate(run: Run) {
-    if (run.source === "preset" && run.pack_summary?.scenario) {
-      navigate(`/scenarios/${run.pack_summary.scenario}`);
-      return;
+  async function onRegenerate(run: Run) {
+    setBusyId(run.id);
+    setError(null);
+    const scenario = run.scenario_slug || run.pack_summary?.scenario;
+    try {
+      if (run.source === "preset" && scenario) {
+        const created = await api.generatePreset(scenario, {
+          seed: run.seed,
+          language: lang,
+          compare: true,
+          background: true,
+        });
+        navigate(`/runs/${created.id}`);
+        return;
+      }
+      const text = run.from_text;
+      const opts = (run.pack_summary?.options || {}) as Record<string, unknown>;
+      if (text && run.llm_model) {
+        const months = Number(opts.months || 12);
+        const created = await api.generateFromText({
+          text,
+          llm: "ollama",
+          ollama_model: run.llm_model,
+          language: opts.language === "en" ? "en" : lang,
+          industry: String(opts.industry || "unspecified"),
+          company_size: String(opts.company_size || "small"),
+          months: Number.isFinite(months) ? months : 12,
+          seed: run.seed,
+          compare: true,
+          background: true,
+        });
+        navigate(`/runs/${created.id}`);
+        return;
+      }
+      navigate("/generate", { state: { fromRun: run } });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Error");
+    } finally {
+      setBusyId(null);
     }
-    navigate("/generate", { state: { fromRun: run } });
   }
+
+  const modelOptions = useMemo(() => {
+    const names = new Set(models);
+    if (modelFilter !== "all") names.add(modelFilter);
+    return [...names].sort();
+  }, [models, modelFilter]);
 
   return (
     <div>
@@ -117,62 +190,139 @@ export function RunsPage() {
         <input
           className="list-search"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            resetPage();
+          }}
           placeholder={t("search", lang)}
           aria-label={t("search", lang)}
         />
         <select
+          className="list-filter"
+          value={scenarioFilter}
+          onChange={(e) => {
+            setScenarioFilter(e.target.value);
+            resetPage();
+          }}
+          aria-label={t("scenario", lang)}
+        >
+          <option value="all">{t("filterAll", lang)}</option>
+          {scenarios.map((s) => (
+            <option key={s.slug} value={s.slug}>
+              {s.slug}
+            </option>
+          ))}
+        </select>
+        <select
+          className="list-filter"
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            resetPage();
+          }}
           aria-label={t("status", lang)}
         >
           <option value="all">{t("filterAll", lang)}</option>
           <option value="ok">ok</option>
           <option value="error">error</option>
           <option value="running">running</option>
+          <option value="pending">pending</option>
         </select>
         <select
+          className="list-filter"
+          value={modelFilter}
+          onChange={(e) => {
+            setModelFilter(e.target.value);
+            resetPage();
+          }}
+          aria-label={t("filterModel", lang)}
+        >
+          <option value="all">{t("filterAll", lang)}</option>
+          {modelOptions.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <select
+          className="list-filter"
           value={sourceFilter}
-          onChange={(e) => setSourceFilter(e.target.value as typeof sourceFilter)}
+          onChange={(e) => {
+            setSourceFilter(e.target.value);
+            resetPage();
+          }}
           aria-label={t("source", lang)}
         >
           <option value="all">{t("filterAll", lang)}</option>
           <option value="from_text">from_text</option>
           <option value="preset">preset</option>
         </select>
-        <span className="muted list-count">
-          {filtered.length} / {rows.length}
-        </span>
+        <input
+          className="list-filter"
+          type="date"
+          value={dateFrom}
+          onChange={(e) => {
+            setDateFrom(e.target.value);
+            resetPage();
+          }}
+          aria-label={t("filterFrom", lang)}
+        />
+        <input
+          className="list-filter"
+          type="date"
+          value={dateTo}
+          onChange={(e) => {
+            setDateTo(e.target.value);
+            resetPage();
+          }}
+          aria-label={t("filterTo", lang)}
+        />
+        <input
+          className="list-filter"
+          type="number"
+          value={seedText}
+          onChange={(e) => {
+            setSeedText(e.target.value);
+            resetPage();
+          }}
+          placeholder={t("seed", lang)}
+          aria-label={t("seed", lang)}
+        />
+        <span className="muted list-count">{total}</span>
       </div>
 
-      {!filtered.length && !error && <p className="muted">{t("emptyRuns", lang)}</p>}
+      {!rows.length && !error && <p className="muted">{t("emptyRuns", lang)}</p>}
 
-      {filtered.length > 0 && (
+      {rows.length > 0 && (
         <div className="table-wrap panel">
           <table className="data-table compact">
             <thead>
               <tr>
                 <th>#</th>
+                <th>{t("scenario", lang)}</th>
                 <th>{t("source", lang)}</th>
                 <th>{t("status", lang)}</th>
-                <th>{t("ollamaModel", lang)}</th>
+                <th>{t("filterModel", lang)}</th>
+                <th>{t("seed", lang)}</th>
                 <th>{t("lastCash", lang)}</th>
                 <th>{t("created", lang)}</th>
                 <th>{t("actions", lang)}</th>
               </tr>
             </thead>
             <tbody>
-              {pageRows.map((r) => {
+              {rows.map((r) => {
                 const llm = formatLlmLabel(r.llm_adapter, r.llm_model) || "—";
                 const created = r.created_at
-                  ? new Date(r.created_at).toLocaleString(
-                      lang === "fi" ? "fi-FI" : "en-IE",
-                    )
+                  ? new Date(r.created_at).toLocaleString(lang === "fi" ? "fi-FI" : "en-IE")
                   : "—";
+                const scenario = r.scenario_slug || r.pack_summary?.scenario || "—";
                 return (
                   <tr key={r.id}>
                     <td>
                       <Link to={`/runs/${r.id}`}>#{r.id}</Link>
+                    </td>
+                    <td>
+                      <code>{scenario}</code>
                     </td>
                     <td>
                       <code>{r.source}</code>
@@ -191,6 +341,7 @@ export function RunsPage() {
                       </span>
                     </td>
                     <td className="muted">{llm}</td>
+                    <td className="num">{r.seed}</td>
                     <td className="num">
                       {r.pack_summary?.last_cash != null
                         ? fmtEur(r.pack_summary.last_cash, lang)
@@ -206,9 +357,9 @@ export function RunsPage() {
                           type="button"
                           className="btn btn-ghost btn-small"
                           disabled={busyId === r.id}
-                          onClick={() => onEditRegenerate(r)}
+                          onClick={() => onRegenerate(r)}
                         >
-                          {t("editRegenerate", lang)}
+                          {t("regenerate", lang)}
                         </button>
                         <button
                           type="button"
