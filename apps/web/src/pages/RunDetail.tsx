@@ -233,23 +233,14 @@ export function RunDetailPage() {
                 </p>
                 <p className="muted">
                   {t("judgeModel", lang)}:{" "}
-                  {run.comparison.judge_skipped ? (
-                    <em>—</em>
-                  ) : run.comparison.judge_models && run.comparison.judge_models.length > 0 ? (
-                    run.comparison.judge_models.map((j, i) => (
-                      <Fragment key={j}>
-                        {i > 0 ? ", " : ""}
-                        <code>{j}</code>
-                        {j === run.comparison?.judge_model ? (
-                          <span className="muted"> ({t("judgePrimary", lang)})</span>
-                        ) : null}
-                      </Fragment>
-                    ))
-                  ) : (
-                    <code>{run.comparison.judge_model || "—"}</code>
-                  )}
+                  <code>
+                    {run.comparison.judge_name || run.comparison.judge_model || "—"}
+                  </code>
                   {run.comparison.judge_skipped
                     ? ` (${run.comparison.judge_skipped})`
+                    : ""}
+                  {typeof run.comparison.failed_judge_count === "number"
+                    ? ` · ${t("failedJudges", lang)}: ${run.comparison.failed_judge_count}`
                     : ""}
                 </p>
                 <p className="muted">{t("judgePanelHint", lang)}</p>
@@ -320,6 +311,9 @@ export function RunDetailPage() {
                                 <code>{row.model}</code>
                                 {isRec && (
                                   <span className="pill-recommended">{t("recommended", lang)}</span>
+                                )}
+                                {row.timeout && (
+                                  <span className="pill-timeout">{t("timeoutMarked", lang)}</span>
                                 )}
                               </td>
                               <td className="num">{fmtScore(row.parameter_score)}</td>
@@ -592,6 +586,7 @@ export function RunDetailPage() {
           lang={lang}
           llmAdapter={run.llm_adapter}
           llmModel={run.llm_model}
+          recommendedModel={run.comparison?.recommended_model ?? null}
         />
       )}
     </div>

@@ -475,11 +475,15 @@ export function buildRunPdf(run: Run, lang: Lang): jsPDF {
         cmp.judge_models && cmp.judge_models.length > 0
           ? cmp.judge_models.join(", ")
           : cmp.judge_model || "—";
+      const failed =
+        typeof cmp.failed_judge_count === "number"
+          ? ` · ${t("failedJudges", lang)}: ${cmp.failed_judge_count}`
+          : "";
       y = bodyText(
         doc,
-        cmp.judge_skipped
-          ? `${t("judgeModel", lang)}: — (${cmp.judge_skipped})`
-          : `${t("judgePanel", lang)}: ${judges}`,
+        `${t("judgeModel", lang)}: ${judges}${
+          cmp.judge_skipped ? ` (${cmp.judge_skipped})` : ""
+        }${failed}`,
         y,
       );
       if (cmp.judge_dashboard?.length) {

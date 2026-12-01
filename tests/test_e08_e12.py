@@ -74,11 +74,14 @@ def test_host_down_keeps_the_configured_name(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_preset_and_freeform_resolve_the_same_names() -> None:
-    run = SimpleNamespace(llm_adapter="ollama", llm_model="listed-model")
+    run = SimpleNamespace(llm_adapter="ollama", llm_model="listed-model", artifact_dir=None)
     settings = SimpleNamespace(ollama_model="other-tag", ollama_host="http://unused")
-    # Both question kinds call this before the shared answer path.
-    assert resolve_run_chat_llm(run, settings) == ("ollama", "listed-model")
-    assert resolve_run_chat_llm(run, settings, llm_override="stub") == ("stub", "stub")
+    # No recommendation and no override is an error, for either question kind.
+    with pytest.raises(ModelUnavailable):
+        resolve_run_chat_llm(run, settings)
+    stub = resolve_run_chat_llm(run, settings, llm_override="stub")
+    assert (stub.adapter, stub.model) == ("stub", "stub")
+    assert stub.override is True
 
 
 def test_date_balance_pair_must_match_one_table() -> None:

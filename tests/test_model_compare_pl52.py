@@ -43,23 +43,30 @@ def test_resolve_compare_models_includes_primary_and_dedupes() -> None:
     assert "stub" not in tags
 
 
-def test_resolve_judge_model_skips_pack_self_judge() -> None:
-    assert resolve_judge_model(
-        pulled=["qwen2.5:7b", "llama3.2:3b"],
-        pack_model="qwen2.5:7b",
-    ) == "llama3.2:3b"
-    assert resolve_judge_model(pulled=["qwen2.5:7b"], pack_model="qwen2.5:7b") is None
-
-
-def test_resolve_judge_models_returns_panel_excluding_pack() -> None:
+def test_resolve_judge_is_named_and_not_a_compare_model() -> None:
+    assert (
+        resolve_judge_model(
+            pulled=["qwen2.5:7b", "llama3.2:3b"],
+            pack_model="qwen2.5:7b",
+        )
+        == "claude-sonnet-5-5"
+    )
+    assert resolve_judge_model(pulled=["qwen2.5:7b"], pack_model="qwen2.5:7b") == (
+        "claude-sonnet-5-5"
+    )
     panel = resolve_judge_models(
         pulled=["qwen2.5:7b", "llama3.2:3b", "qwen2.5:3b", "llama3.2:1b"],
         pack_model="qwen2.5:7b",
     )
-    assert "qwen2.5:7b" not in panel
-    assert panel[0] == "llama3.2:3b"
-    assert "qwen2.5:3b" in panel
-    assert "llama3.2:1b" in panel
+    assert panel == ["claude-sonnet-5-5"]
+    tags = resolve_compare_models(
+        requested=["qwen2.5:7b", "claude-sonnet-5-5", "anthropic/claude-sonnet-5.5"],
+        primary="qwen2.5:3b",
+        available_only=False,
+    )
+    assert "claude-sonnet-5-5" not in tags
+    assert "anthropic/claude-sonnet-5.5" not in tags
+    assert tags[0] == "qwen2.5:3b"
 
 
 def test_score_stub_on_preset_pack(tmp_path: Path) -> None:
@@ -79,11 +86,14 @@ def test_score_stub_on_preset_pack(tmp_path: Path) -> None:
         pack_summary=summary,
         language="fi",
     )
-    assert row["parameter_score"] == pytest.approx(1.0)
+    # The preset text does not state the numeric parameter fields.
+    assert row["parameter_field_scores"] == {}
+    assert row["parameter_score"] == pytest.approx(0.0)
     assert row["reading_score"] == pytest.approx(1.0)
     assert row["mom_score"] == pytest.approx(1.0)
     assert row["interpretation_score"] == pytest.approx(1.0)
-    assert row["composite_score"] > 0.9
+    assert row["judge_name"] == "claude-sonnet-5-5"
+    assert row["model"] != row["judge_name"]
 
 
 def test_run_model_comparison_writes_artifact(tmp_path: Path) -> None:
@@ -110,4 +120,8 @@ def test_run_model_comparison_writes_artifact(tmp_path: Path) -> None:
     assert "score_weights" in payload
     assert "judge_models" in payload
     assert "judge_dashboard" in payload
-    assert payload["version"] == 3
+    assert payload["version"] == 4
+    assert payload["judge_name"] == "claude-sonnet-5-5"
+    assert payload["judge_in_comparison_set"] is False
+    assert payload["judge_model"] == "claude-sonnet-5-5"
+    assert "claude-sonnet-5-5" not in payload["models"]

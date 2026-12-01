@@ -7,6 +7,17 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
+# One number token: FI comma decimals, EN period decimals, and grouped thousands.
+_UNIFIED_NUMBER_RE = re.compile(
+    r"[-+]?(?:"
+    r"\d{1,3}(?:[ \u00a0]\d{3})+(?:[.,]\d+)?"
+    r"|\d{1,3}(?:\.\d{3})+(?:,\d+)?"
+    r"|\d{1,3}(?:,\d{3})+(?:\.\d+)?"
+    r"|\d+[.,]\d+"
+    r"|\d+"
+    r")"
+)
+
 # Relative tolerance bands for parameter scoring (score decays to 0 beyond ~10× tol).
 PARAM_NUMERIC_KEYS = [
     "monthly_revenue_start_eur",
@@ -90,6 +101,99 @@ class GradeDetail:
         return asdict(self)
 
 
+def parse_unified_number(raw: str | None) -> float | None:
+    """Parse FI and EN decimals as the same value.
+
+    ``1,5`` and ``1.5`` match. ``1.234,56`` and ``1,234.56`` match.
+    ``210.000`` is grouped thousands (210000). An empty token is not a number.
+    """
+    if raw is None:
+        return None
+    token = str(raw).strip().replace("\u00a0", "").replace(" ", "")
+    if not token:
+        return None
+    sign = 1.0
+    if token[0] in "+-":
+        sign = -1.0 if token[0] == "-" else 1.0
+        token = token[1:]
+    if not token or re.fullmatch(r"\d+(?:[.,]\d+)*", token) is None:
+        return None
+    if "," in token and "." in token:
+        if token.rfind(",") > token.rfind("."):
+            token = token.replace(".", "").replace(",", ".")
+        else:
+            token = token.replace(",", "")
+    elif "," in token:
+        parts = token.split(",")
+        if len(parts) > 1 and all(len(part) == 3 for part in parts[1:]):
+            token = "".join(parts)
+        else:
+            token = token.replace(",", ".")
+    elif token.count(".") > 1 or (
+        token.count(".") == 1
+        and len(token.split(".")[1]) == 3
+        and token.split(".")[0] not in {"", "0"}
+    ):
+        parts = token.split(".")
+        if all(len(part) == 3 for part in parts[1:]):
+            token = "".join(parts)
+    try:
+        return sign * float(token)
+    except ValueError:
+        return None
+
+
+def coerce_score(value: Any) -> float:
+    """Empty, failed, or unreadable scores are 0. Readable scores stay in 0..1."""
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in {"", "failed", "error", "none", "null", "timeout", "nan"}:
+            return 0.0
+        value = parse_unified_number(value)
+    if value is None or isinstance(value, bool):
+        return 0.0
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if number != number or number in {float("inf"), float("-inf")}:
+        return 0.0
+    return round(max(0.0, min(1.0, number)), 4)
+
+
+def fields_stated_in_description(description: str | None) -> set[str] | None:
+    """Score-field names the description states.
+
+    ``None`` means the caller did not pass a description, so older fixtures
+    still score every key present in the answer key.
+    """
+    if description is None:
+        return None
+    from payloq_llm.nl_stated import extract_stated_params_from_nl
+
+    parsed = extract_stated_params_from_nl(description)
+    sources = parsed.get("field_sources") or {}
+    return {str(name) for name, source in sources.items() if source == "stated"}
+
+
+def _field_is_scored(name: str, stated: set[str] | None) -> bool:
+    if stated is None:
+        return True
+    if name.startswith("cost_shares."):
+        return "cost_shares_of_revenue" in stated
+    return name in stated
+
+
+def _as_float(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        return parse_unified_number(value)
+    return None
+
+
 def _rel_score(predicted: float, truth: float, *, tol: float) -> float:
     denom = max(abs(truth), 1e-6)
     err = abs(predicted - truth) / denom
@@ -102,17 +206,29 @@ def grade_parameters(
     key: dict[str, Any],
     *,
     tol: float = 0.05,
+    description: str | None = None,
 ) -> GradeDetail:
-    """Relative-error grader for numeric parameters (0..1)."""
+    """Relative-error grader for numeric parameters (0..1).
+
+    A field is scored only when ``description`` states it. Empty or unreadable
+    values on a scored field are 0.
+    """
+    stated = fields_stated_in_description(description)
     per_field: dict[str, float] = {}
     scores: list[float] = []
 
     for k in PARAM_NUMERIC_KEYS:
-        if k not in predicted or k not in key:
+        if not _field_is_scored(k, stated) or k not in key:
             continue
-        try:
-            p, t = float(predicted[k]), float(key[k])
-        except (TypeError, ValueError):
+        if k not in predicted or predicted.get(k) in (None, ""):
+            if stated is None and k not in predicted:
+                continue
+            per_field[k] = 0.0
+            scores.append(0.0)
+            continue
+        p = _as_float(predicted.get(k))
+        t = _as_float(key.get(k))
+        if p is None or t is None:
             per_field[k] = 0.0
             scores.append(0.0)
             continue
@@ -127,23 +243,53 @@ def grade_parameters(
 
     pred_shares = predicted.get("cost_shares_of_revenue") or {}
     key_shares = key.get("cost_shares_of_revenue") or {}
-    if isinstance(pred_shares, dict) and isinstance(key_shares, dict):
+    if _field_is_scored("cost_shares_of_revenue", stated) and isinstance(key_shares, dict):
+        if not isinstance(pred_shares, dict):
+            pred_shares = {}
         for k in COST_SHARE_KEYS:
-            if k not in pred_shares or k not in key_shares:
+            if k not in key_shares:
                 continue
-            s = _rel_score(float(pred_shares[k]), float(key_shares[k]), tol=tol)
-            per_field[f"cost_shares.{k}"] = round(s, 4)
+            name = f"cost_shares.{k}"
+            if k not in pred_shares or pred_shares.get(k) in (None, ""):
+                if stated is None:
+                    continue
+                per_field[name] = 0.0
+                scores.append(0.0)
+                continue
+            p = _as_float(pred_shares.get(k))
+            t = _as_float(key_shares.get(k))
+            if p is None or t is None:
+                per_field[name] = 0.0
+                scores.append(0.0)
+                continue
+            s = _rel_score(p, t, tol=tol)
+            per_field[name] = round(s, 4)
             scores.append(s)
 
-    if "partly_fixed_costs" in predicted and "partly_fixed_costs" in key:
-        s = 1.0 if bool(predicted["partly_fixed_costs"]) == bool(key["partly_fixed_costs"]) else 0.0
-        per_field["partly_fixed_costs"] = s
-        scores.append(s)
+    if _field_is_scored("partly_fixed_costs", stated) and "partly_fixed_costs" in key:
+        if "partly_fixed_costs" not in predicted:
+            if stated is not None:
+                per_field["partly_fixed_costs"] = 0.0
+                scores.append(0.0)
+        else:
+            s = (
+                1.0
+                if bool(predicted["partly_fixed_costs"]) == bool(key["partly_fixed_costs"])
+                else 0.0
+            )
+            per_field["partly_fixed_costs"] = s
+            scores.append(s)
 
     overall = sum(scores) / len(scores) if scores else 0.0
+    if stated is not None and not scores:
+        notes = "no stated fields to score"
+    elif stated is not None:
+        notes = f"{len(scores)} stated fields graded (tol={tol})"
+    else:
+        notes = f"{len(scores)} fields graded (tol={tol})"
     return GradeDetail(
         score=round(overall, 4),
-        notes=f"{len(scores)} fields graded (tol={tol})",
+        notes=notes,
         per_field=per_field,
     )
 
@@ -154,10 +300,15 @@ def grade_parameters_binary(
     *,
     rel_tol: float = 0.05,
     growth_abs_tol: float = 0.01,
+    description: str | None = None,
 ) -> GradeDetail:
     """
     FR-B-11 / FR-B-12: each field correct (1) or wrong (0); score = share correct.
+
+    A field is scored only when ``description`` states it. Empty or unreadable
+    values on a scored field are 0.
     """
+    stated = fields_stated_in_description(description)
     per_field: dict[str, float] = {}
     correct = 0
     total = 0
@@ -170,14 +321,11 @@ def grade_parameters_binary(
             correct += 1
 
     for k in PARAM_NUMERIC_KEYS:
-        if k not in key:
+        if not _field_is_scored(k, stated) or k not in key:
             continue
-        if k not in predicted:
-            _mark(k, False)
-            continue
-        try:
-            p, t = float(predicted[k]), float(key[k])
-        except (TypeError, ValueError):
+        p = _as_float(predicted.get(k)) if k in predicted else None
+        t = _as_float(key.get(k))
+        if p is None or t is None:
             _mark(k, False)
             continue
         if k == "monthly_revenue_growth":
@@ -188,50 +336,59 @@ def grade_parameters_binary(
 
     pred_shares = predicted.get("cost_shares_of_revenue") or {}
     key_shares = key.get("cost_shares_of_revenue") or {}
-    if isinstance(key_shares, dict):
+    if _field_is_scored("cost_shares_of_revenue", stated) and isinstance(key_shares, dict):
         for k in COST_SHARE_KEYS:
             if k not in key_shares:
                 continue
             if not isinstance(pred_shares, dict) or k not in pred_shares:
                 _mark(f"cost_shares.{k}", False)
                 continue
-            t = float(key_shares[k])
-            p = float(pred_shares[k])
+            t = _as_float(key_shares.get(k))
+            p = _as_float(pred_shares.get(k))
+            if p is None or t is None:
+                _mark(f"cost_shares.{k}", False)
+                continue
             denom = max(abs(t), 1e-6)
             _mark(f"cost_shares.{k}", abs(p - t) / denom <= rel_tol)
 
-    if "partly_fixed_costs" in key:
+    if _field_is_scored("partly_fixed_costs", stated) and "partly_fixed_costs" in key:
         ok = bool(predicted.get("partly_fixed_costs")) == bool(key["partly_fixed_costs"])
         _mark("partly_fixed_costs", ok)
 
     share = correct / total if total else 0.0
+    if stated is not None and total == 0:
+        notes = "no stated fields to score"
+    elif stated is not None:
+        notes = f"{correct} of {total} stated fields correct (binary, rel_tol={rel_tol})"
+    else:
+        notes = f"{correct} of {total} fields correct (binary, rel_tol={rel_tol})"
     return GradeDetail(
         score=round(share, 4),
-        notes=f"{correct} of {total} fields correct (binary, rel_tol={rel_tol})",
+        notes=notes,
         per_field=per_field,
     )
 
 
 def _parse_number_token(raw: str) -> float | None:
-    cleaned = raw.replace("\u00a0", " ").replace(" ", "").replace(",", ".")
-    try:
-        return float(cleaned)
-    except ValueError:
-        return None
+    return parse_unified_number(raw)
 
 
 def extract_first_number(text: str) -> float | None:
-    """Pull the first numeric literal from free text (handles FI/EN decimals)."""
+    """Pull the first numeric literal from free text (FI and EN decimals)."""
     if not text:
         return None
-    # Prefer JSON-ish "value": 123.4
-    m = re.search(r'"value"\s*:\s*(-?\d+(?:[.,]\d+)?)', text, re.I)
+    # Prefer JSON-ish "value": 123.4 / "value": "1,5"
+    m = re.search(
+        r'"value"\s*:\s*("?)(' + _UNIFIED_NUMBER_RE.pattern + r')\1',
+        text,
+        re.I,
+    )
     if m:
-        return _parse_number_token(m.group(1))
-    m = re.search(r"(-?\d{1,3}(?:[ \u00a0]\d{3})+(?:[.,]\d+)?|-?\d+[.,]\d+|-?\d+)", text)
+        return _parse_number_token(m.group(2))
+    m = _UNIFIED_NUMBER_RE.search(text)
     if not m:
         return None
-    return _parse_number_token(m.group(1))
+    return _parse_number_token(m.group(0))
 
 
 def extract_money_like_numbers(text: str) -> list[float]:
@@ -595,6 +752,19 @@ def grade_interpretation(
     Finnish quality is scored separately via ``grade_fi_quality`` (not folded in).
     """
     text = (text or "").strip()
+    if not text:
+        return GradeDetail(
+            score=0.0,
+            notes="empty answer",
+            per_field={
+                "understandable": 0.0,
+                "factual": 0.0,
+                "grounded": 0.0,
+                "no_invented_causes": 0.0,
+                "no_contradiction": 0.0,
+                "fi_quality": 0.0,
+            },
+        )
     per_field: dict[str, float] = {}
 
     # Understandable

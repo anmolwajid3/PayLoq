@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from payloq_generator.engine import generate_pack, load_input
-from payloq_llm.adapters import FallbackAdapter, LlmAdapter, OllamaAdapter, get_adapter
+from payloq_llm.adapters import FallbackAdapter, LlmAdapter, get_adapter
 from payloq_llm.cloud_anthropic import (
     CLOUD_JUDGE_OFF_REASON,
     CLOUD_REFERENCE_MODEL,
@@ -23,7 +23,7 @@ from payloq_llm.defaults import DEFAULT_OLLAMA_HOST, DEFAULT_OLLAMA_MODEL
 from payloq_benchmark.config import BenchmarkConfig, ModelSpec  # noqa: F401 — re-exported
 from payloq_benchmark.graders import (
     DEFAULT_PROBES,
-    GradeDetail,
+    coerce_score,
     grade_fi_quality,
     grade_interpretation,
     grade_parameters,
@@ -32,7 +32,7 @@ from payloq_benchmark.graders import (
 )
 
 SLOW_ANSWER_MS = 120_000.0
-from payloq_benchmark.judge import run_llm_judge
+from payloq_benchmark.judge import judge_call_failed, run_llm_judge
 from payloq_benchmark.metrics import (
     CallMetrics,
     HardwareNotes,
@@ -44,6 +44,7 @@ from payloq_benchmark.scorecard import (
     CLOUD_REFERENCE_LABEL,
     annotate_scorecard_rows,
     fi_band_label,
+    is_timeout_text,
     local_recommendation_candidates,
     write_runs_csv,
     write_scorecard_csv,
@@ -216,8 +217,18 @@ def _run_one(
     if isinstance(adapter, FallbackAdapter) and adapter.used_fallback:
         notes_parts.append(adapter.last_fallback_reason or "fell back to stub")
 
-    param_grade = grade_parameters(predicted, parameter_key)
-    param_binary = grade_parameters_binary(predicted, parameter_key)
+    description = " ".join(
+        part.strip()
+        for part in (
+            getattr(inp.scenario_description, "fi", "") or "",
+            getattr(inp.scenario_description, "en", "") or "",
+        )
+        if part and str(part).strip()
+    )
+    param_grade = grade_parameters(predicted, parameter_key, description=description)
+    param_binary = grade_parameters_binary(
+        predicted, parameter_key, description=description
+    )
     detail["parameter"] = param_grade.as_dict()
     detail["parameter_binary"] = param_binary.as_dict()
     detail["parameter_fields_correct_share"] = param_binary.score
@@ -270,6 +281,7 @@ def _run_one(
     detail["interpretation_question"] = question
 
     judge_score = None
+    judge_failed_flag = 0
     judge_this = judge_adapter
     if spec.adapter in {"anthropic", "cloud"} or spec.tier == "cloud_reference":
         judge_this = None
@@ -292,11 +304,32 @@ def _run_one(
                 answer=interpretation,
                 pack_summary=pack_summary,
             )
-            judge_score = jg.score
-            detail["judge"] = jg.as_dict()
+            if judge_call_failed(jg):
+                judge_failed_flag = 1
+                judge_score = None
+                detail["judge"] = {
+                    "score": 0.0,
+                    "notes": jg.notes,
+                    "per_field": dict(jg.per_field or {}),
+                    "status": "failed",
+                    "included_in_average": False,
+                }
+            else:
+                judge_score = jg.score
+                detail["judge"] = jg.as_dict()
+                detail["judge"]["status"] = "ok"
+                detail["judge"]["included_in_average"] = True
         except Exception as exc:  # noqa: BLE001
+            judge_failed_flag = 1
+            judge_timed_out = is_timeout_text(str(exc)) or isinstance(exc, TimeoutError)
             notes_parts.append(f"judge failed: {exc}")
-            detail["judge"] = GradeDetail(score=0.0, notes=str(exc)).as_dict()
+            detail["judge"] = {
+                "score": 0.0,
+                "notes": str(exc),
+                "status": "timeout" if judge_timed_out else "failed",
+                "timeout": judge_timed_out,
+                "included_in_average": False,
+            }
         call_metrics = call_metrics.merge(
             CallMetrics(latency_ms=(time.perf_counter() - t3) * 1000)
         )
@@ -322,20 +355,29 @@ def _run_one(
         detail["excluded_from_comparisons"] = True
         detail["label"] = "stub, not a model"
 
+    model_notes = [part for part in notes_parts if not str(part).startswith("judge failed")]
+    timed_out = any(is_timeout_text(part) for part in model_notes)
+    if timed_out:
+        detail["timeout"] = True
+        detail["excluded_from_ranking"] = True
+        if not any(part == "timeout" for part in notes_parts):
+            notes_parts.append("timeout")
+    detail["judge_failed"] = judge_failed_flag
+
     return ModelRunMetrics(
         model=spec.id,
         scenario_id=sid,
         adapter=spec.adapter,
-        status="ok",
+        status="timeout" if timed_out else "ok",
         latency_ms=round(call_metrics.latency_ms, 3),
         tokens_in=call_metrics.tokens_in,
         tokens_out=call_metrics.tokens_out,
         hardware=hardware.short(),
-        parameter_score=param_binary.score,
-        reading_score=round(reading_score, 4),
-        mom_score=round(mom_score, 4),
-        interpretation_score=interp_grade.score,
-        fi_quality_score=fi_grade.score,
+        parameter_score=coerce_score(param_binary.score),
+        reading_score=coerce_score(reading_score),
+        mom_score=coerce_score(mom_score),
+        interpretation_score=coerce_score(interp_grade.score),
+        fi_quality_score=coerce_score(fi_grade.score),
         judge_score=judge_score,
         rough_cost_eur=cost,
         notes="; ".join(notes_parts) if notes_parts else config.hardware_note,
@@ -537,7 +579,17 @@ def run_benchmark(
                     predicted = {}
                     notes = f"extra task1 failed: {exc}"
                 expected = dict(extra.get("expected") or {})
-                binary = grade_parameters_binary(predicted, expected)
+                extra_description = " ".join(
+                    part.strip()
+                    for part in (
+                        str(extra.get("description_fi") or ""),
+                        str(extra.get("description_en") or ""),
+                    )
+                    if part and str(part).strip()
+                )
+                binary = grade_parameters_binary(
+                    predicted, expected, description=extra_description or None
+                )
                 latency = (time.perf_counter() - t0) * 1000
                 eid = f"task1_extra:{extra.get('id', 'extra')}"
                 detail = {
@@ -596,6 +648,8 @@ def run_benchmark(
             interpretation_score=r.interpretation_score,
             fi_quality_score=r.fi_quality_score,
             judge_score=r.judge_score,
+            judge_failed=int((r.detail or {}).get("judge_failed") or 0),
+            timed_out=1 if r.status == "timeout" or (r.detail or {}).get("timeout") else 0,
             rough_cost_eur=r.rough_cost_eur,
             notes=r.notes,
             detail=r.detail,
@@ -641,6 +695,15 @@ def run_benchmark(
         )
         cloud_ids.add(skipped["model"])
     by_model = annotate_scorecard_rows(by_model, cloud_model_ids=cloud_ids)
+    judge_name = (
+        (config.judge.model or CLOUD_REFERENCE_MODEL) if config.judge.enabled else None
+    )
+    for row in by_model:
+        n_timeout = int(row.get("timeout_count") or 0)
+        row["failed_judge_count"] = int(row.get("failed_judge_count") or 0)
+        row["timeout"] = n_timeout > 0
+        row["excluded_from_ranking"] = n_timeout > 0
+        row["judge_name"] = judge_name or ""
     recommendation = local_recommendation_candidates(by_model)
     summary = {
         "batch_id": batch_id,
@@ -698,6 +761,8 @@ def run_benchmark(
             {
                 **{k: v for k, v in asdict(r).items() if k != "detail"},
                 "fi_band": fi_band_label(r.fi_quality_score),
+                "timeout": r.status == "timeout" or bool((r.detail or {}).get("timeout")),
+                "excluded_from_ranking": bool((r.detail or {}).get("excluded_from_ranking")),
             }
             for r in runs
         ],

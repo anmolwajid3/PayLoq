@@ -78,15 +78,15 @@ def test_normalize_strips_leading_enumeration() -> None:
 
 
 def test_resolve_judge_never_equals_pack() -> None:
-    assert (
-        resolve_judge_model(
-            pulled=["qwen2.5:7b", "llama3.2:3b", "qwen2.5:3b"],
-            pack_model="qwen2.5:7b",
-        )
-        == "llama3.2:3b"
+    judge = resolve_judge_model(
+        pulled=["qwen2.5:7b", "llama3.2:3b", "qwen2.5:3b"],
+        pack_model="qwen2.5:7b",
     )
+    assert judge == "claude-sonnet-5-5"
+    assert judge != "qwen2.5:7b"
     assert (
-        resolve_judge_model(pulled=["qwen2.5:7b"], pack_model="qwen2.5:7b") is None
+        resolve_judge_model(pulled=["qwen2.5:7b"], pack_model="qwen2.5:7b")
+        == "claude-sonnet-5-5"
     )
 
 

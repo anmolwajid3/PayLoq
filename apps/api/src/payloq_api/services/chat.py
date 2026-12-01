@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from payloq_api.config import Settings
 from payloq_api.models import GenerationRun
-from payloq_llm.answer_model import require_named_model, resolve_configured_model
+from payloq_api.services.model_compare import JUDGE_NAME, is_judge_model, load_comparison
+from payloq_llm.answer_model import ModelUnavailable, require_named_model
 from payloq_llm.chat_demo import (
     ChatDemoResult,
     build_chat_figures,
@@ -15,7 +16,7 @@ from payloq_llm.chat_demo import (
     run_chat_demo,
     suggest_followup_questions,
 )
-from payloq_llm.defaults import DEFAULT_OLLAMA_HOST, DEFAULT_OLLAMA_MODEL
+from payloq_llm.defaults import DEFAULT_OLLAMA_HOST
 from payloq_schemas.models import (
     CashAndInvoices,
     GeneratorInput,
@@ -24,36 +25,60 @@ from payloq_schemas.models import (
 )
 
 
+class ChatModelChoice(NamedTuple):
+    adapter: str
+    model: str
+    source: str
+    recommended_model: str | None
+    override: bool
+
+
+def benchmark_recommendation(run: GenerationRun) -> str | None:
+    """Chat default: the benchmark recommendation, never the judge."""
+    payload = load_comparison(getattr(run, "artifact_dir", None))
+    if not payload:
+        return None
+    name = str(payload.get("recommended_model") or "").strip()
+    if not name or name.lower() in {"none", "null", "stub"}:
+        return None
+    if is_judge_model(name) or name == JUDGE_NAME:
+        return None
+    return name
+
+
 def resolve_run_chat_llm(
     run: GenerationRun,
     settings: Settings,
     *,
     llm_override: str | None = None,
     ollama_model_override: str | None = None,
-) -> tuple[str, str]:
+) -> ChatModelChoice:
     """
     Pick adapter + model for chat.
 
-    Preset questions and free-form questions both call this. The names are the
-    real adapter and model. A missing model is an error.
-    Tests may pass ``llm_override="stub"``.
+    The default is the benchmark recommendation. A user override is allowed and
+    marked. There is no silent fallback to a template, the generate-time model,
+    or another tag. A missing model is an error.
+    Tests may pass ``llm_override="stub"``, which is an explicit override.
     """
-    if llm_override == "stub":
-        return require_named_model("stub", "stub")
-    if llm_override == "ollama":
-        model = ollama_model_override or run.llm_model or settings.ollama_model or DEFAULT_OLLAMA_MODEL
-        return require_named_model("ollama", model)
-    if llm_override:
-        raise ValueError(f"Unknown LLM adapter: {llm_override}")
+    _ = settings
+    recommended = benchmark_recommendation(run)
+    override_tag = (ollama_model_override or "").strip()
 
-    adapter = (run.llm_adapter or "").split("->")[0].strip().lower()
-    if adapter == "stub":
-        return require_named_model("stub", "stub")
-    if adapter in {"", "none"}:
-        # Legacy rows: same configured model a from-text answer would use.
-        return resolve_configured_model(settings)
-    model = ollama_model_override or run.llm_model or settings.ollama_model or DEFAULT_OLLAMA_MODEL
-    return require_named_model(adapter, model)
+    if llm_override == "stub":
+        adapter, model = require_named_model("stub", "stub")
+        return ChatModelChoice(adapter, model, "override", recommended, True)
+    if llm_override not in {None, "", "ollama"}:
+        raise ValueError(f"Unknown LLM adapter: {llm_override}")
+    if override_tag:
+        if is_judge_model(override_tag):
+            raise ModelUnavailable("The judge is not a chat model.")
+        adapter, model = require_named_model("ollama", override_tag)
+        return ChatModelChoice(adapter, model, "override", recommended, True)
+    if not recommended:
+        raise ModelUnavailable("No benchmark recommendation is available.")
+    adapter, model = require_named_model("ollama", recommended)
+    return ChatModelChoice(adapter, model, "recommendation", recommended, False)
 
 
 def load_pack_from_run(run: GenerationRun) -> ScenarioPack:
@@ -87,25 +112,33 @@ def chat_on_run(
     no_fallback_stub: bool = False,
 ) -> ChatDemoResult:
     pack = load_pack_from_run(run)
-    resolved_llm, resolved_model = resolve_run_chat_llm(
+    choice = resolve_run_chat_llm(
         run,
         settings,
         llm_override=llm,
         ollama_model_override=ollama_model,
     )
     # A missing model is an error. Do not silently answer with another model.
-    block_stub_fallback = no_fallback_stub or resolved_llm != "stub"
-    return run_chat_demo(
+    block_stub_fallback = no_fallback_stub or choice.adapter != "stub"
+    result = run_chat_demo(
         pack,
         question=question,
         preset=preset,
         language=language,
-        llm=resolved_llm,
-        ollama_model=resolved_model,
+        llm=choice.adapter,
+        ollama_model=choice.model,
         ollama_host=ollama_host or settings.ollama_host or DEFAULT_OLLAMA_HOST,
         ollama_timeout=settings.ollama_timeout,
         no_fallback_stub=block_stub_fallback,
     )
+    if result.fallback_note and choice.adapter != "stub":
+        raise ModelUnavailable("No model is available.")
+    if (result.llm_model or "") != choice.model:
+        raise ModelUnavailable("No model is available.")
+    result.model_source = choice.source
+    result.recommended_model = choice.recommended_model
+    result.model_override = choice.override
+    return result
 
 
 def demo_presets_payload(language: str = "fi") -> list[dict[str, str]]:
@@ -138,6 +171,9 @@ def result_to_dict(result: ChatDemoResult, *, llm_model: str | None = None) -> d
         "preset": result.preset,
         "llm_adapter": adapter,
         "llm_model": model,
+        "model_source": getattr(result, "model_source", None),
+        "recommended_model": getattr(result, "recommended_model", None),
+        "model_override": bool(getattr(result, "model_override", False)),
         "fallback_note": result.fallback_note,
         "metrics": result.metrics,
     }

@@ -105,6 +105,10 @@ export type ModelComparisonRow = {
   fi_band?: string;
   latency_ms?: number;
   composite_score?: number;
+  status?: string;
+  timeout?: boolean;
+  excluded_from_ranking?: boolean;
+  failed_judge_count?: number;
   interpretation_answer?: string;
   notes?: string;
   score_rationale?: string;
@@ -127,6 +131,7 @@ export type JudgeDashboardRow = {
   judge_model: string;
   mean_score: number | null;
   n_scored?: number;
+  failed_judge_count?: number;
   is_primary?: boolean;
 };
 
@@ -135,6 +140,9 @@ export type ModelComparison = {
   pack_model?: string;
   recommended_model?: string | null;
   judge_model?: string | null;
+  judge_name?: string | null;
+  judge_in_comparison_set?: boolean;
+  failed_judge_count?: number;
   judge_models?: string[];
   judge_dashboard?: JudgeDashboardRow[];
   judge_role?: string;
@@ -352,6 +360,9 @@ export type ChatResponse = {
   preset: string | null;
   llm_adapter: string;
   llm_model: string | null;
+  model_source?: string | null;
+  recommended_model?: string | null;
+  model_override?: boolean;
   fallback_note: string | null;
   metrics: Record<string, unknown> | null;
 };
@@ -380,6 +391,8 @@ export async function chatOnRun(
     question?: string;
     preset?: "cash_drop" | "cash_negative";
     language: "fi" | "en";
+    llm?: "ollama";
+    ollama_model?: string;
   },
 ) {
   return request<ChatResponse>(`/api/runs/${runId}/chat`, {
