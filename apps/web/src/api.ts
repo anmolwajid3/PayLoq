@@ -503,6 +503,87 @@ export async function getScorecards() {
   return request<ScorecardBoard>("/api/scorecards");
 }
 
+export type SpotcheckVerdict = "agree" | "disagree" | "unsure";
+
+export type SpotcheckDecision = {
+  choice: "withhold" | "change_judge" | string;
+  reviewer: string;
+  date: string;
+  model: string;
+};
+
+export type SpotcheckRow = {
+  row_id: string;
+  set: "fixed" | "random" | string;
+  model: string;
+  scenario_id: string;
+  seed: number;
+  question_id: string;
+  question: string;
+  model_answer: string;
+  verdict?: SpotcheckVerdict | null;
+  judge_verdict?: string | null;
+  judge_score?: number | null;
+  auto_score?: number | null;
+};
+
+export type SpotcheckModel = {
+  model: string;
+  status: string;
+  agreement?: number | null;
+  decision_pending: boolean;
+  decision?: SpotcheckDecision | null;
+};
+
+export type SpotcheckAudit = {
+  reviewer: string;
+  date: string;
+  row_id: string;
+  verdict: string;
+};
+
+export type SpotcheckSheet = {
+  submitted: boolean;
+  reviewer?: string | null;
+  submitted_at?: string | null;
+  random_seed: number;
+  fixed_seeds: number[];
+  random_per_model: number;
+  agreement_threshold: number;
+  ready_made_scenarios: string[];
+  judge: ScorecardBoard["judge"];
+  judge_toggle: ScorecardBoard["judge_toggle"];
+  rows: SpotcheckRow[];
+  models: SpotcheckModel[];
+  audit: SpotcheckAudit[];
+  decisions: SpotcheckDecision[];
+};
+
+export async function getSpotcheck() {
+  return request<SpotcheckSheet>("/api/spotcheck");
+}
+
+export async function submitSpotcheck(body: {
+  reviewer: string;
+  verdicts: { row_id: string; verdict: SpotcheckVerdict }[];
+}) {
+  return request<SpotcheckSheet>("/api/spotcheck", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function decideSpotcheck(body: {
+  reviewer: string;
+  model: string;
+  choice: "withhold" | "change_judge";
+}) {
+  return request<SpotcheckSheet>("/api/spotcheck/decisions", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
 export function artifactUrl(runId: number, filename: string) {
   return `${API_BASE}/api/runs/${runId}/artifacts/${encodeURIComponent(filename)}`;
 }

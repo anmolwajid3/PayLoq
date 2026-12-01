@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from payloq_api.config import Settings, get_settings
 from payloq_api.db import init_db
-from payloq_api.routers import auth, company_data, runs, scenarios, scorecards
+from payloq_api.routers import auth, company_data, runs, scenarios, scorecards, spotcheck
 from payloq_api.schemas import HealthOut
 from payloq_api.seed import seed
 
@@ -47,6 +47,7 @@ app.include_router(scenarios.router, prefix="/api")
 app.include_router(runs.router, prefix="/api")
 app.include_router(company_data.router, prefix="/api")
 app.include_router(scorecards.router, prefix="/api")
+app.include_router(spotcheck.router, prefix="/api")
 
 
 @app.get("/api/health", response_model=HealthOut)

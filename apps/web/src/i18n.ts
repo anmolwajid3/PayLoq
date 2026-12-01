@@ -325,6 +325,47 @@ const dict = {
     fi: "Rankattu, kun yhteisymmärrys on vähintään {threshold}.",
     en: "Ranked when agreement is at least {threshold}.",
   },
+  spotcheck: { fi: "Pistokoe", en: "Spot-check" },
+  spotcheckHint: {
+    fi: "Tarkista tuomari näkemättä automaattisia pisteitä. Nimi vaaditaan ennen lähetystä. Pistokoe ei muuta mallin pisteitä.",
+    en: "Check the judge without seeing automatic scores. A name is required before submit. Spot-check does not change model scores.",
+  },
+  reviewerName: { fi: "Arvioijan nimi", en: "Reviewer name" },
+  fixedSet: {
+    fi: "Kiinteä joukko: valmiit skenaariot × siemenet {seeds}",
+    en: "Fixed set: ready-made scenarios × seeds {seeds}",
+  },
+  randomSet: {
+    fi: "Satunnainen joukko: {count} vastausta mallia kohden, siemen {seed}",
+    en: "Random set: {count} answers per model, seed {seed}",
+  },
+  agree: { fi: "Samaa mieltä", en: "Agree" },
+  disagree: { fi: "Eri mieltä", en: "Disagree" },
+  unsure: { fi: "Epävarma", en: "Unsure" },
+  chooseVerdict: { fi: "Valitse", en: "Choose" },
+  submitSpotcheck: { fi: "Lähetä pistokoe", en: "Submit spot-check" },
+  belowPending: {
+    fi: "Alle kynnyksen, päätös odottaa.",
+    en: "Below threshold, decision pending.",
+  },
+  withholdRanking: { fi: "Pidätä ranking", en: "Withhold ranking" },
+  changeJudge: { fi: "Vaihda tuomari", en: "Change judge" },
+  auditLog: { fi: "Arviointiloki", en: "Review log" },
+  decisionLog: { fi: "Päätösloki", en: "Decision log" },
+  colQuestion: { fi: "Kysymys", en: "Question" },
+  colAnswer: { fi: "Vastaus", en: "Answer" },
+  colVerdict: { fi: "Arvio", en: "Verdict" },
+  colReviewer: { fi: "Arvioija", en: "Reviewer" },
+  colDate: { fi: "Päivä", en: "Date" },
+  colRowId: { fi: "Rivitunnus", en: "Row ID" },
+  colChoice: { fi: "Valinta", en: "Choice" },
+  answerNotStored: { fi: "Vastausta ei ole vielä tallennettu.", en: "No stored answer yet." },
+  modelStatus: { fi: "Mallin tila", en: "Model status" },
+  agreementLabel: { fi: "Yhteisymmärrys", en: "Agreement" },
+  recordedDecision: {
+    fi: "{choice}. {reviewer}, {date}",
+    en: "{choice}. {reviewer}, {date}",
+  },
 } as const;
 
 export type MsgKey = keyof typeof dict;

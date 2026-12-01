@@ -308,3 +308,73 @@ class ScorecardOut(BaseModel):
     race: list[RaceEntryOut]
     fingpt: RaceEntryOut
     store_error: str | None = None
+
+
+class SpotcheckVerdictIn(BaseModel):
+    row_id: str
+    verdict: Literal["agree", "disagree", "unsure"]
+
+
+class SpotcheckSubmitIn(BaseModel):
+    reviewer: str
+    verdicts: list[SpotcheckVerdictIn]
+
+
+class SpotcheckDecisionIn(BaseModel):
+    reviewer: str
+    model: str
+    choice: Literal["withhold", "change_judge"]
+
+
+class SpotcheckDecisionOut(BaseModel):
+    choice: str
+    reviewer: str
+    date: str
+    model: str
+
+
+class SpotcheckAuditOut(BaseModel):
+    reviewer: str
+    date: str
+    row_id: str
+    verdict: str
+
+
+class SpotcheckRowOut(BaseModel):
+    row_id: str
+    set: str
+    model: str
+    scenario_id: str
+    seed: int
+    question_id: str
+    question: str
+    model_answer: str
+    verdict: str | None = None
+    judge_verdict: str | None = None
+    judge_score: float | None = None
+    auto_score: float | None = None
+
+
+class SpotcheckModelOut(BaseModel):
+    model: str
+    status: str
+    agreement: float | None = None
+    decision_pending: bool
+    decision: SpotcheckDecisionOut | None = None
+
+
+class SpotcheckOut(BaseModel):
+    submitted: bool
+    reviewer: str | None = None
+    submitted_at: str | None = None
+    random_seed: int
+    fixed_seeds: list[int]
+    random_per_model: int
+    agreement_threshold: float
+    ready_made_scenarios: list[str]
+    judge: ScorecardJudgeOut
+    judge_toggle: JudgeToggleOut
+    rows: list[SpotcheckRowOut]
+    models: list[SpotcheckModelOut]
+    audit: list[SpotcheckAuditOut]
+    decisions: list[SpotcheckDecisionOut]

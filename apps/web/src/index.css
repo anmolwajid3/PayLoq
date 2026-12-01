@@ -474,6 +474,21 @@ textarea {
   resize: vertical;
 }
 
+.data-table select {
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  padding: 0.35rem 0.5rem;
+}
+
+.spotcheck-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.35rem 0 0.75rem;
+}
+
 .login-page {
   min-height: 100vh;
   display: grid;
