@@ -313,7 +313,8 @@ def repair_params_from_nl(
     Soft-repair extracted parameters that contradict a cash-stressed description.
 
     - Pull target_cash toward covenant / winter-cash figures in the NL.
-    - Mark partly_fixed_costs when cash-critical.
+    - Do not turn personnel and other costs partly fixed because the text
+      looks cash-critical. That flag is stated, or assumed later by shape.
     - Do not invent revenue or investments that are absent from params/text.
     """
     data = dict(params)
@@ -370,17 +371,6 @@ def repair_params_from_nl(
         data["target_cash_at_end_eur"] = new_cash
 
     if critical:
-        if not data.get("partly_fixed_costs"):
-            changes.append(
-                {
-                    "field": "partly_fixed_costs",
-                    "original": data.get("partly_fixed_costs"),
-                    "clipped": True,
-                    "message": "partly_fixed_costs set true for cash-critical NL",
-                    "source": "nl_cash_intent",
-                }
-            )
-            data["partly_fixed_costs"] = True
         try:
             growth = float(data.get("monthly_revenue_growth") or 0)
         except (TypeError, ValueError):

@@ -37,7 +37,7 @@ def test_stub_extract_cash_critical_keywords() -> None:
     params = adapter.extract_parameters(CASH_CRITICAL_FI, "cash critical in three weeks", {})
     validated = ParametersFromLanguageModel.model_validate(params)
     assert validated.target_cash_at_end_eur <= 60_000
-    assert validated.partly_fixed_costs is True
+    assert validated.partly_fixed_costs is False
 
 
 def test_default_invoice_texts_fi() -> None:

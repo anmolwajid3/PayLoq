@@ -75,7 +75,8 @@ def test_repair_pulls_330k_down_to_covenant() -> None:
     fixed, changes = repair_params_from_nl(HOTEL_COVENANT_NL, raw)
     assert fixed["target_cash_at_end_eur"] <= 35_000
     assert fixed["monthly_revenue_growth"] == 0.0
-    assert fixed["partly_fixed_costs"] is True
+    assert not fixed.get("partly_fixed_costs")
+    assert not any(c.get("field") == "partly_fixed_costs" for c in changes)
     assert any(c.get("field") == "target_cash_at_end_eur" for c in changes)
 
 

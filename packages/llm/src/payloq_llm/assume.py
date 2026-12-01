@@ -294,8 +294,12 @@ def apply_assumed_defaults(
         out["growth_per_month_percent"] = round(float(out["monthly_revenue_growth"]) * 100.0, 10)
         sources["growth_per_month_percent"] = "assumed"
 
+    # A loss-making shape may assume partly fixed personnel and other costs.
+    # cash_critical must not: unstated costs stay fully variable so a cash
+    # shortfall comes from payment timing (E-04 / C3).
     if out.get("partly_fixed_costs") is None:
-        out["partly_fixed_costs"] = shape in {"weak", "cash_tight", "cash_critical"}
+        shape_key = (shape or "").strip().lower()
+        out["partly_fixed_costs"] = shape_key in {"weak", "cash_tight"}
         sources["partly_fixed_costs"] = "assumed"
         changes.append(
             {

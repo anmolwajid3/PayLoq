@@ -167,7 +167,8 @@ class ParametersFromLanguageModel(BaseModel):
     # Extra structured events; special_investment_* is also applied as an outflow.
     one_off_events: list[OneOffCashEvent] = Field(default_factory=list)
     notes: str | None = None
-    # When True, personnel/other are partly fixed to start-month levels (weak/critical).
+    # When True, personnel and other costs stay partly tied to the opening month.
+    # A cash-critical shape does not turn this on. Weak and cash-tight may assume it.
     partly_fixed_costs: bool = False
     # Work order A/B: per-field provenance. Keys use legacy serialization names.
     field_sources: dict[str, ParamSource] = Field(default_factory=dict)
