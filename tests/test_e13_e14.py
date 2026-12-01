@@ -190,7 +190,7 @@ def test_timeout_is_marked_and_left_out_of_ranking(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr("payloq_api.services.model_compare.get_adapter", fake_adapter)
     monkeypatch.setattr(
-        "payloq_api.services.model_compare.cloud_reference_enabled", lambda: False
+        "payloq_api.services.model_compare.product_judge_enabled", lambda: False
     )
     payload = run_model_comparison(
         pack=pack,

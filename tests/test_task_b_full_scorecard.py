@@ -70,8 +70,30 @@ def test_dry_run_does_not_print_api_keys() -> None:
     assert "sk-or-v1-fake-OPENROUTER-not-real" not in combined
     assert "sk-ant-fake-TESTKEY-not-real" not in combined
     assert "OPENROUTER_API_KEY" in result.stdout
+    assert "ANTHROPIC_API_KEY" not in combined
     assert "anthropic/claude-sonnet-5.5" in result.stdout
     assert "The key is not printed." in result.stdout
+
+
+def test_dry_run_with_only_anthropic_key_stays_unarmed() -> None:
+    env = os.environ.copy()
+    env["PAYLOQ_CLOUD_BENCH"] = "1"
+    env["ANTHROPIC_API_KEY"] = "sk-ant-fake-TESTKEY-not-real"
+    env.pop("OPENROUTER_API_KEY", None)
+    result = subprocess.run(
+        ["bash", "scripts/run_task_b_full_scorecard.sh", "--dry-run"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    combined = result.stdout + result.stderr
+    assert "sk-ant-fake-TESTKEY-not-real" not in combined
+    assert "ANTHROPIC_API_KEY" not in combined
+    assert "Cloud judge is not armed." in result.stdout
+    assert "OPENROUTER_API_KEY" in result.stdout
 
 
 def test_script_aborts_when_judge_flag_missing() -> None:

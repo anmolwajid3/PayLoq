@@ -444,6 +444,65 @@ export async function chatOnRun(
 }
 
 
+export type ScorecardModel = {
+  model: string;
+  status: string | null;
+  composite: number | null;
+  latency_ms: number | null;
+  parameter_score: number | null;
+  reading_score: number | null;
+  mom_score: number | null;
+  interpretation_score: number | null;
+  judge_score: number | null;
+  resource_use: string | number | Record<string, unknown> | null;
+  spot_check_status: string | null;
+  agreement: number | null;
+  exclusion_reason: string | null;
+};
+
+export type ScorecardBoard = {
+  judge: {
+    name: string;
+    wire_model: string;
+    provider: string;
+    live: boolean;
+  };
+  judge_toggle: {
+    enabled: boolean;
+    updated_by: string | null;
+    updated_at: string | null;
+    resets_on_restart: boolean;
+    armed_by_shell: boolean;
+  };
+  agreement_threshold: number;
+  top_limit: number;
+  top_count: number;
+  top: ScorecardModel[];
+  why: { en: string; fi: string };
+  others: ScorecardModel[];
+  race: {
+    model: string;
+    included: boolean;
+    optional: boolean;
+    availability: string;
+    message: string | null;
+    message_fi?: string | null;
+  }[];
+  fingpt: {
+    model: string;
+    included: boolean;
+    optional: boolean;
+    availability: string;
+    message: string | null;
+    message_fi?: string | null;
+  };
+  store_error: string | null;
+};
+
+export async function getScorecards() {
+  return request<ScorecardBoard>("/api/scorecards");
+}
+
 export function artifactUrl(runId: number, filename: string) {
   return `${API_BASE}/api/runs/${runId}/artifacts/${encodeURIComponent(filename)}`;
 }

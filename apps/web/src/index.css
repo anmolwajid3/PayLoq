@@ -1216,6 +1216,10 @@ textarea {
   font-size: 0.82rem;
 }
 
+.model-tag {
+  word-break: break-all;
+}
+
 .nested-table {
   margin: 0.35rem 0 0.6rem;
   background: rgba(0, 0, 0, 0.15);

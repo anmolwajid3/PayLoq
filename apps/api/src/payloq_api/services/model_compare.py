@@ -26,10 +26,9 @@ from payloq_benchmark.scorecard import (
 from payloq_llm.adapters import LlmAdapter, get_adapter, list_ollama_models
 from payloq_llm.answer_checker import answer_for_display, attach_week_tables, figures_for_answer
 from payloq_llm.cloud_anthropic import (
-    CLOUD_JUDGE_OFF_REASON,
     CLOUD_REFERENCE_MODEL,
     build_cloud_adapter,
-    cloud_reference_enabled,
+    mask_secrets,
 )
 from payloq_llm.defaults import (
     DEFAULT_COMPARE_FINANCE_MODEL,
@@ -38,6 +37,8 @@ from payloq_llm.defaults import (
     DEFAULT_OLLAMA_MODEL,
 )
 from payloq_schemas.models import ScenarioPack
+
+from payloq_api.services.judge_toggle import PRODUCT_JUDGE_OFF_REASON, product_judge_enabled
 
 INTERPRET_QUESTION_FI = (
     "Miksi kassa muuttuu ennusteessa? Käytä vain annettuja lukuja; älä keksi syitä."
@@ -404,16 +405,16 @@ def run_model_comparison(
     judge_skip: str | None = None
     if judge_adapter is not None:
         judge_panel_adapters = [(JUDGE_NAME, judge_adapter)]
-    elif cloud_reference_enabled():
+    elif product_judge_enabled():
         try:
             judge_panel_adapters = [
                 (JUDGE_NAME, build_cloud_adapter(model=JUDGE_NAME))
             ]
         except Exception as exc:  # noqa: BLE001
-            judge_skip = f"judge {JUDGE_NAME} unavailable: {exc}"
+            judge_skip = mask_secrets(f"judge {JUDGE_NAME} unavailable: {exc}")
     else:
-        # Off by default. Do not call a local model and do not open a live request.
-        judge_skip = CLOUD_JUDGE_OFF_REASON
+        # In-app switch only. PAYLOQ_CLOUD_BENCH must not open a live request.
+        judge_skip = PRODUCT_JUDGE_OFF_REASON
 
     for i, tag in enumerate(models):
         if on_progress is not None:

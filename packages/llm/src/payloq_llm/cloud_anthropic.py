@@ -4,11 +4,11 @@ The cloud reference model is the only benchmark judge. It is also a comparison
 row labelled ``cloud reference`` and is never a local recommendation candidate.
 The judge identity is ``claude-sonnet-5-5``.
 
-Calls stay off unless ``PAYLOQ_CLOUD_BENCH=1`` and a key are both set.
-``OPENROUTER_API_KEY`` is the primary key: the live call goes to OpenRouter's
+The Mac bench stays off unless ``PAYLOQ_CLOUD_BENCH=1`` and
+``OPENROUTER_API_KEY`` are both set. The live call goes to OpenRouter's
 OpenAI-compatible chat completions API as ``anthropic/claude-sonnet-5.5``.
-``ANTHROPIC_API_KEY`` is an optional alternate that calls Anthropic directly
-when no OpenRouter key is set. If both keys are set, OpenRouter is used.
+That shell flag does not arm the Scorecards product path. The in-app switch
+does, and it starts off.
 
 This module does not read a key from disk and does not log the key.
 """
@@ -48,17 +48,17 @@ OPENROUTER_MODEL_SLUG = "anthropic/claude-sonnet-5.5"
 OPENROUTER_MAX_TOKENS = 8192
 
 CLOUD_REFERENCE_OFF_MESSAGE = (
-    "Cloud reference is off. Set PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY "
-    "(or ANTHROPIC_API_KEY). No live call was made."
+    "Cloud reference is off. Set PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY. "
+    "No live call was made."
 )
 CLOUD_JUDGE_OFF_REASON = (
     "cloud judge off: set PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY "
-    "(or ANTHROPIC_API_KEY) after approving the cost estimate. "
+    "after approving the cost estimate. "
     "Local judges are not used. No live call."
 )
 CLOUD_ROW_OFF_REASON = (
     "cloud reference off: set PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY "
-    "(or ANTHROPIC_API_KEY) after approving the cost estimate. No live call."
+    "after approving the cost estimate. No live call."
 )
 
 # Planning rates for a Sonnet-class model. Not an Anthropic invoice.
@@ -101,7 +101,7 @@ class CloudReferenceError(RuntimeError):
 
 
 class CloudReferenceDisabled(CloudReferenceError):
-    """PAYLOQ_CLOUD_BENCH and a cloud API key are not both set."""
+    """PAYLOQ_CLOUD_BENCH and OPENROUTER_API_KEY are not both set."""
 
 
 class CloudReferenceRefused(CloudReferenceError):
@@ -118,13 +118,11 @@ def _env_secret(name: str) -> str:
 
 
 def cloud_transport_name() -> str | None:
-    """Armed transport. OpenRouter wins when both keys are present."""
+    """Armed Mac-bench transport. OpenRouter is the only transport."""
     if not _bench_flag_on():
         return None
     if _env_secret("OPENROUTER_API_KEY"):
         return "openrouter"
-    if _env_secret("ANTHROPIC_API_KEY"):
-        return "anthropic"
     return None
 
 
@@ -216,10 +214,10 @@ def _install_mask(*secrets: str | None) -> None:
 
 
 class AnthropicCloudAdapter(LlmAdapter):
-    """Direct Anthropic Messages client. Same prompts as the local adapters.
+    """Messages-shaped client used as the base for the OpenRouter adapter.
 
-    Network is opt-in. OpenRouter is the primary bench transport; this class
-    runs only when ``ANTHROPIC_API_KEY`` is set and ``OPENROUTER_API_KEY`` is not.
+    The bench builder does not select this class. Tests may construct it with
+    an explicit transport. Enabling the bench requires OpenRouter.
     """
 
     name = "anthropic"
@@ -517,24 +515,17 @@ def build_cloud_adapter(
     model: str | None = None,
     scenario_id: str | None = None,
 ) -> AnthropicCloudAdapter:
-    """Build an adapter from the environment. Raises when the flag or key is missing.
+    """Build the OpenRouter adapter. Raises when the flag or key is missing.
 
-    OpenRouter is primary. A direct Anthropic key is used only when OpenRouter
-    is unset. The judge model recorded by either adapter is ``claude-sonnet-5-5``.
+    The judge recorded on the scorecard is ``claude-sonnet-5-5``. The request
+    uses the OpenRouter slug. This builder does not read any other key.
     """
     if not cloud_reference_enabled():
         raise CloudReferenceDisabled(CLOUD_REFERENCE_OFF_MESSAGE)
-    chosen = model or CLOUD_REFERENCE_MODEL
-    if cloud_transport_name() == "openrouter":
-        from payloq_llm.cloud_openrouter import OpenRouterCloudAdapter
+    from payloq_llm.cloud_openrouter import OpenRouterCloudAdapter
 
-        return OpenRouterCloudAdapter(
-            api_key=_env_secret("OPENROUTER_API_KEY"),
-            model=chosen,
-            scenario_id=scenario_id,
-        )
-    return AnthropicCloudAdapter(
-        api_key=_env_secret("ANTHROPIC_API_KEY"),
-        model=chosen,
+    return OpenRouterCloudAdapter(
+        api_key=_env_secret("OPENROUTER_API_KEY"),
+        model=model or CLOUD_REFERENCE_MODEL,
         scenario_id=scenario_id,
     )

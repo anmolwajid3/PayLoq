@@ -134,7 +134,7 @@
       "model": "claude-sonnet-5-5",
       "tier": "cloud_reference",
       "fallback_stub": false,
-      "notes": "Cloud reference comparison row. Off unless PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY are set (ANTHROPIC_API_KEY is an optional alternate). Live calls use OpenRouter slug anthropic/claude-sonnet-5.5. Excluded from the local recommendation. This model is the judge and is not a compare candidate for itself."
+      "notes": "Cloud reference comparison row. Off unless PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY are set. Live calls use OpenRouter slug anthropic/claude-sonnet-5.5. Excluded from the local recommendation. This model is the judge and is not a compare candidate for itself."
     }
   ],
   "judge": {
@@ -142,7 +142,7 @@
     "adapter": "anthropic",
     "model": "claude-sonnet-5-5",
     "in_comparison_set": false,
-    "notes": "The only judge. Cloud reference claude-sonnet-5-5, called through OpenRouter as anthropic/claude-sonnet-5.5. No local judges. Stays off until the full-scorecard cost estimate is approved. Requires PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY (ANTHROPIC_API_KEY is an optional alternate). The judge is named and is never a compare candidate."
+    "notes": "The only judge. Cloud reference claude-sonnet-5-5, called through OpenRouter as anthropic/claude-sonnet-5.5. No local judges. Stays off until the full-scorecard cost estimate is approved. Requires PAYLOQ_CLOUD_BENCH=1 and OPENROUTER_API_KEY. The judge is named and is never a compare candidate."
   },
   "catalog_excluded": [
     {

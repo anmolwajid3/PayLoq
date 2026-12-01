@@ -116,8 +116,8 @@ DEFAULT_COMPARE_FINANCE_MODEL = "FableForge-AI/nexus-finance:q4_k_m"
 # Extra finance cell via HF→Ollama GGUF (verify license before pull).
 TASK_B_FINGPT_OLLAMA_TAG = "hf.co/gaianet/FinGPT-MT-Llama-3-8B-LoRA-GGUF:Q4_K_M"
 
-# The only judge. Cloud reference claude-sonnet-5-5 via OpenRouter (Anthropic
-# is the optional alternate). It is never a compare candidate and there is no
+# The only judge. Cloud reference claude-sonnet-5-5 via OpenRouter
+# (OPENROUTER_API_KEY). It is never a compare candidate and there is no
 # local-model fallback. See payloq_llm.cloud_anthropic.
 DEFAULT_JUDGE_MODEL = "claude-sonnet-5-5"
 DEFAULT_JUDGE_MODELS: list[str] = ["claude-sonnet-5-5"]

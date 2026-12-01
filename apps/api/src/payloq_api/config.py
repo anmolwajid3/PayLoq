@@ -41,9 +41,9 @@ class Settings(BaseSettings):
     # Env: PAYLOQ_OLLAMA_TIMEOUT (compose sets 600 for the api service).
     ollama_timeout: float = float(DEFAULT_TIMEOUT_S)
 
-    # Cloud reference bench. PAYLOQ_CLOUD_BENCH=1 is not enough on its own:
-    # also needs OPENROUTER_API_KEY (ANTHROPIC_API_KEY is optional). The key
+    # Mac bench flag. It does not arm the Scorecards product path. The key
     # is not a settings field, so it cannot appear in a dump of this model.
+    # The bench transport reads OPENROUTER_API_KEY from the environment.
     cloud_bench: bool = False
 
     @property
