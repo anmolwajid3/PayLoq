@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
 import type { Run, Scenario } from "../api";
 import { useAuth } from "../auth";
+import { IconDataset, IconPdf, IconRefresh, IconStatus, IconTrash } from "../components/icons";
 import { fmtEur } from "../lib/format";
 import { formatLlmLabel } from "../lib/llmLabel";
 import { t } from "../i18n";
@@ -126,6 +127,7 @@ export function RunsPage() {
   }
 
   async function onRegenerate(run: Run) {
+    if (run.status === "ok" && !window.confirm(t("regenerateConfirm", lang))) return;
     setBusyId(run.id);
     setError(null);
     const scenario = run.scenario_slug || run.pack_summary?.scenario;
@@ -134,7 +136,7 @@ export function RunsPage() {
         const created = await api.generatePreset(scenario, {
           seed: run.seed,
           language: lang,
-          compare: true,
+          compare: false,
           background: true,
         });
         navigate(`/runs/${created.id}`);
@@ -153,7 +155,7 @@ export function RunsPage() {
           company_size: String(opts.company_size || "small"),
           months: Number.isFinite(months) ? months : 12,
           seed: run.seed,
-          compare: true,
+          compare: false,
           background: true,
         });
         navigate(`/runs/${created.id}`);
@@ -337,6 +339,7 @@ export function RunsPage() {
                               : "status-err"
                         }
                       >
+                        <IconStatus status={r.status} />
                         {r.status}
                       </span>
                     </td>
@@ -351,7 +354,8 @@ export function RunsPage() {
                     <td>
                       <div className="row-actions">
                         <Link className="btn btn-ghost btn-small" to={`/runs/${r.id}`}>
-                          {t("open", lang)}
+                          <IconDataset />
+                          {r.status === "ok" ? t("viewDataset", lang) : t("open", lang)}
                         </Link>
                         <button
                           type="button"
@@ -359,6 +363,7 @@ export function RunsPage() {
                           disabled={busyId === r.id}
                           onClick={() => onRegenerate(r)}
                         >
+                          <IconRefresh />
                           {t("regenerate", lang)}
                         </button>
                         <button
@@ -367,6 +372,7 @@ export function RunsPage() {
                           disabled={busyId === r.id || r.status !== "ok"}
                           onClick={() => onPdf(r)}
                         >
+                          <IconPdf />
                           {t("exportPdf", lang)}
                         </button>
                         <button
@@ -375,6 +381,7 @@ export function RunsPage() {
                           disabled={busyId === r.id}
                           onClick={() => onDelete(r)}
                         >
+                          <IconTrash />
                           {t("delete", lang)}
                         </button>
                       </div>

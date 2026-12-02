@@ -68,7 +68,13 @@ HIDDEN_BEFORE_SUBMIT = frozenset(
     }
 )
 
-_HIDDEN_OVERLAY_KEYS = ("model_answer", "judge_verdict", "judge_score", "auto_score")
+_HIDDEN_OVERLAY_KEYS = (
+    "model_answer",
+    "judge_verdict",
+    "judge_score",
+    "auto_score",
+    "judge_note",
+)
 
 
 def ready_made_scenario_ids(root: Path) -> list[str]:
@@ -206,6 +212,9 @@ def project_row(row: dict[str, Any], *, reveal: bool) -> dict[str, Any]:
     verdict = row.get("verdict")
     if verdict in VERDICTS:
         public["verdict"] = verdict
+    note = str(row.get("note") or "").strip()
+    if note:
+        public["note"] = note
     if reveal:
         judge_verdict = row.get("judge_verdict")
         if judge_verdict in JUDGE_VERDICTS:
@@ -214,6 +223,9 @@ def project_row(row: dict[str, Any], *, reveal: bool) -> dict[str, Any]:
             value = _finite_number(row.get(key))
             if value is not None:
                 public[key] = value
+        judge_note = str(row.get("judge_note") or "").strip()
+        if judge_note:
+            public["judge_note"] = judge_note
     return public
 
 
@@ -311,7 +323,11 @@ def answer_overlays_for_runs(
         interpretation = str(detail.get("interpretation_answer") or "").strip()
         if interpretation:
             row_id = make_row_id("fixed", model, scenario_id, seed, "interpretation")
-            overlays[row_id] = {"model_answer": interpretation}
+            extra: dict[str, str] = {"model_answer": interpretation}
+            judge_note = _judge_note(detail)
+            if judge_note:
+                extra["judge_note"] = judge_note
+            overlays[row_id] = extra
         probes = detail.get("probe_answers") or {}
         if not isinstance(probes, dict):
             continue
@@ -323,6 +339,17 @@ def answer_overlays_for_runs(
             row_id = make_row_id("random", model, scenario_id, seed, probe)
             overlays[row_id] = {"model_answer": body}
     return overlays
+
+
+def _judge_note(detail: dict[str, Any]) -> str:
+    """Stored judge comment only. Empty and placeholder notes stay off the row."""
+    judge = detail.get("judge")
+    if not isinstance(judge, dict):
+        return ""
+    note = str(judge.get("notes") or "").strip()
+    if note.lower() in {"", "llm-judge", "judge parse fallback", "judge empty", "judge failed"}:
+        return ""
+    return note
 
 
 def _scenario_and_detail(run: Any) -> tuple[str, dict[str, Any]]:

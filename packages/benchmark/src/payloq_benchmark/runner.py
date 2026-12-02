@@ -303,6 +303,7 @@ def _run_one(
                 question=question,
                 answer=interpretation,
                 pack_summary=pack_summary,
+                instructions=getattr(config.judge, "instructions", None),
             )
             if judge_call_failed(jg):
                 judge_failed_flag = 1
@@ -468,7 +469,8 @@ def run_benchmark(
                     }
                 else:
                     judge_adapter = build_product_cloud_adapter(
-                        model=config.judge.model or CLOUD_REFERENCE_MODEL
+                        model=config.judge.model or CLOUD_REFERENCE_MODEL,
+                        provider_model=getattr(config.judge, "provider_model", None),
                     )
             elif not cloud_reference_enabled():
                 judge_skipped = {

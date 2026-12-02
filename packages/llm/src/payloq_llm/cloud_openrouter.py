@@ -68,14 +68,17 @@ class OpenRouterCloudAdapter(AnthropicCloudAdapter):
     max_tokens = OPENROUTER_MAX_TOKENS
 
     def __init__(self, **kwargs: Any) -> None:
+        provider_model = kwargs.pop("provider_model", None)
         super().__init__(**kwargs)
-        # One judge. The wire slug is how OpenRouter names that same model.
-        self.model = CLOUD_REFERENCE_MODEL
+        # Default path keeps the recorded Sonnet identity and its OpenRouter slug.
+        self.provider_model = provider_model or OPENROUTER_MODEL_SLUG
+        if not provider_model:
+            self.model = CLOUD_REFERENCE_MODEL
 
     def __repr__(self) -> str:
         return (
             f"OpenRouterCloudAdapter(model={self.model!r}, "
-            f"provider_model={OPENROUTER_MODEL_SLUG!r}, "
+            f"provider_model={self.provider_model!r}, "
             f"scenario_id={self.scenario_id!r})"
         )
 
@@ -87,13 +90,14 @@ class OpenRouterCloudAdapter(AnthropicCloudAdapter):
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": content})
         payload: dict[str, Any] = {
-            "model": OPENROUTER_MODEL_SLUG,
+            "model": self.provider_model,
             "max_tokens": self.max_tokens,
             "messages": messages,
-            # Thinking is mandatory. Omit the trace so graders read the answer.
-            # Effort stays unset, so OpenRouter keeps Anthropic's default (high).
-            "reasoning": {"exclude": True},
         }
+        # Sonnet-class Anthropic slugs require thinking. Omit the trace so
+        # graders read the answer. Other catalog judges do not get that field.
+        if str(self.provider_model).startswith("anthropic/"):
+            payload["reasoning"] = {"exclude": True}
         headers = {
             "content-type": "application/json",
             "authorization": f"Bearer {self.api_key}",
@@ -111,5 +115,5 @@ class OpenRouterCloudAdapter(AnthropicCloudAdapter):
     def _extra_metrics(self) -> dict[str, Any]:
         return {
             "transport": self.transport_name,
-            "provider_model": OPENROUTER_MODEL_SLUG,
+            "provider_model": self.provider_model,
         }

@@ -125,10 +125,12 @@ def test_stored_board_is_what_scorecards_reads(client: TestClient) -> None:
     response = client.get("/api/scorecards", headers=_headers(client))
     assert response.status_code == 200, response.text
     body = response.json()
-    assert [row["model"] for row in body["top"]] == ["mistral:7b", "phi3:mini"]
-    assert body["top_count"] == 2
-    assert "Showing 2 ranked models" in body["why"]["en"]
+    assert [row["model"] for row in body["top"]] == ["gemma2:2b", "mistral:7b", "phi3:mini"]
+    assert body["top_count"] == 3
+    assert body["ranking_advisory"] is True
+    assert "Showing 3 ranked models" in body["why"]["en"]
+    assert body["top"][0]["spot_check_status"] == "below_threshold"
     reasons = {row["model"]: row["exclusion_reason"] for row in body["others"]}
-    assert reasons["gemma2:2b"] == "Agreement is below the ranking threshold."
+    assert "gemma2:2b" not in reasons
     assert FAKE_OR not in response.text
     assert "ANTHROPIC_API_KEY" not in response.text

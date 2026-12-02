@@ -522,23 +522,27 @@ def build_product_cloud_adapter(
     *,
     model: str | None = None,
     scenario_id: str | None = None,
+    provider_model: str | None = None,
 ) -> AnthropicCloudAdapter:
     """OpenRouter adapter for the in-app race. The shell flag is not consulted.
 
-    The recorded judge stays ``claude-sonnet-5-5``. The request uses the
-    OpenRouter slug. This builder reads only ``OPENROUTER_API_KEY``.
+    The default recorded judge stays ``claude-sonnet-5-5``. A catalog pick may
+    pass another OpenRouter slug. This builder reads only ``OPENROUTER_API_KEY``.
     """
     api_key = _env_secret("OPENROUTER_API_KEY")
     if not api_key:
         raise CloudReferenceDisabled(PRODUCT_JUDGE_KEY_MISSING)
     from payloq_llm.cloud_openrouter import OpenRouterCloudAdapter
 
-    return OpenRouterCloudAdapter(
-        api_key=api_key,
-        model=model or CLOUD_REFERENCE_MODEL,
-        scenario_id=scenario_id,
-        enabled=True,
-    )
+    kwargs: dict[str, Any] = {
+        "api_key": api_key,
+        "model": model or CLOUD_REFERENCE_MODEL,
+        "scenario_id": scenario_id,
+        "enabled": True,
+    }
+    if provider_model:
+        kwargs["provider_model"] = provider_model
+    return OpenRouterCloudAdapter(**kwargs)
 
 
 def build_cloud_adapter(

@@ -1,5 +1,13 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../auth";
+import {
+  IconCompany,
+  IconGenerate,
+  IconRuns,
+  IconScenarios,
+  IconScorecards,
+  IconSpotcheck,
+} from "./icons";
 import { t } from "../i18n";
 
 export function Layout() {
@@ -13,21 +21,27 @@ export function Layout() {
         </NavLink>
         <nav className="nav">
           <NavLink to="/scenarios" className={({ isActive }) => (isActive ? "active" : "")}>
+            <IconScenarios />
             {t("scenarios", lang)}
           </NavLink>
           <NavLink to="/generate" className={({ isActive }) => (isActive ? "active" : "")}>
+            <IconGenerate />
             {t("generate", lang)}
           </NavLink>
           <NavLink to="/company-data" className={({ isActive }) => (isActive ? "active" : "")}>
+            <IconCompany />
             {t("companyData", lang)}
           </NavLink>
           <NavLink to="/runs" className={({ isActive }) => (isActive ? "active" : "")}>
+            <IconRuns />
             {t("runs", lang)}
           </NavLink>
           <NavLink to="/scorecards" className={({ isActive }) => (isActive ? "active" : "")}>
+            <IconScorecards />
             {t("scorecards", lang)}
           </NavLink>
           <NavLink to="/spotcheck" className={({ isActive }) => (isActive ? "active" : "")}>
+            <IconSpotcheck />
             {t("spotcheck", lang)}
           </NavLink>
           <div className="lang-toggle" aria-label="Language">

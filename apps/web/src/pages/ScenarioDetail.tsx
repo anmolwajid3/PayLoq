@@ -27,7 +27,7 @@ export function ScenarioDetailPage() {
     try {
       const run = await api.generatePreset(slug, {
         language: lang,
-        compare: true,
+        compare: false,
         background: true,
       });
       navigate(`/runs/${run.id}`);

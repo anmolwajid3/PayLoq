@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RaceJob, ScorecardBoard } from "../api";
+import { MemoryRouter } from "react-router-dom";
 import { ScorecardsPage } from "./Scorecards";
 
 vi.mock("../api", () => ({
@@ -8,6 +9,7 @@ vi.mock("../api", () => ({
   getRace: vi.fn(),
   startRace: vi.fn(),
   setLiveJudging: vi.fn(),
+  saveJudgeConfig: vi.fn(),
 }));
 
 vi.mock("../auth", () => ({
@@ -127,13 +129,25 @@ const DONE: RaceJob = {
   label_fi: "Vertailu on valmis.",
 };
 
+beforeEach(() => {
+  vi.stubGlobal("confirm", () => true);
+});
+
 afterEach(() => {
   cleanup();
 });
 
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <ScorecardsPage />
+    </MemoryRouter>,
+  );
+}
+
 it("shows the ranked models, the stored why, and the race list", async () => {
   vi.mocked(api.getScorecards).mockResolvedValue(BOARD);
-  render(<ScorecardsPage />);
+  renderPage();
   expect(await screen.findByText("Showing 2 ranked.")).toBeTruthy();
   expect(screen.getByText("Live judging is off.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Run comparison" })).toBeTruthy();
@@ -162,7 +176,7 @@ it("starts the approved race and can turn live judging on", async () => {
     updated_by: "payloq",
     updated_at: "2026-12-01T12:00:00+00:00",
   });
-  render(<ScorecardsPage />);
+  renderPage();
   fireEvent.click(await screen.findByRole("button", { name: "Run comparison" }));
   await waitFor(() => expect(api.startRace).toHaveBeenCalledWith({ include_optional: false }));
   await waitFor(() =>
@@ -200,9 +214,13 @@ it("shows a finished comparison without waiting for reload", async () => {
   vi.mocked(api.getScorecards).mockResolvedValueOnce(BOARD).mockResolvedValue(finished);
   vi.mocked(api.startRace).mockResolvedValue(running);
   vi.mocked(api.getRace).mockResolvedValue(DONE);
-  render(<ScorecardsPage />);
+  renderPage();
   fireEvent.click(await screen.findByRole("button", { name: "Run comparison" }));
   expect(await screen.findByText("Comparison finished. (100%)")).toBeTruthy();
+  expect(
+    screen.getByText("Comparison finished. Results below are saved until you run again."),
+  ).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Review spot-check (optional)" })).toBeTruthy();
 });
 
 it("shows stored race progress after reload", async () => {
@@ -218,7 +236,7 @@ it("shows stored race progress after reload", async () => {
   };
   vi.mocked(api.getScorecards).mockResolvedValue(running);
   vi.mocked(api.getRace).mockResolvedValue(running.race_job!);
-  render(<ScorecardsPage />);
+  renderPage();
   expect(await screen.findByText("Running mistral:7b. (40%)")).toBeTruthy();
   expect((screen.getByRole("button", { name: "Run comparison" }) as HTMLButtonElement).disabled).toBe(
     true,

@@ -57,8 +57,11 @@ _JUDGE_TAGS = {
 
 
 def is_judge_model(tag: str | None) -> bool:
-    """True for the named cloud judge, including its OpenRouter slug."""
-    return (tag or "").strip() in _JUDGE_TAGS
+    """True for a catalog judge, including its OpenRouter slug."""
+    from payloq_benchmark.judge import judge_ids
+
+    token = (tag or "").strip()
+    return token in _JUDGE_TAGS or token in judge_ids()
 
 
 def resolve_judge_models(
