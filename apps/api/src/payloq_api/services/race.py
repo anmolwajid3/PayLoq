@@ -18,7 +18,6 @@ from typing import Any
 
 from payloq_benchmark.config import BenchmarkConfig, JudgeConfig, ModelSpec
 from payloq_benchmark.ranking import (
-    JUDGE_NAME,
     OPTIONAL_OFF,
     RACE_ON,
     RANKING_STATUSES,
@@ -36,7 +35,7 @@ from payloq_llm.cloud_anthropic import mask_secrets, product_openrouter_ready
 
 from payloq_api.services.judge_toggle import product_judge_enabled
 from payloq_api.services.model_compare import _composite
-from payloq_api.services.scorecards import board_path, load_rows
+from payloq_api.services.scorecards import board_path
 
 logger = logging.getLogger("payloq.race")
 
@@ -76,6 +75,10 @@ def selected_models(*, include_optional: bool) -> list[str]:
 
 def job_path(artifact_dir: Path) -> Path:
     return Path(artifact_dir) / "scorecards" / "race_job.json"
+
+
+def partial_board_path(artifact_dir: Path) -> Path:
+    return Path(artifact_dir) / "scorecards" / "board_partial.json"
 
 
 def idle_job() -> dict[str, Any]:
@@ -167,6 +170,7 @@ def start_race(
     with _LOCK:
         if _thread_alive(artifact_dir):
             raise RaceBusy("A comparison is already running.")
+        partial_board_path(artifact_dir).unlink(missing_ok=True)
         _write_job(artifact_dir, job)
         thread = threading.Thread(
             target=_run,
@@ -220,9 +224,14 @@ def execute_model(
     """
     from payloq_benchmark.runner import run_benchmark
 
-    from payloq_api.services.spotcheck import merge_hidden_answers
+    from payloq_api.services.judge_config import race_judge_settings
+    from payloq_api.services.spotcheck import findings_for, merge_hidden_answers
 
     scenarios = ready_made_scenario_ids(repo_root)
+    store = _answers_artifact_dir(Path(out_dir), artifact_dir)
+    judge_name, instructions, provider_model = race_judge_settings(
+        store, findings_for(store) if store is not None else None
+    )
     wanted = {
         str(row["row_id"])
         for row in build_catalog(Path(repo_root))
@@ -230,6 +239,7 @@ def execute_model(
     }
     overlays: dict[str, dict[str, str]] = {}
     summary: dict[str, Any] | None = None
+    scenario_cells: list[dict[str, Any]] = []
     for seed in FIXED_SEEDS:
         config = BenchmarkConfig(
             scenario_ids=scenarios,
@@ -248,8 +258,10 @@ def execute_model(
             judge=JudgeConfig(
                 enabled=judge,
                 adapter="cloud" if judge else "stub",
-                model=JUDGE_NAME if judge else None,
+                model=judge_name if judge else None,
                 product=judge,
+                instructions=instructions if judge else None,
+                provider_model=provider_model if judge else None,
             ),
             write_spotcheck=False,
             skip_unavailable=True,
@@ -259,6 +271,7 @@ def execute_model(
             return {"model": model, "unavailable": True}
         if summary is None or int(seed) == 42:
             summary = result.summary
+            scenario_cells = _scenario_cells(model, result.runs)
         overlays.update(
             answer_overlays_for_runs(
                 model=model,
@@ -279,6 +292,7 @@ def execute_model(
         logger.info("race stored spot-check answers model=%s rows=%s", model, len(kept))
     outcome = dict(match)
     outcome["model"] = model
+    outcome["by_scenario"] = scenario_cells
     return outcome
 
 
@@ -291,6 +305,16 @@ def _run(
     judge_enabled: bool,
 ) -> None:
     try:
+        from payloq_api.services.judge_config import load_config
+        from payloq_api.services.spotcheck import prepare_for_new_race
+
+        prepare_for_new_race(artifact_dir)
+        saved = load_config(artifact_dir)
+        logger.info(
+            "race judge wire=%s custom_prompt=%s",
+            saved["wire_model"],
+            bool(saved.get("custom_prompt")),
+        )
         _write_progress(
             artifact_dir,
             percent=8,
@@ -438,7 +462,8 @@ def normalize_outcome(model: str, raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def _store_outcome(artifact_dir: Path, outcome: dict[str, Any]) -> None:
-    stored, _error = load_rows(artifact_dir)
+    """Stage one model. The visible board stays until the race finishes."""
+    stored, cells = _load_partial(artifact_dir)
     by_model: dict[str, dict[str, Any]] = {}
     ordered: list[dict[str, Any]] = []
     for row in stored:
@@ -450,12 +475,28 @@ def _store_outcome(artifact_dir: Path, outcome: dict[str, Any]) -> None:
         by_model[model] = row
         ordered.append(row)
     model = canonical_model(str(outcome.get("model") or ""))
-    merged = _merge_row(by_model.get(model, {"model": model}), outcome)
+    fresh = dict(outcome)
+    incoming_cells = fresh.pop("by_scenario", None)
+    merged = _merge_row(by_model.get(model, {"model": model}), fresh)
     if model in by_model:
         ordered[ordered.index(by_model[model])] = merged
     else:
         ordered.append(merged)
-    _write_board(artifact_dir, ordered)
+    if isinstance(incoming_cells, list):
+        cells = [
+            cell
+            for cell in cells
+            if not (
+                isinstance(cell, dict)
+                and canonical_model(str(cell.get("model") or "")) == model
+            )
+        ]
+        for cell in incoming_cells:
+            if isinstance(cell, dict):
+                copied = dict(cell)
+                copied["model"] = model
+                cells.append(copied)
+    _write_partial(artifact_dir, ordered, cells)
 
 
 def _merge_row(previous: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any]:
@@ -595,6 +636,10 @@ def _write_progress(
 
 
 def _finish(artifact_dir: Path, *, status: str, error: str | None) -> None:
+    if status == "done":
+        _commit_partial(artifact_dir)
+    else:
+        _discard_partial(artifact_dir)
     job = _read_job(artifact_dir)
     job["status"] = status
     job["percent"] = 100 if status == "done" else int(job.get("percent") or 0)
@@ -661,6 +706,101 @@ def _key(artifact_dir: Path) -> str:
 def _clear_measurements(row: dict[str, Any]) -> None:
     for key in (*_CRITERIA, "latency_ms", "resource_use", "composite", "composite_score"):
         row[key] = None
+
+
+def _scenario_cells(model: str, runs: list[Any]) -> list[dict[str, Any]]:
+    """Per-scenario composite from the seed that feeds the scorecard row."""
+    cells: list[dict[str, Any]] = []
+    for run in runs:
+        if isinstance(run, dict):
+            scenario_id = str(run.get("scenario_id") or "")
+            status = str(run.get("status") or "ok")
+            scores = run
+            latency = run.get("latency_ms")
+        else:
+            scenario_id = str(getattr(run, "scenario_id", "") or "")
+            status = str(getattr(run, "status", "") or "ok")
+            scores = {
+                "parameter_score": getattr(run, "parameter_score", None),
+                "reading_score": getattr(run, "reading_score", None),
+                "mom_score": getattr(run, "mom_score", None),
+                "interpretation_score": getattr(run, "interpretation_score", None),
+                "fi_quality_score": getattr(run, "fi_quality_score", None),
+            }
+            latency = getattr(run, "latency_ms", None)
+        if not scenario_id or status == "skipped":
+            continue
+        if not any(scores.get(key) is not None for key in (
+            "parameter_score",
+            "reading_score",
+            "mom_score",
+            "interpretation_score",
+            "fi_quality_score",
+        )):
+            continue
+        cells.append(
+            {
+                "scenario_id": scenario_id,
+                "model": canonical_model(model),
+                "composite": float(_composite(scores)),
+                "latency_ms": float(latency) if isinstance(latency, (int, float)) else None,
+            }
+        )
+    return cells
+
+
+def _load_partial(artifact_dir: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    path = partial_board_path(artifact_dir)
+    if not path.is_file():
+        return [], []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return [], []
+    if not isinstance(raw, dict):
+        return [], []
+    rows = raw.get("rows") if isinstance(raw.get("rows"), list) else []
+    cells = raw.get("by_scenario") if isinstance(raw.get("by_scenario"), list) else []
+    kept_rows = [row for row in rows if isinstance(row, dict)]
+    kept_cells = [cell for cell in cells if isinstance(cell, dict)]
+    return kept_rows, kept_cells
+
+
+def _write_partial(
+    artifact_dir: Path, rows: list[dict[str, Any]], cells: list[dict[str, Any]]
+) -> None:
+    _write_json(partial_board_path(artifact_dir), {"rows": rows, "by_scenario": cells})
+
+
+def _commit_partial(artifact_dir: Path) -> None:
+    rows, cells = _load_partial(artifact_dir)
+    if not rows and not cells and not partial_board_path(artifact_dir).is_file():
+        return
+    path = board_path(artifact_dir)
+    existing: dict[str, Any] = {}
+    if path.is_file():
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raw = None
+        if isinstance(raw, dict):
+            existing = dict(raw)
+    existing["rows"] = rows
+    existing["by_scenario"] = cells
+    _write_json(path, existing)
+    _discard_partial(artifact_dir)
+    from payloq_benchmark.ranking import best_by_scenario
+
+    from payloq_api.services.judge_config import write_pins
+
+    write_pins(
+        artifact_dir,
+        {item["scenario_id"]: item["model"] for item in best_by_scenario(cells)},
+    )
+
+
+def _discard_partial(artifact_dir: Path) -> None:
+    partial_board_path(artifact_dir).unlink(missing_ok=True)
 
 
 def _safe(model: str) -> str:

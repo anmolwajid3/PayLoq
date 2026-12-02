@@ -1,8 +1,10 @@
 """Scorecard selection for the signed-in Scorecards view.
 
-The best three are ranked models only, ordered by stored composite score
-(descending) and stored latency (ascending). The why-sentence is a fixed
-template filled from those stored numbers. This module does not call a model.
+The best three are models with a stored composite, ordered by that score
+(descending) and stored latency (ascending). Spot-check agreement is advisory
+and does not remove a finished result. An explicit human withhold still does.
+The why-sentence is a fixed template filled from those stored numbers. This
+module does not call a model.
 """
 
 from __future__ import annotations
@@ -314,18 +316,11 @@ def exclusion_reason(row: dict[str, Any], selected_names: set[str]) -> str | Non
         "excluded_from_local_recommendation"
     ) is True:
         return "Excluded from ranking."
-    status = resolve_status(row)
-    if status == STATUS_WITHHELD:
+    if _withheld(row):
         return "Human withheld this model."
-    if status == STATUS_BELOW:
-        return "Agreement is below the ranking threshold."
-    if status == STATUS_PENDING:
-        return "Spot-check decision is pending."
     if _number(row, ("composite", "composite_score")) is None:
         return "No stored composite score."
-    if status == STATUS_RANKED:
-        return "Ranked, outside the shown set."
-    return "Not ranked."
+    return "Ranked, outside the shown set."
 
 
 def _eligible(row: dict[str, Any]) -> bool:
@@ -342,8 +337,9 @@ def _eligible(row: dict[str, Any]) -> bool:
         "excluded_from_local_recommendation"
     ) is True:
         return False
-    if resolve_status(row) != STATUS_RANKED:
+    if _withheld(row):
         return False
+    # Agreement below 80% and a missing spot-check stay on the card as advice.
     return _number(row, ("composite", "composite_score")) is not None
 
 
@@ -411,6 +407,48 @@ def _unavailable_row(row: dict[str, Any]) -> bool:
     if str(row.get("run_status") or "") == STATUS_UNAVAILABLE:
         return True
     return str(row.get("status") or "") == STATUS_UNAVAILABLE
+
+
+def best_by_scenario(cells: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """One winner per scenario: higher composite, then lower latency."""
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for cell in cells or []:
+        if not isinstance(cell, dict):
+            continue
+        scenario_id = str(cell.get("scenario_id") or "").strip()
+        model = str(cell.get("model") or "").strip()
+        if not scenario_id or not model:
+            continue
+        if _number(cell, ("composite", "composite_score")) is None:
+            continue
+        grouped.setdefault(scenario_id, []).append(cell)
+    winners: list[dict[str, Any]] = []
+    for scenario_id in sorted(grouped):
+        rows = grouped[scenario_id]
+
+        def sort_key(row: dict[str, Any]) -> tuple[float, float, str]:
+            composite = _required_number(row, ("composite", "composite_score"))
+            latency = _number(row, ("latency_ms", "avg_latency_ms"))
+            late = latency if latency is not None else math.inf
+            return (-composite, late, str(row.get("model") or ""))
+
+        rows.sort(key=sort_key)
+        winner = rows[0]
+        winners.append(
+            {
+                "scenario_id": scenario_id,
+                "model": str(winner.get("model") or ""),
+                "composite": _number(winner, ("composite", "composite_score")),
+                "latency_ms": _number(winner, ("latency_ms", "avg_latency_ms")),
+            }
+        )
+    return winners
+
+
+def _withheld(row: dict[str, Any]) -> bool:
+    if row.get("withheld") is True or str(row.get("human_decision") or "") == "withheld":
+        return True
+    return str(row.get("status") or "") == STATUS_WITHHELD
 
 
 def _is_optional_off(model: str) -> bool:

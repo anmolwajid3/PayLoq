@@ -7,6 +7,7 @@ vi.mock("../api", () => ({
   getSpotcheck: vi.fn(),
   submitSpotcheck: vi.fn(),
   decideSpotcheck: vi.fn(),
+  saveJudgeConfig: vi.fn(),
 }));
 
 vi.mock("../auth", () => ({
@@ -149,7 +150,7 @@ it("requires a reviewer name, then records the verdict and the pending decision"
   vi.mocked(api.submitSpotcheck).mockResolvedValue(AFTER);
   vi.mocked(api.decideSpotcheck).mockResolvedValue(WITHHELD);
   render(<SpotcheckPage />);
-  const selects = await screen.findAllByRole("combobox");
+  const selects = await screen.findAllByRole("combobox", { name: /Verdict/ });
   for (const select of selects) fireEvent.change(select, { target: { value: "agree" } });
   const submit = screen.getByRole("button", { name: "Submit spot-check" });
   expect(submit).toHaveProperty("disabled", true);

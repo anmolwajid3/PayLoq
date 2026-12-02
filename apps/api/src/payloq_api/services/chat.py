@@ -33,17 +33,28 @@ class ChatModelChoice(NamedTuple):
     override: bool
 
 
-def benchmark_recommendation(run: GenerationRun) -> str | None:
-    """Chat default: the benchmark recommendation, never the judge."""
+def benchmark_recommendation(
+    run: GenerationRun, artifact_dir: Path | None = None
+) -> str | None:
+    """Chat default: the pack compare winner, else the pinned scenario model."""
     payload = load_comparison(getattr(run, "artifact_dir", None))
-    if not payload:
+    name = ""
+    if payload:
+        name = str(payload.get("recommended_model") or "").strip()
+    usable = name and name.lower() not in {"none", "null", "stub"}
+    if usable and not is_judge_model(name) and name != JUDGE_NAME:
+        return name
+    if artifact_dir is None:
         return None
-    name = str(payload.get("recommended_model") or "").strip()
-    if not name or name.lower() in {"none", "null", "stub"}:
-        return None
-    if is_judge_model(name) or name == JUDGE_NAME:
-        return None
-    return name
+    from payloq_api.services.judge_config import pin_for
+
+    summary = run.pack_summary if isinstance(run.pack_summary, dict) else {}
+    options = summary.get("options") if isinstance(summary.get("options"), dict) else {}
+    scenario = str(summary.get("scenario") or options.get("scenario_id") or "").strip()
+    pinned = pin_for(artifact_dir, scenario)
+    if pinned and not is_judge_model(pinned):
+        return pinned
+    return None
 
 
 def resolve_run_chat_llm(
@@ -61,8 +72,8 @@ def resolve_run_chat_llm(
     or another tag. A missing model is an error.
     Tests may pass ``llm_override="stub"``, which is an explicit override.
     """
-    _ = settings
-    recommended = benchmark_recommendation(run)
+    store = getattr(settings, "artifact_dir", None)
+    recommended = benchmark_recommendation(run, store)
     override_tag = (ollama_model_override or "").strip()
 
     if llm_override == "stub":

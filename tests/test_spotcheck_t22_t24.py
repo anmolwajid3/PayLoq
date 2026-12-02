@@ -310,10 +310,12 @@ def test_t22_submit_recalculates_status_and_keeps_scores(client: TestClient) -> 
     board = client.get("/api/scorecards", headers=_headers(client))
     assert board.status_code == 200, board.text
     top = [row["model"] for row in board.json()["top"]]
+    assert "gemma2:2b" in top
     assert "mistral:7b" in top
     assert "phi3:mini" in top
-    assert "gemma2:2b" not in top
     assert "llama3.1:8b" not in top
+    reasons = {row["model"]: row["exclusion_reason"] for row in board.json()["others"]}
+    assert reasons["llama3.1:8b"] == "Ranked, outside the shown set."
     assert FAKE_OR not in response.text
     assert "ANTHROPIC_API_KEY" not in response.text
 

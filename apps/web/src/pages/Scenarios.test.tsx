@@ -7,6 +7,8 @@ import { ScenariosPage } from "./Scenarios";
 vi.mock("../api", () => ({
   listScenarios: vi.fn(),
   generatePreset: vi.fn(),
+  listRuns: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0, models: [] }),
+  getScorecards: vi.fn().mockResolvedValue({ by_scenario: [] }),
 }));
 
 vi.mock("../auth", () => ({

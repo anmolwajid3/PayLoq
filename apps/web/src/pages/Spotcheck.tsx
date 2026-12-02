@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as api from "../api";
 import type { SpotcheckRow, SpotcheckSheet, SpotcheckVerdict } from "../api";
 import { useAuth } from "../auth";
+import { JudgePanel } from "../components/JudgePanel";
 import { t } from "../i18n";
 
 function showAnswer(text: string, lang: "fi" | "en"): string {
@@ -11,6 +12,12 @@ function showAnswer(text: string, lang: "fi" | "en"): string {
 
 function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
+}
+
+function reviewLabel(status: string | undefined, lang: "fi" | "en"): string {
+  if (status === "complete") return t("reviewComplete", lang);
+  if (status === "in_progress") return t("reviewInProgress", lang);
+  return t("reviewNotStarted", lang);
 }
 
 function choiceLabel(choice: string, lang: "fi" | "en"): string {
@@ -24,6 +31,7 @@ export function SpotcheckPage() {
   const [sheet, setSheet] = useState<SpotcheckSheet | null>(null);
   const [reviewer, setReviewer] = useState("");
   const [verdicts, setVerdicts] = useState<Record<string, SpotcheckVerdict>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -42,6 +50,11 @@ export function SpotcheckPage() {
           }
         }
         setVerdicts(stored);
+        const storedNotes: Record<string, string> = {};
+        for (const row of payload.rows) {
+          if (row.note) storedNotes[row.row_id] = row.note;
+        }
+        setNotes(storedNotes);
         setError(null);
       })
       .catch((err: unknown) => {
@@ -56,6 +69,12 @@ export function SpotcheckPage() {
   const random = useMemo(() => sheet?.rows.filter((row) => row.set === "random") ?? [], [sheet]);
   const nameOk = reviewer.trim().length > 0;
   const complete = sheet != null && sheet.rows.every((row) => verdicts[row.row_id]);
+  const localStatus =
+    sheet?.submitted || sheet?.review_status === "complete"
+      ? "complete"
+      : Object.keys(verdicts).length > 0
+        ? "in_progress"
+        : sheet?.review_status;
 
   function setVerdict(rowId: string, value: string) {
     setVerdicts((current) => {
@@ -71,7 +90,8 @@ export function SpotcheckPage() {
     const filled = sheet.rows.map((row) => {
       const verdict = verdicts[row.row_id];
       if (!verdict) return null;
-      return { row_id: row.row_id, verdict };
+      const note = (notes[row.row_id] || "").trim();
+      return note ? { row_id: row.row_id, verdict, note } : { row_id: row.row_id, verdict };
     });
     if (filled.some((item) => item == null)) return;
     setBusy(true);
@@ -114,10 +134,38 @@ export function SpotcheckPage() {
       {error && <div className="error-banner">{error}</div>}
       {sheet && (
         <>
+          <p>{reviewLabel(localStatus, lang)}</p>
+          <p>{t("agreementAdvisory", lang)}</p>
           <p>{sheet.judge_toggle.enabled ? t("liveJudgingOn", lang) : t("liveJudgingOff", lang)}</p>
-          <p>
-            {t("judgeModel", lang)}: {sheet.judge.name}
-          </p>
+          <JudgePanel
+            lang={lang}
+            catalog={sheet.judge_catalog ?? []}
+            wireModel={sheet.judge.wire_model}
+            label={sheet.judge.label || sheet.judge.name}
+            prompt={sheet.judge_prompt ?? ""}
+            promptCustom={Boolean(sheet.judge_prompt_custom)}
+            includePreferences={sheet.include_preferences !== false}
+            preferences={sheet.preferences ?? []}
+            onSaved={(saved) => {
+              setSheet((current) =>
+                current
+                  ? {
+                      ...current,
+                      judge: {
+                        ...current.judge,
+                        name: saved.name,
+                        wire_model: saved.wire_model,
+                        label: saved.label,
+                      },
+                      judge_catalog: saved.catalog,
+                      judge_prompt: saved.prompt,
+                      judge_prompt_custom: saved.prompt_custom,
+                      include_preferences: saved.include_preferences,
+                    }
+                  : current,
+              );
+            }}
+          />
           <form
             className="form"
             onSubmit={(event) => {
@@ -154,6 +202,7 @@ export function SpotcheckPage() {
               {model.decision_pending && (
                 <>
                   <p>{t("belowPending", lang)}</p>
+                  <p>{t("agreementAdvisory", lang)}</p>
                   <div className="spotcheck-actions">
                     <button
                       type="button"
@@ -190,8 +239,10 @@ export function SpotcheckPage() {
             rows={fixed}
             verdicts={verdicts}
             reveal={sheet.submitted}
+            notes={notes}
             lang={lang}
             onVerdict={setVerdict}
+            onNote={(rowId, value) => setNotes((current) => ({ ...current, [rowId]: value }))}
           />
           <RowTable
             title={t("randomSet", lang)
@@ -200,8 +251,10 @@ export function SpotcheckPage() {
             rows={random}
             verdicts={verdicts}
             reveal={sheet.submitted}
+            notes={notes}
             lang={lang}
             onVerdict={setVerdict}
+            onNote={(rowId, value) => setNotes((current) => ({ ...current, [rowId]: value }))}
           />
 
           <p>
@@ -281,15 +334,19 @@ function RowTable({
   rows,
   verdicts,
   reveal,
+  notes,
   lang,
   onVerdict,
+  onNote,
 }: {
   title: string;
   rows: SpotcheckRow[];
   verdicts: Record<string, SpotcheckVerdict>;
   reveal: boolean;
+  notes: Record<string, string>;
   lang: "fi" | "en";
   onVerdict: (rowId: string, value: string) => void;
+  onNote: (rowId: string, value: string) => void;
 }) {
   return (
     <>
@@ -304,6 +361,7 @@ function RowTable({
               <th>{t("colQuestion", lang)}</th>
               <th>{t("colAnswer", lang)}</th>
               <th>{t("colVerdict", lang)}</th>
+              <th>{t("whyDisagree", lang)}</th>
               {reveal && <th>{t("colJudge", lang)}</th>}
             </tr>
           </thead>
@@ -327,7 +385,21 @@ function RowTable({
                     <option value="unsure">{t("unsure", lang)}</option>
                   </select>
                 </td>
-                {reveal && <td>{row.judge_score == null ? "—" : String(row.judge_score)}</td>}
+                <td>
+                  {verdicts[row.row_id] === "disagree" && (
+                    <input
+                      aria-label={`${t("whyDisagree", lang)} ${row.row_id}`}
+                      value={notes[row.row_id] ?? ""}
+                      onChange={(event) => onNote(row.row_id, event.target.value)}
+                    />
+                  )}
+                </td>
+                {reveal && (
+                  <td>
+                    {row.judge_score == null ? "—" : String(row.judge_score)}
+                    {row.judge_note ? <div>{row.judge_note}</div> : null}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

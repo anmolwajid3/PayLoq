@@ -134,6 +134,10 @@ class JudgeConfig:
     host: str | None = None
     # In-app race. Uses the OpenRouter key only and ignores the Mac bench flag.
     product: bool = False
+    # Optional instruction prefix. None keeps the built-in judge text.
+    instructions: str | None = None
+    # OpenRouter slug when the catalog pick is not the default Sonnet wire id.
+    provider_model: str | None = None
 
 
 @dataclass

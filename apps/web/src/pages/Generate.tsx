@@ -10,21 +10,11 @@ const FI_DESC_PLACEHOLDER =
 const EN_DESC_PLACEHOLDER =
   "Small machine shop; cash is critical within three weeks.";
 
-const FALLBACK_SHORTLIST = [
-  "qwen2.5:3b",
-  "qwen2.5:7b",
-  "llama3.2:1b",
-  "llama3.2:3b",
-  "llama3.1:8b",
-  "mistral:7b",
-  "phi3:mini",
-  "gemma2:2b",
-];
+type SizeChoice = "small" | "medium" | "large" | "custom";
 
-function tagInstalled(names: string[], tag: string): boolean {
-  if (names.includes(tag)) return true;
-  if (!tag.includes(":") && names.includes(`${tag}:latest`)) return true;
-  return false;
+function sizeChoiceFor(value: string): SizeChoice {
+  if (value === "small" || value === "medium" || value === "large") return value;
+  return value ? "custom" : "small";
 }
 
 export function GeneratePage() {
@@ -37,14 +27,13 @@ export function GeneratePage() {
   const [modelsAvailable, setModelsAvailable] = useState(false);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [recommended, setRecommended] = useState<string[]>([]);
-  const [shortlist, setShortlist] = useState<string[]>(FALLBACK_SHORTLIST);
   const [model, setModel] = useState("");
-  const [compareSelected, setCompareSelected] = useState<string[]>([]);
   const [language, setLanguage] = useState<"fi" | "en">(lang);
   const [months, setMonths] = useState(12);
   const [industry, setIndustry] = useState("");
-  const [companySize, setCompanySize] = useState("");
-  const [seed, setSeed] = useState(42);
+  const [sizeChoice, setSizeChoice] = useState<SizeChoice>("small");
+  const [customSize, setCustomSize] = useState("");
+  const [seedText, setSeedText] = useState("42");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadingModels, setLoadingModels] = useState(true);
@@ -72,8 +61,12 @@ export function GeneratePage() {
       (typeof opts.company_size === "string" && opts.company_size) ||
       (typeof params.company_size === "string" && params.company_size) ||
       "";
-    if (size) setCompanySize(size);
-    if (typeof fromRun.seed === "number") setSeed(fromRun.seed);
+    if (size) {
+      const choice = sizeChoiceFor(size);
+      setSizeChoice(choice);
+      if (choice === "custom") setCustomSize(size);
+    }
+    if (typeof fromRun.seed === "number") setSeedText(String(fromRun.seed));
   }, [fromRun, lang]);
 
   useEffect(() => {
@@ -85,10 +78,6 @@ export function GeneratePage() {
         setModelsAvailable(res.available);
         setModelsError(res.error);
         setRecommended(res.recommended || []);
-        const sl = res.compare_shortlist?.length
-          ? res.compare_shortlist
-          : FALLBACK_SHORTLIST;
-        setShortlist(sl);
         const names = res.models.map((m) => m.name);
         const preferred =
           names.find((n) => n === "qwen2.5:7b" || n.startsWith("qwen2.5:7b")) ||
@@ -97,16 +86,6 @@ export function GeneratePage() {
           names[0] ||
           "";
         setModel(preferred);
-        const defaults = sl.filter((tag) => tagInstalled(names, tag));
-        const withPrimary =
-          preferred && !defaults.includes(preferred)
-            ? [preferred, ...defaults]
-            : defaults.length
-              ? defaults
-              : preferred
-                ? [preferred]
-                : [];
-        setCompareSelected(withPrimary);
       })
       .catch((e) => {
         setModels([]);
@@ -116,14 +95,7 @@ export function GeneratePage() {
       .finally(() => setLoadingModels(false));
   }, []);
 
-  const installedNames = models.map((m) => m.name);
-
-  function toggleCompare(tag: string) {
-    if (!tagInstalled(installedNames, tag)) return;
-    setCompareSelected((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
-    );
-  }
+  const companySize = sizeChoice === "custom" ? customSize.trim() : sizeChoice;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -139,24 +111,18 @@ export function GeneratePage() {
       setError(t("companySizeMissing", lang));
       return;
     }
-    if (months < 12 || months > 24) {
-      setError(
-        lang === "fi"
-          ? "Kuukausien on oltava välillä 12–24."
-          : "Months must be between 12 and 24.",
-      );
+    if (!Number.isInteger(months) || months < 1 || months > 60) {
+      setError(t("monthsRange", lang));
+      return;
+    }
+    const seed = Number(seedText.trim());
+    if (!seedText.trim() || !Number.isInteger(seed)) {
+      setError(t("seedInvalid", lang));
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const installed = models.map((m) => m.name);
-      const compareTags = Array.from(
-        new Set([
-          model,
-          ...compareSelected.filter((tag) => tag && tagInstalled(installed, tag)),
-        ]),
-      );
       const run = await api.generateFromText({
         text: text.trim(),
         llm: "ollama",
@@ -166,8 +132,7 @@ export function GeneratePage() {
         company_size: companySize.trim(),
         months,
         seed,
-        compare: true,
-        compare_models: compareTags,
+        compare: false,
         background: true,
       });
       // Navigate immediately; Run detail polls progress while status is running.
@@ -180,14 +145,6 @@ export function GeneratePage() {
   }
 
   const descPlaceholder = language === "en" ? EN_DESC_PLACEHOLDER : FI_DESC_PLACEHOLDER;
-  // Always show the size-ladder shortlist (incl. qwen) plus every pulled model.
-  // Unpulled shortlist tags stay visible with a pull hint so non-llama options are not hidden.
-  const compareChoices = Array.from(
-    new Set([
-      ...shortlist,
-      ...installedNames.filter((n) => !n.toLowerCase().includes("stub")),
-    ]),
-  );
 
   return (
     <div>
@@ -213,13 +170,7 @@ export function GeneratePage() {
           {t("ollamaModel", lang)}
           <select
             value={model}
-            onChange={(e) => {
-              const next = e.target.value;
-              setModel(next);
-              setCompareSelected((prev) =>
-                next && !prev.includes(next) ? [next, ...prev] : prev,
-              );
-            }}
+            onChange={(e) => setModel(e.target.value)}
             aria-label={t("ollamaModel", lang)}
             disabled={loadingModels || models.length === 0}
             required
@@ -251,50 +202,8 @@ export function GeneratePage() {
             </span>
           )}
         </label>
-        {compareChoices.length > 0 && (
-          <fieldset className="compare-fieldset">
-            <legend>{t("compareModels", lang)}</legend>
-            <span className="field-hint">{t("compareModelsHint", lang)}</span>
-            <div className="compare-checks">
-              {compareChoices.map((tag) => {
-                const installed = tagInstalled(installedNames, tag);
-                return (
-                  <label
-                    key={tag}
-                    className={`compare-check${installed ? "" : " compare-check-missing"}`}
-                    title={
-                      installed
-                        ? tag
-                        : `${t("notPulled", lang)} — ollama pull ${tag}`
-                    }
-                  >
-                    <input
-                      type="checkbox"
-                      checked={installed && compareSelected.includes(tag)}
-                      disabled={!installed}
-                      onChange={() => toggleCompare(tag)}
-                    />
-                    <span>
-                      {tag}
-                      {!installed && (
-                        <span className="muted"> ({t("notPulled", lang)})</span>
-                      )}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-            {compareChoices.some((tag) => !tagInstalled(installedNames, tag)) && (
-              <span className="field-hint">
-                {t("comparePullHint", lang)}{" "}
-                <code>
-                  ollama pull{" "}
-                  {compareChoices.find((tag) => !tagInstalled(installedNames, tag))}
-                </code>
-              </span>
-            )}
-          </fieldset>
-        )}
+        <p className="field-hint">{t("packSectionHint", lang)}</p>
+        <div className="form-grid">
         <label>
           {t("language", lang)}
           <select value={language} onChange={(e) => setLanguage(e.target.value as "fi" | "en")}>
@@ -313,21 +222,36 @@ export function GeneratePage() {
         </label>
         <label>
           {t("companySize", lang)}
-          <input
-            value={companySize}
-            onChange={(e) => setCompanySize(e.target.value)}
-            placeholder="small | medium | large | 8 | 420 | 12 employees"
-            required
+          <select
+            value={sizeChoice}
             aria-label={t("companySize", lang)}
-          />
+            onChange={(e) => setSizeChoice(e.target.value as SizeChoice)}
+          >
+            <option value="small">{t("sizeSmall", lang)}</option>
+            <option value="medium">{t("sizeMedium", lang)}</option>
+            <option value="large">{t("sizeLarge", lang)}</option>
+            <option value="custom">{t("sizeCustom", lang)}</option>
+          </select>
           <span className="field-hint">{t("companySizeHint", lang)}</span>
         </label>
+        {sizeChoice === "custom" && (
+          <label>
+            {t("employeeCount", lang)}
+            <input
+              value={customSize}
+              onChange={(e) => setCustomSize(e.target.value)}
+              inputMode="numeric"
+              aria-label={t("employeeCount", lang)}
+              required
+            />
+          </label>
+        )}
         <label>
           {t("months", lang)}
           <input
             type="number"
-            min={12}
-            max={24}
+            min={1}
+            max={60}
             step={1}
             value={months}
             onChange={(e) => setMonths(Number(e.target.value))}
@@ -337,14 +261,15 @@ export function GeneratePage() {
         <label>
           {t("seed", lang)}
           <input
-            type="number"
-            step={1}
-            value={seed}
-            onChange={(e) => setSeed(Number(e.target.value))}
+            type="text"
+            inputMode="numeric"
+            value={seedText}
+            onChange={(e) => setSeedText(e.target.value)}
             aria-label={t("seed", lang)}
           />
           <span className="field-hint">{t("seedHint", lang)}</span>
         </label>
+        </div>
         <button
           className="btn btn-primary"
           type="submit"

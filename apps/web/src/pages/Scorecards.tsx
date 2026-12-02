@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import * as api from "../api";
 import type { RaceJob, ScorecardBoard, ScorecardModel } from "../api";
 import { useAuth } from "../auth";
+import { JudgePanel } from "../components/JudgePanel";
 import { t } from "../i18n";
 
 function showValue(value: number | string | null | undefined): string {
@@ -25,6 +27,12 @@ function progressText(job: RaceJob | undefined, lang: "fi" | "en"): string {
   if (!job || job.status === "idle") return t("comparisonIdle", lang);
   const label = lang === "fi" ? job.label_fi : job.label_en;
   return `${label} (${job.percent}%)`;
+}
+
+function reviewLabel(status: string | undefined, lang: "fi" | "en"): string {
+  if (status === "complete") return t("reviewComplete", lang);
+  if (status === "in_progress") return t("reviewInProgress", lang);
+  return t("reviewNotStarted", lang);
 }
 
 function changedText(
@@ -95,6 +103,9 @@ export function ScorecardsPage() {
   }, [watching]);
 
   async function onRun() {
+    const hasResults =
+      (board?.top_count ?? 0) > 0 || board?.race_job?.status === "done";
+    if (hasResults && !window.confirm(t("replaceComparison", lang))) return;
     setBusy(true);
     setError(null);
     try {
@@ -133,6 +144,20 @@ export function ScorecardsPage() {
       {error && <div className="error-banner">{error}</div>}
       {board && (
         <>
+          <p>{reviewLabel(board.review_status, lang)}</p>
+          {board.race_job?.status === "done" && (
+            <div className="next-banner" role="status">
+              <p>{t("raceFinishedBanner", lang)}</p>
+              <div className="row-actions">
+                <Link className="btn btn-small" to="/spotcheck">
+                  {t("reviewSpotcheck", lang)}
+                </Link>
+                <a className="btn btn-ghost btn-small" href="#rankings">
+                  {t("useRankingsNow", lang)}
+                </a>
+              </div>
+            </div>
+          )}
           <p>
             {board.judge_toggle.enabled ? t("liveJudgingOn", lang) : t("liveJudgingOff", lang)}
           </p>
@@ -170,13 +195,42 @@ export function ScorecardsPage() {
           </div>
           <p>{progressText(board.race_job, lang)}</p>
           {board.race_job?.judge_note && <p>{board.race_job.judge_note}</p>}
+          <JudgePanel
+            lang={lang}
+            catalog={board.judge_catalog ?? []}
+            wireModel={board.judge.wire_model}
+            label={board.judge.label || board.judge.name}
+            prompt={board.judge_prompt ?? ""}
+            promptCustom={Boolean(board.judge_prompt_custom)}
+            includePreferences={board.include_preferences !== false}
+            preferences={board.preferences ?? []}
+            onSaved={(saved) => {
+              setBoard((current) =>
+                current
+                  ? {
+                      ...current,
+                      judge: {
+                        ...current.judge,
+                        name: saved.name,
+                        wire_model: saved.wire_model,
+                        label: saved.label,
+                      },
+                      judge_catalog: saved.catalog,
+                      judge_prompt: saved.prompt,
+                      judge_prompt_custom: saved.prompt_custom,
+                      include_preferences: saved.include_preferences,
+                    }
+                  : current,
+              );
+            }}
+          />
           <p>
-            {t("judgeModel", lang)}: {board.judge.name}
+            {t("agreementRule", lang).replace("{threshold}", String(Math.round(board.agreement_threshold * 100)) + "%")}
           </p>
-          <p>
-            {t("agreementRule", lang).replace("{threshold}", String(board.agreement_threshold))}
-          </p>
-          <p>{t("showingRanked", lang).replace("{count}", String(board.top_count))}</p>
+          <p id="rankings">{t("showingRanked", lang).replace("{count}", String(board.top_count))}</p>
+          {board.top_count === 0 && board.race_job?.status !== "running" && (
+            <p className="muted">{t("emptyScorecards", lang)}</p>
+          )}
           <div className="table-wrap">
             <table className="data-table">
               <thead>
@@ -211,6 +265,33 @@ export function ScorecardsPage() {
               </tbody>
             </table>
           </div>
+          <h2>{t("bestByScenario", lang)}</h2>
+          {(board.by_scenario ?? []).length === 0 ? (
+            <p className="muted">{t("emptyScenarioBest", lang)}</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>{t("scenario", lang)}</th>
+                    <th>{t("modelDetail", lang)}</th>
+                    <th>{t("colComposite", lang)}</th>
+                    <th>{t("colLatency", lang)}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(board.by_scenario ?? []).map((row) => (
+                    <tr key={row.scenario_id}>
+                      <td>{row.scenario_id}</td>
+                      <td className="model-tag">{row.model}</td>
+                      <td>{showValue(row.composite)}</td>
+                      <td>{showValue(row.latency_ms)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           <h2>{t("whyThese", lang)}</h2>
           <p>{lang === "fi" ? board.why.fi : board.why.en}</p>
           <h2>{t("otherModels", lang)}</h2>

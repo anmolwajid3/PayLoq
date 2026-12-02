@@ -19,8 +19,8 @@ const dict = {
   generatePreset: { fi: "Generoi paketti", en: "Generate pack" },
   fromText: { fi: "Tekstistä (NL)", en: "From text (NL)" },
   fromTextHint: {
-    fi: "Yksi pakettimalli poimii parametrit (koodi laskee luvut). Vertailulista pisteyttää eri kokoisia paikallisia malleja samoilla luvuilla + tuomari.",
-    en: "One pack model extracts parameters (code calculates figures). The compare shortlist scores size-diverse local models on those figures + a judge.",
+    fi: "Kuvaile yritys. Yksi paikallinen malli poimii parametrit ja koodi laskee luvut. Mallivertailu tehdään Tulostaulu-sivulla.",
+    en: "Describe the company. One local model extracts parameters and code calculates the figures. Compare models on Scorecards.",
   },
   description: { fi: "Kuvaus", en: "Description" },
   validation: { fi: "Validointi", en: "Validation" },
@@ -73,8 +73,8 @@ const dict = {
     en: "Pull e.g.",
   },
   llmHint: {
-    fi: "Tällä mallilla generoidaan paketti. Vertailu ajaa lisäksi valitut mallit samoilla luvuilla.",
-    en: "This model builds the pack. Compare also scores the selected models on the same figures.",
+    fi: "Tämä malli rakentaa datapaketin. Mallivertailu tehdään Tulostaulu-sivulla.",
+    en: "This model builds the datapack. Compare models on Scorecards.",
   },
   compareModels: { fi: "Vertaa malleja", en: "Compare models" },
   compareModelsHint: {
@@ -100,8 +100,8 @@ const dict = {
   language: { fi: "Kieli", en: "Language" },
   months: { fi: "Kuukaudet", en: "Months" },
   monthsHint: {
-    fi: "Sallittu alue 12–24 (generaattori vaatii vähintään 12 kuukautta).",
-    en: "Allowed range 12–24 (generator requires at least 12 months).",
+    fi: "Sallittu alue 1–60. Oletus on 12 kuukautta.",
+    en: "Allowed range 1–60. The default is 12 months.",
   },
   industry: { fi: "Toimiala", en: "Industry" },
   industryHint: {
@@ -110,8 +110,8 @@ const dict = {
   },
   companySize: { fi: "Yrityksen koko", en: "Company size" },
   companySizeHint: {
-    fi: "Työntekijämäärä (esim. 8, 420 tai 12 employees) tai etiketti small / medium / large (tai pieni / keskikokoinen / suuri).",
-    en: "Employee count (e.g. 8, 420, or 12 employees) or label small / medium / large.",
+    fi: "Pieni on noin 8 työntekijää, keskikokoinen noin 80 ja suuri noin 420. Voit myös kirjoittaa tarkan määrän.",
+    en: "Small is about 8 employees, medium about 80, and large about 420. You can also type an exact headcount.",
   },
   companySizeMissing: {
     fi: "Yrityksen koko puuttuu. Anna työntekijämäärä tai etiketti (small, medium, large).",
@@ -119,8 +119,8 @@ const dict = {
   },
   seed: { fi: "Satunnaissiemen", en: "Random seed" },
   seedHint: {
-    fi: "Sama siemen ja samat tiedot antavat saman tuloksen. Muuta siementä nähdäksesi toisen satunnaisvaihtelun.",
-    en: "The same seed and the same inputs always give the same result. Change the seed to see another random variation.",
+    fi: "Kirjoita kokonaisluku. Sama siemen ja samat tiedot antavat saman tuloksen.",
+    en: "Type an integer. The same seed and the same inputs always give the same result.",
   },
   descriptionHint: {
     fi: "Kirjoita oma kuvaus; placeholder on vain esimerkki.",
@@ -165,8 +165,14 @@ const dict = {
   openInvoices: { fi: "Avoimet laskut", en: "Open invoices" },
   lastCash: { fi: "Viimeisin kassa", en: "Latest cash" },
   status: { fi: "Tila", en: "Status" },
-  emptyRuns: { fi: "Ei ajoja vielä.", en: "No runs yet." },
-  emptyScenarios: { fi: "Ei skenaarioita.", en: "No scenarios." },
+  emptyRuns: {
+    fi: "Ei ajoja vielä. Generoi datapaketti, niin se näkyy tässä.",
+    en: "No runs yet. Generate a datapack and it will show up here.",
+  },
+  emptyScenarios: {
+    fi: "Ei skenaarioita. Tyhjennä haku tai generoi uusi.",
+    en: "No scenarios. Clear the search, or generate a new one.",
+  },
   search: { fi: "Haku…", en: "Search…" },
   filterAll: { fi: "Kaikki", en: "All" },
   filterModel: { fi: "Malli", en: "Model" },
@@ -305,8 +311,8 @@ const dict = {
   severityError: { fi: "virhe", en: "error" },
   severityWarning: { fi: "varoitus", en: "warning" },
   scorecardsHint: {
-    fi: "Parhaat rankatut mallit tallennetuista luvuista.",
-    en: "Best ranked models from stored figures.",
+    fi: "Viimeisin valmis vertailu pysyy näkyvissä, kunnes ajat vertailun uudelleen.",
+    en: "The last finished comparison stays on screen until you run comparison again.",
   },
   liveJudgingOff: { fi: "Live-tuomarointi on pois päältä.", en: "Live judging is off." },
   liveJudgingOn: { fi: "Live-tuomarointi on päällä.", en: "Live judging is on." },
@@ -330,13 +336,13 @@ const dict = {
   raceOptionalOff: { fi: "Valinnainen, pois", en: "Optional, off" },
   raceUnavailable: { fi: "Ei käytettävissä", en: "Unavailable" },
   agreementRule: {
-    fi: "Rankattu, kun yhteisymmärrys on vähintään {threshold}.",
-    en: "Ranked when agreement is at least {threshold}.",
+    fi: "Pistokokeen yhteisymmärrys on neuvoa-antava. Raja {threshold} ei estä rankingia. Valmiit tulokset ovat heti käytettävissä.",
+    en: "Spot-check agreement is advisory. The {threshold} line does not block ranking. Finished results are usable now.",
   },
   spotcheck: { fi: "Pistokoe", en: "Spot-check" },
   spotcheckHint: {
-    fi: "Tarkista tuomari näkemättä automaattisia pisteitä. Nimi vaaditaan ennen lähetystä. Pistokoe ei muuta mallin pisteitä.",
-    en: "Check the judge without seeing automatic scores. A name is required before submit. Spot-check does not change model scores.",
+    fi: "Tarkista, ymmärsikö malli tilanteen ja tulkitsiko se luvut oikein. Tuomarin pisteet pysyvät piilossa lähetykseen asti. Huomiot ohjaavat seuraavaa vertailua, eivätkä muuta vanhoja pisteitä.",
+    en: "Check whether the model understood the situation and read the figures correctly. Judge scores stay hidden until you submit. Notes guide the next comparison and do not rewrite past scores.",
   },
   reviewerName: { fi: "Arvioijan nimi", en: "Reviewer name" },
   fixedSet: {
@@ -373,6 +379,84 @@ const dict = {
   recordedDecision: {
     fi: "{choice}. {reviewer}, {date}",
     en: "{choice}. {reviewer}, {date}",
+  },
+  replaceComparison: {
+    fi: "Tämä korvaa viimeisimmän vertailun tulokset.",
+    en: "This replaces the last comparison results.",
+  },
+  raceFinishedBanner: {
+    fi: "Vertailu on valmis. Alla olevat tulokset säilyvät, kunnes ajat vertailun uudelleen.",
+    en: "Comparison finished. Results below are saved until you run again.",
+  },
+  reviewSpotcheck: {
+    fi: "Tarkista pistokoe (valinnainen)",
+    en: "Review spot-check (optional)",
+  },
+  useRankingsNow: {
+    fi: "Käytä näitä sijoituksia nyt",
+    en: "Use these rankings now",
+  },
+  bestByScenario: {
+    fi: "Paras malli skenaariotyypeittäin",
+    en: "Best model by scenario",
+  },
+  emptyScenarioBest: {
+    fi: "Aja vertailu, niin näet mikä malli sopii mihinkin skenaarioon.",
+    en: "Run a comparison to see which model fits each scenario.",
+  },
+  emptyScorecards: {
+    fi: "Ei valmista vertailua. Paina Aja vertailu, kun haluat pisteyttää kisamallit.",
+    en: "No finished comparison yet. Press Run comparison when you want the race models scored.",
+  },
+  judgePromptTitle: { fi: "Mitä tuomarilta kysytään", en: "What the judge is asked" },
+  judgePromptHint: {
+    fi: "Luvut, kysymys ja vastaus liitetään tähän ohjeeseen pisteytyksessä. Nollaa palauttaa oletustekstin.",
+    en: "Figures, the question, and the answer are attached to this text when scoring. Reset restores the default.",
+  },
+  resetPrompt: { fi: "Palauta oletus", en: "Reset" },
+  savePrompt: { fi: "Tallenna ohje", en: "Save prompt" },
+  includeFindings: {
+    fi: "Liitä nämä havainnot seuraavaan tuomariin",
+    en: "Include these findings on the next judge pass",
+  },
+  findingsTitle: { fi: "Havainnot seuraavaa vertailua varten", en: "Findings for the next comparison" },
+  findingsEmpty: {
+    fi: "Ei vielä erimielisyyshuomioita. Ne tulevat tähän, kun lähetät pistokokeen.",
+    en: "No disagree notes yet. They appear here after you submit a spot-check.",
+  },
+  reviewNotStarted: { fi: "Pistokoe: ei aloitettu", en: "Spot-check: not started" },
+  reviewInProgress: { fi: "Pistokoe: kesken", en: "Spot-check: in progress" },
+  reviewComplete: { fi: "Pistokoe: valmis", en: "Spot-check: complete" },
+  agreementAdvisory: {
+    fi: "Yhteisymmärrys on neuvoa-antava. Tulostaulun ranking on jo käytettävissä.",
+    en: "Agreement is advisory. Scorecard ranking is already usable.",
+  },
+  whyDisagree: { fi: "Miksi eri mieltä (valinnainen)", en: "Why you disagree (optional)" },
+  showMore: { fi: "Näytä lisää", en: "Show more" },
+  showLess: { fi: "Näytä vähemmän", en: "Show less" },
+  viewDataset: { fi: "Näytä aineisto", en: "View dataset" },
+  regenerateConfirm: {
+    fi: "Tämä korvaa tallennetun aineiston. Luodaanko uudelleen?",
+    en: "This overwrites the saved dataset. Regenerate?",
+  },
+  bestQa: { fi: "Kysymysten malli", en: "Q&A model" },
+  sizeSmall: { fi: "Pieni — noin 8 työntekijää", en: "Small — about 8 employees" },
+  sizeMedium: { fi: "Keskikokoinen — noin 80 työntekijää", en: "Medium — about 80 employees" },
+  sizeLarge: { fi: "Suuri — noin 420 työntekijää", en: "Large — about 420 employees" },
+  sizeCustom: { fi: "Muu työntekijämäärä", en: "Other headcount" },
+  employeeCount: { fi: "Työntekijöitä", en: "Employees" },
+  seedInvalid: {
+    fi: "Siemenen on oltava kokonaisluku.",
+    en: "Seed must be a whole number.",
+  },
+  monthsRange: {
+    fi: "Kuukausien on oltava välillä 1–60.",
+    en: "Months must be between 1 and 60.",
+  },
+  packSection: { fi: "Datapaketti", en: "Datapack" },
+  packSectionHint: {
+    fi: "Nämä kentät rakentavat synteettisen aineiston. Mallien pisteytys tehdään Tulostaululla.",
+    en: "These fields build the synthetic dataset. Model scoring happens on Scorecards.",
   },
 } as const;
 

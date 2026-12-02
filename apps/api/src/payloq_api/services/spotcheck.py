@@ -121,13 +121,15 @@ def submit_spotcheck(
 ) -> dict[str, Any]:
     name = _require_reviewer(reviewer)
     catalog = build_catalog(repo_root)
-    incoming = _verdict_map(verdicts, catalog)
+    incoming, notes = _verdict_map(verdicts, catalog)
     state = _load_state(artifact_dir)
     when = _now()
     state["submitted"] = True
     state["reviewer"] = name
     state["submitted_at"] = when
     state["verdicts"] = incoming
+    state["notes"] = notes
+    _remember_findings(state, notes, incoming)
     audit = list(state.get("audit") or [])
     for row in catalog:
         audit.append(
@@ -222,6 +224,7 @@ def _payload(
         "audit": list(stored.get("audit") or []),
         "decisions": list(stored.get("decisions") or []),
     }
+    _apply_shared(artifact_dir, payload, stored)
     if not show_scores:
         payload = strip_hidden_scores(payload)
     return _mask(payload)
@@ -232,7 +235,13 @@ def _rows(artifact_dir: Path, repo_root: Path, state: dict[str, Any]) -> list[di
     verdicts = state.get("verdicts") or {}
     if not isinstance(verdicts, dict):
         verdicts = {}
-    return apply_verdicts(catalog, {str(key): str(value) for key, value in verdicts.items()})
+    rows = apply_verdicts(catalog, {str(key): str(value) for key, value in verdicts.items()})
+    notes = state.get("notes") if isinstance(state.get("notes"), dict) else {}
+    for row in rows:
+        note = str((notes or {}).get(row["row_id"]) or "").strip()
+        if note:
+            row["note"] = note
+    return rows
 
 
 def _model_view(
@@ -333,9 +342,12 @@ def _write_board(artifact_dir: Path, rows: list[dict[str, Any]]) -> None:
     _write_json(path, existing)
 
 
-def _verdict_map(verdicts: list[dict[str, str]], catalog: list[dict[str, Any]]) -> dict[str, str]:
+def _verdict_map(
+    verdicts: list[dict[str, str]], catalog: list[dict[str, Any]]
+) -> tuple[dict[str, str], dict[str, str]]:
     expected = {row["row_id"] for row in catalog}
     found: dict[str, str] = {}
+    notes: dict[str, str] = {}
     for item in verdicts:
         row_id = str(item.get("row_id") or "")
         verdict = str(item.get("verdict") or "")
@@ -346,10 +358,15 @@ def _verdict_map(verdicts: list[dict[str, str]], catalog: list[dict[str, Any]]) 
         if row_id in found:
             raise SpotcheckError("Duplicate spot-check row.")
         found[row_id] = verdict
+        note = str(item.get("note") or "").strip()
+        if len(note) > 240:
+            raise SpotcheckError("Note is too long.")
+        if note:
+            notes[row_id] = note
     missing = expected - set(found)
     if missing:
         raise SpotcheckError("Every spot-check row needs a verdict.")
-    return found
+    return found, notes
 
 
 def _require_reviewer(reviewer: str) -> str:
@@ -395,6 +412,8 @@ def _load_state(artifact_dir: Path) -> dict[str, Any]:
     raw.setdefault("verdicts", {})
     raw.setdefault("audit", [])
     raw.setdefault("decisions", [])
+    raw.setdefault("notes", {})
+    raw.setdefault("findings", [])
     return raw
 
 
@@ -423,6 +442,93 @@ def _now() -> str:
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def findings_for(artifact_dir: Path | None) -> list[str]:
+    if artifact_dir is None:
+        return []
+    return _finding_texts(_load_state(artifact_dir))
+
+
+def review_snapshot(artifact_dir: Path) -> dict[str, Any]:
+    """Agreement status and saved human findings. Does not read a key."""
+    state = _load_state(artifact_dir)
+    return {
+        "review_status": _review_status(state),
+        "preferences": [{"text": item} for item in _finding_texts(state)],
+    }
+
+
+def prepare_for_new_race(artifact_dir: Path) -> None:
+    """Drop verdicts for the new answers. Keep the finding list for the next judge."""
+    state = _load_state(artifact_dir)
+    notes = state.get("notes") if isinstance(state.get("notes"), dict) else {}
+    verdicts = state.get("verdicts") if isinstance(state.get("verdicts"), dict) else {}
+    _remember_findings(state, notes, verdicts)
+    state["submitted"] = False
+    state["reviewer"] = None
+    state["submitted_at"] = None
+    state["verdicts"] = {}
+    state["notes"] = {}
+    _write_json(state_path(artifact_dir), state)
+
+
+def _apply_shared(artifact_dir: Path, payload: dict[str, Any], state: dict[str, Any]) -> None:
+    from payloq_api.services.judge_config import public_judge
+
+    findings = _finding_texts(state)
+    judge = public_judge(artifact_dir, findings)
+    payload["ranking_advisory"] = True
+    payload["review_status"] = _review_status(state)
+    payload["judge_catalog"] = judge["judge_catalog"]
+    payload["judge_prompt"] = judge["judge_prompt"]
+    payload["judge_prompt_custom"] = judge["judge_prompt_custom"]
+    payload["include_preferences"] = judge["include_preferences"]
+    payload["preferences"] = [{"text": item} for item in findings]
+    current = payload.get("judge")
+    if isinstance(current, dict):
+        current["name"] = judge["judge_name"]
+        current["wire_model"] = judge["judge_wire"]
+        current["label"] = judge["judge_label"]
+        current["provider"] = "openrouter"
+
+
+def _remember_findings(
+    state: dict[str, Any], notes: dict[str, Any], verdicts: dict[str, Any]
+) -> None:
+    found = [str(item).strip() for item in (state.get("findings") or []) if str(item).strip()]
+    seen = set(found)
+    for row_id, verdict in verdicts.items():
+        if str(verdict) != "disagree":
+            continue
+        note = str(notes.get(row_id) or "").strip()
+        if note and note not in seen:
+            found.append(note)
+            seen.add(note)
+    state["findings"] = found
+
+
+def _finding_texts(state: dict[str, Any]) -> list[str]:
+    raw = state.get("findings") or []
+    if not isinstance(raw, list):
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        text = str(item).strip()
+        if text and text not in seen:
+            found.append(text)
+            seen.add(text)
+    return found
+
+
+def _review_status(state: dict[str, Any]) -> str:
+    if state.get("submitted"):
+        return "complete"
+    verdicts = state.get("verdicts") or {}
+    if isinstance(verdicts, dict) and any(str(value) in VERDICTS for value in verdicts.values()):
+        return "in_progress"
+    return "not_started"
 
 
 def _mask(payload: dict[str, Any]) -> dict[str, Any]:

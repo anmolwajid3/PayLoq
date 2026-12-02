@@ -205,7 +205,7 @@ def clamp_parameters(
         mi = int(data.get("special_investment_month") or 2)
     except (TypeError, ValueError):
         mi = 2
-    clipped_mi = min(24, max(1, mi))
+    clipped_mi = min(60, max(1, mi))
     if clipped_mi != mi:
         changes.append(
             {
@@ -258,7 +258,7 @@ def clamp_parameters(
                 {
                     "type": event_type,
                     "amount_eur": amt,
-                    "month_index": min(24, max(1, month_i)),
+                    "month_index": min(60, max(1, month_i)),
                     "direction": direction,
                     "label": ev.get("label"),
                 }

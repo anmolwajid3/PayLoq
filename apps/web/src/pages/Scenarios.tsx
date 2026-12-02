@@ -2,11 +2,27 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { jsPDF } from "jspdf";
 import * as api from "../api";
-import type { Scenario } from "../api";
+import type { Run, Scenario } from "../api";
 import { useAuth } from "../auth";
+import { IconDataset, IconOpen, IconPdf, IconRefresh } from "../components/icons";
 import { t } from "../i18n";
 
 const PAGE_SIZE = 10;
+
+function ClampText({ text, lang }: { text: string; lang: "fi" | "en" }) {
+  const [open, setOpen] = useState(false);
+  const long = text.trim().length > 160;
+  return (
+    <div>
+      <p className={long && !open ? "desc-clamp" : "desc-full"}>{text}</p>
+      {long && (
+        <button type="button" className="btn btn-ghost btn-small" onClick={() => setOpen((value) => !value)}>
+          {open ? t("showLess", lang) : t("showMore", lang)}
+        </button>
+      )}
+    </div>
+  );
+}
 
 function behaviourText(s: Scenario, lang: "fi" | "en") {
   if (lang === "fi") return s.behaviour_fi || s.description_fi;
@@ -55,12 +71,36 @@ export function ScenariosPage() {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<"all" | "preset" | "custom">("all");
   const [page, setPage] = useState(1);
+  const [latestRun, setLatestRun] = useState<Record<string, Run>>({});
+  const [bestModel, setBestModel] = useState<Record<string, string>>({});
 
   useEffect(() => {
     api
       .listScenarios()
       .then(setRows)
       .catch((e) => setError(e instanceof Error ? e.message : "Error"));
+    api
+      .listRuns({ status: "ok", limit: 100 })
+      .then((pageResult) => {
+        const next: Record<string, Run> = {};
+        for (const run of pageResult.items) {
+          const slug = run.scenario_slug || run.pack_summary?.scenario;
+          if (!slug || next[slug]) continue;
+          next[slug] = run;
+        }
+        setLatestRun(next);
+      })
+      .catch(() => setLatestRun({}));
+    api
+      .getScorecards()
+      .then((board) => {
+        const next: Record<string, string> = {};
+        for (const row of board.by_scenario ?? []) {
+          if (row.scenario_id && row.model) next[row.scenario_id] = row.model;
+        }
+        setBestModel(next);
+      })
+      .catch(() => setBestModel({}));
   }, []);
 
   const filtered = useMemo(() => {
@@ -94,12 +134,13 @@ export function ScenariosPage() {
   }, [q, kind]);
 
   async function onGenerate(s: Scenario) {
+    if (latestRun[s.slug] && !window.confirm(t("regenerateConfirm", lang))) return;
     setBusySlug(s.slug);
     setError(null);
     try {
       const run = await api.generatePreset(s.slug, {
         language: lang,
-        compare: true,
+        compare: false,
         background: true,
       });
       navigate(`/runs/${run.id}`);
@@ -164,6 +205,9 @@ export function ScenariosPage() {
               {pageRows.map((s) => {
                 const title = lang === "fi" ? s.title_fi : s.title_en;
                 const desc = behaviourText(s, lang);
+                const cached = latestRun[s.slug];
+                const pin =
+                  bestModel[s.slug] || cached?.comparison?.recommended_model || "";
                 return (
                   <tr key={s.id}>
                     <td>
@@ -179,30 +223,48 @@ export function ScenariosPage() {
                         t("customScenario", lang)
                       )}
                     </td>
-                    <td className="muted desc-cell">{desc}</td>
+                    <td className="muted desc-cell">
+                      <ClampText text={desc} lang={lang} />
+                      {pin && (
+                        <p className="pin-line">
+                          {t("bestQa", lang)}: <span className="model-tag">{pin}</span>
+                        </p>
+                      )}
+                    </td>
                     <td>
                       <div className="row-actions">
                         <Link
                           className="btn btn-ghost btn-small"
                           to={`/scenarios/${s.slug}`}
                         >
+                          <IconOpen />
                           {t("open", lang)}
                         </Link>
+                        {cached && (
+                          <Link className="btn btn-ghost btn-small" to={`/runs/${cached.id}`}>
+                            <IconDataset />
+                            {t("viewDataset", lang)}
+                          </Link>
+                        )}
                         <button
                           type="button"
                           className="btn btn-ghost btn-small"
                           disabled={busySlug === s.slug}
                           onClick={() => onGenerate(s)}
                         >
+                          <IconRefresh />
                           {busySlug === s.slug
                             ? t("startingBackground", lang)
-                            : t("generatePreset", lang)}
+                            : cached
+                              ? t("regenerate", lang)
+                              : t("generatePreset", lang)}
                         </button>
                         <button
                           type="button"
                           className="btn btn-ghost btn-small"
                           onClick={() => exportScenarioPdf(s, lang)}
                         >
+                          <IconPdf />
                           {t("exportPdf", lang)}
                         </button>
                       </div>

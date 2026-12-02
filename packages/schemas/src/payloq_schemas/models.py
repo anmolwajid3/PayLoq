@@ -28,7 +28,7 @@ class ScenarioDescription(BaseModel):
 class Options(BaseModel):
     industry: str
     company_size: str
-    months: int = Field(ge=12, le=24)
+    months: int = Field(ge=1, le=60)
     language: Literal["fi", "en"] = "fi"
     currency: Literal["EUR"] = "EUR"
     # Optional profile hint for generator behaviour (good | weak | cash_critical | custom)
@@ -65,7 +65,7 @@ class OneOffCashEvent(BaseModel):
     amount_eur: float = Field(gt=0)
     month_index: int = Field(
         ge=1,
-        le=24,
+        le=60,
         description="1-based index into the generated monthly_reports series",
     )
     direction: Literal["inflow", "outflow"] = "outflow"
@@ -158,7 +158,7 @@ class ParametersFromLanguageModel(BaseModel):
     )
     special_investment_eur: float = 0.0
     # 1-based month index for special_investment_eur (default 2 → second monthly report).
-    special_investment_month: int = Field(default=2, ge=1, le=24)
+    special_investment_month: int = Field(default=2, ge=1, le=60)
     # Calendar-month seasonality: index 0=Jan … 11=Dec. Applied to monthly revenue.
     monthly_revenue_factors: list[float] | None = Field(
         default=None,

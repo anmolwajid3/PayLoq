@@ -87,7 +87,7 @@ class GenerateFromTextRequest(BaseModel):
             "small/medium/large (case-insensitive; FI: pieni/keskikokoinen/suuri)."
         ),
     )
-    months: int = Field(default=12, ge=12, le=24)
+    months: int = Field(default=12, ge=1, le=60)
     seed: int = 42
     write_xlsx: bool = True
     ollama_model: Optional[str] = None
@@ -126,8 +126,8 @@ class GenerateFromTextRequest(BaseModel):
     @classmethod
     def _months_range_message(cls, value: int) -> int:
         # Pydantic ge/le already enforces; keep SRS wording for explicit checks.
-        if value < 12 or value > 24:
-            raise ValueError("Months must be between 12 and 24.")
+        if value < 1 or value > 60:
+            raise ValueError("Months must be between 1 and 60.")
         return value
 
 
@@ -285,6 +285,41 @@ class ScorecardJudgeOut(BaseModel):
     wire_model: str
     provider: str
     live: bool
+    label: str | None = None
+
+
+class JudgeChoiceOut(BaseModel):
+    name: str
+    label: str
+    wire_model: str
+
+
+class ScenarioBestOut(BaseModel):
+    scenario_id: str
+    model: str
+    composite: float | None = None
+    latency_ms: float | None = None
+
+
+class PreferenceOut(BaseModel):
+    text: str
+
+
+class JudgeConfigIn(BaseModel):
+    wire_model: str | None = None
+    prompt: str | None = None
+    reset_prompt: bool = False
+    include_preferences: bool | None = None
+
+
+class JudgeConfigOut(BaseModel):
+    wire_model: str
+    name: str
+    label: str
+    prompt: str
+    prompt_custom: bool
+    include_preferences: bool
+    catalog: list[JudgeChoiceOut]
 
 
 class RaceEntryOut(BaseModel):
@@ -341,11 +376,20 @@ class ScorecardOut(BaseModel):
     fingpt: RaceEntryOut
     store_error: str | None = None
     race_job: RaceJobOut
+    ranking_advisory: bool = True
+    by_scenario: list[ScenarioBestOut] = Field(default_factory=list)
+    judge_catalog: list[JudgeChoiceOut] = Field(default_factory=list)
+    judge_prompt: str = ""
+    judge_prompt_custom: bool = False
+    include_preferences: bool = True
+    preferences: list[PreferenceOut] = Field(default_factory=list)
+    review_status: str = "not_started"
 
 
 class SpotcheckVerdictIn(BaseModel):
     row_id: str
     verdict: Literal["agree", "disagree", "unsure"]
+    note: str = ""
 
 
 class SpotcheckSubmitIn(BaseModel):
@@ -383,9 +427,11 @@ class SpotcheckRowOut(BaseModel):
     question: str
     model_answer: str
     verdict: str | None = None
+    note: str | None = None
     judge_verdict: str | None = None
     judge_score: float | None = None
     auto_score: float | None = None
+    judge_note: str | None = None
 
 
 class SpotcheckModelOut(BaseModel):
@@ -411,3 +457,10 @@ class SpotcheckOut(BaseModel):
     models: list[SpotcheckModelOut]
     audit: list[SpotcheckAuditOut]
     decisions: list[SpotcheckDecisionOut]
+    ranking_advisory: bool = True
+    review_status: str = "not_started"
+    judge_catalog: list[JudgeChoiceOut] = Field(default_factory=list)
+    judge_prompt: str = ""
+    judge_prompt_custom: bool = False
+    include_preferences: bool = True
+    preferences: list[PreferenceOut] = Field(default_factory=list)

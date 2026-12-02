@@ -466,6 +466,7 @@ export type ScorecardBoard = {
     wire_model: string;
     provider: string;
     live: boolean;
+    label?: string | null;
   };
   judge_toggle: {
     enabled: boolean;
@@ -498,6 +499,14 @@ export type ScorecardBoard = {
   };
   store_error: string | null;
   race_job?: RaceJob;
+  ranking_advisory?: boolean;
+  by_scenario?: { scenario_id: string; model: string; composite: number | null; latency_ms: number | null }[];
+  judge_catalog?: { name: string; label: string; wire_model: string }[];
+  judge_prompt?: string;
+  judge_prompt_custom?: boolean;
+  include_preferences?: boolean;
+  preferences?: { text: string }[];
+  review_status?: "not_started" | "in_progress" | "complete" | string;
 };
 
 export type RaceJob = {
@@ -541,6 +550,28 @@ export async function setLiveJudging(enabled: boolean) {
   });
 }
 
+export type JudgeConfig = {
+  wire_model: string;
+  name: string;
+  label: string;
+  prompt: string;
+  prompt_custom: boolean;
+  include_preferences: boolean;
+  catalog: { name: string; label: string; wire_model: string }[];
+};
+
+export async function saveJudgeConfig(body: {
+  wire_model?: string;
+  prompt?: string | null;
+  reset_prompt?: boolean;
+  include_preferences?: boolean;
+}) {
+  return request<JudgeConfig>("/api/scorecards/judge-config", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
 export type SpotcheckVerdict = "agree" | "disagree" | "unsure";
 
 export type SpotcheckDecision = {
@@ -560,9 +591,11 @@ export type SpotcheckRow = {
   question: string;
   model_answer: string;
   verdict?: SpotcheckVerdict | null;
+  note?: string | null;
   judge_verdict?: string | null;
   judge_score?: number | null;
   auto_score?: number | null;
+  judge_note?: string | null;
 };
 
 export type SpotcheckModel = {
@@ -595,6 +628,13 @@ export type SpotcheckSheet = {
   models: SpotcheckModel[];
   audit: SpotcheckAudit[];
   decisions: SpotcheckDecision[];
+  ranking_advisory?: boolean;
+  review_status?: string;
+  judge_catalog?: ScorecardBoard["judge_catalog"];
+  judge_prompt?: string;
+  judge_prompt_custom?: boolean;
+  include_preferences?: boolean;
+  preferences?: { text: string }[];
 };
 
 export async function getSpotcheck() {
@@ -603,7 +643,7 @@ export async function getSpotcheck() {
 
 export async function submitSpotcheck(body: {
   reviewer: string;
-  verdicts: { row_id: string; verdict: SpotcheckVerdict }[];
+  verdicts: { row_id: string; verdict: SpotcheckVerdict; note?: string }[];
 }) {
   return request<SpotcheckSheet>("/api/spotcheck", {
     method: "POST",

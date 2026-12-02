@@ -85,6 +85,7 @@ def test_t20_top_three_composite_then_latency() -> None:
 
 
 def test_t20_fewer_than_three_ranked_reports_the_count() -> None:
+    """Agreement stays on the card. It does not shrink the best three."""
     rows = [
         _row("mistral:7b", 2, 15, agreement=0.80),
         _row("phi3:mini", 9, 1, status="below_threshold", agreement=0.79),
@@ -92,16 +93,19 @@ def test_t20_fewer_than_three_ranked_reports_the_count() -> None:
         _row("llama3.1:8b", 7, 1, status="decision_pending"),
     ]
     view = build_scorecard_view(rows)
-    assert view["top_count"] == 1
-    assert [row["model"] for row in view["top"]] == ["mistral:7b"]
-    assert "Showing 1 ranked model" in view["why"]["en"]
+    assert view["top_count"] == 3
+    assert [row["model"] for row in view["top"]] == [
+        "phi3:mini",
+        "llama3.1:8b",
+        "mistral:7b",
+    ]
+    assert "Showing 3 ranked models" in view["why"]["en"]
     reasons = {row["model"]: row["exclusion_reason"] for row in view["others"]}
-    assert reasons["phi3:mini"] == "Agreement is below the ranking threshold."
     assert reasons["gemma2:2b"] == "Human withheld this model."
-    assert reasons["llama3.1:8b"] == "Spot-check decision is pending."
-    assert "9" not in view["why"]["en"]
-    assert view["top"][0]["spot_check_status"] == "ranked"
-    assert view["top"][0]["judge_score"] == 2
+    assert "phi3:mini" not in reasons
+    assert view["top"][0]["spot_check_status"] == "below_threshold"
+    assert view["top"][0]["composite"] == 9
+    assert view["top"][2]["judge_score"] == 2
 
 
 def test_t20_agreement_threshold_and_blocks_non_ranked() -> None:
@@ -128,9 +132,10 @@ def test_t20_agreement_threshold_and_blocks_non_ranked() -> None:
         },
     ]
     view = build_scorecard_view(rows)
-    assert [row["model"] for row in view["top"]] == ["mistral:7b"]
+    assert [row["model"] for row in view["top"]] == ["phi3:mini", "mistral:7b"]
     reasons = {row["model"]: row["exclusion_reason"] for row in view["others"]}
-    assert reasons["phi3:mini"] == "Agreement is below the ranking threshold."
+    assert "phi3:mini" not in reasons
+    assert view["top"][0]["spot_check_status"] == "below_threshold"
     assert reasons["gemma2:2b"] == "Human withheld this model."
     assert reasons["llama3.1:8b"] == "Timed out."
 

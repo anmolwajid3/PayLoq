@@ -9,10 +9,20 @@ from fastapi import APIRouter, Depends, HTTPException
 from payloq_api.auth import get_current_user
 from payloq_api.config import Settings, get_settings
 from payloq_api.models import User
-from payloq_api.schemas import JudgeToggleIn, JudgeToggleOut, RaceJobOut, RaceStartIn, ScorecardOut
+from payloq_api.schemas import (
+    JudgeConfigIn,
+    JudgeConfigOut,
+    JudgeToggleIn,
+    JudgeToggleOut,
+    RaceJobOut,
+    RaceStartIn,
+    ScorecardOut,
+)
+from payloq_api.services.judge_config import JudgeConfigError, public_judge, save_config
 from payloq_api.services.judge_toggle import set_live_judging
 from payloq_api.services.race import RaceBusy, job_snapshot, start_race
 from payloq_api.services.scorecards import scorecard_payload
+from payloq_api.services.spotcheck import review_snapshot
 
 router = APIRouter(tags=["scorecards"])
 
@@ -49,6 +59,37 @@ def post_race(
         )
     except RaceBusy as exc:
         raise HTTPException(status_code=409, detail="A comparison is already running.") from exc
+
+
+@router.post("/scorecards/judge-config", response_model=JudgeConfigOut)
+def post_judge_config(
+    body: JudgeConfigIn,
+    _: Annotated[User, Depends(get_current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, Any]:
+    try:
+        saved = save_config(
+            settings.artifact_dir,
+            wire_model=body.wire_model,
+            prompt=body.prompt,
+            reset_prompt=body.reset_prompt,
+            include_preferences=body.include_preferences,
+            prompt_set="prompt" in body.model_fields_set or body.reset_prompt,
+        )
+    except JudgeConfigError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    review = review_snapshot(settings.artifact_dir)
+    judge = public_judge(settings.artifact_dir, [item["text"] for item in review["preferences"]])
+    _ = saved
+    return {
+        "wire_model": judge["judge_wire"],
+        "name": judge["judge_name"],
+        "label": judge["judge_label"],
+        "prompt": judge["judge_prompt"],
+        "prompt_custom": judge["judge_prompt_custom"],
+        "include_preferences": judge["include_preferences"],
+        "catalog": judge["judge_catalog"],
+    }
 
 
 @router.post("/scorecards/judge", response_model=JudgeToggleOut)
