@@ -36,6 +36,9 @@ services:
       PAYLOQ_OLLAMA_HOST: http://ollama:11434
       # Mac Docker Desktop CPU: tiny models often need >120s for NL→params.
       PAYLOQ_OLLAMA_TIMEOUT: "600"
+      # Scorecards live judging reads this process env. Interpolated from
+      # the project .env or the shell. Empty and whitespace count as unset.
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
     ports:
       - "8000:8000"
     volumes:
