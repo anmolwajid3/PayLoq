@@ -32,7 +32,7 @@ from fastapi.testclient import TestClient
 from payloq_api.main import app
 from payloq_api.services.judge_toggle import reset_judge_toggle
 from payloq_api.services.model_compare import _composite
-from payloq_api.services.race import job_path, selected_models
+from payloq_api.services.race import fingpt_record_path, job_path, selected_models
 from payloq_api.services.scorecards import board_path, scorecard_payload
 from payloq_api.services.spotcheck import hidden_path, spotcheck_payload, state_path
 from payloq_benchmark.graders import DEFAULT_PROBES
@@ -67,6 +67,7 @@ def _clean(monkeypatch: pytest.MonkeyPatch):
         job_path(artifact),
         hidden_path(artifact),
         state_path(artifact),
+        fingpt_record_path(artifact),
     ):
         if path.exists():
             path.unlink()
@@ -80,6 +81,7 @@ def _clean(monkeypatch: pytest.MonkeyPatch):
         job_path(artifact),
         hidden_path(artifact),
         state_path(artifact),
+        fingpt_record_path(artifact),
     ):
         if path.exists():
             path.unlink()

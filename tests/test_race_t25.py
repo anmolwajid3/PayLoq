@@ -35,6 +35,7 @@ from payloq_api.services.judge_toggle import (
 from payloq_api.services.model_compare import _composite
 from payloq_api.services.race import (
     execute_model,
+    fingpt_record_path,
     idle_job,
     job_path,
     normalize_outcome,
@@ -64,12 +65,12 @@ def _clean(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR)
     monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_ANT)
     artifact = get_settings().artifact_dir
-    for path in (board_path(artifact), job_path(artifact)):
+    for path in (board_path(artifact), job_path(artifact), fingpt_record_path(artifact)):
         if path.exists():
             path.unlink()
     yield
     reset_judge_toggle()
-    for path in (board_path(artifact), job_path(artifact)):
+    for path in (board_path(artifact), job_path(artifact), fingpt_record_path(artifact)):
         if path.exists():
             path.unlink()
 
@@ -164,7 +165,7 @@ def test_timeout_and_unavailable_stay_out_of_the_ranked_set() -> None:
     assert race["phi3:mini"]["availability"] == "unavailable"
     assert race["mistral:7b"]["availability"] == "on"
     assert race["gemma2:9b"]["availability"] == "off"
-    assert race[FINGPT_TAG]["availability"] == "on"
+    assert race[FINGPT_TAG]["availability"] == "unverified"
 
 
 def test_normalize_timeout_is_excluded_and_has_no_invented_score() -> None:
@@ -172,7 +173,9 @@ def test_normalize_timeout_is_excluded_and_has_no_invented_score() -> None:
     assert row["run_status"] == "timed_out"
     assert row["excluded_from_ranking"] is True
     assert row["timeout"] is True
-    assert "composite" not in row
+    assert row["composite"] == 0
+    assert row["flagged_answer_count"] == 1
+    assert row["parameter_score"] == 0
 
 
 def test_execute_model_wraps_one_bench_cell(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -356,7 +359,8 @@ def test_t25_race_write_is_what_scorecards_reads(
     assert cards["phi3:mini"]["exclusion_reason"] == "Unavailable."
     assert cards["gemma2:2b"]["status"] == "timed_out"
     assert cards["gemma2:2b"]["exclusion_reason"] == "Timed out."
-    assert cards["gemma2:2b"]["composite"] is None
+    assert cards["gemma2:2b"]["composite"] == 0
+    assert cards["gemma2:2b"]["flagged_answer_count"] == 1
     assert "gemma2:2b" not in {row["model"] for row in body["top"]}
     assert "phi3:mini" not in {row["model"] for row in body["top"]}
     race = {row["model"]: row for row in body["race"]}

@@ -5,21 +5,36 @@ import type { RaceJob, ScorecardBoard, ScorecardModel } from "../api";
 import { useAuth } from "../auth";
 import { JudgePanel } from "../components/JudgePanel";
 import { t } from "../i18n";
+import { formatLatencyMs, formatScore, formatTokens } from "../lib/scoreFormat";
 
 function showValue(value: number | string | null | undefined): string {
   if (value == null || value === "") return "—";
   return String(value);
 }
 
-function showResource(value: ScorecardModel["resource_use"]): string {
+function showResource(value: ScorecardModel["resource_use"], lang: "fi" | "en"): string {
   if (value == null || value === "") return "—";
-  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (typeof value === "number") return formatTokens(value, lang);
+  if (typeof value === "string") return value;
+  const tokens = value.tokens_total ?? value.tokens;
+  if (typeof tokens === "number") return formatTokens(tokens, lang);
   return JSON.stringify(value);
+}
+
+function judgeCell(row: ScorecardModel, lang: "fi" | "en"): string {
+  const score = formatScore(row.judge_score, lang);
+  const cap = t("judgeCapCount", lang).replace("{count}", String(row.judge_cap_count ?? 0));
+  const excluded = t("judgeExcludedCount", lang).replace(
+    "{count}",
+    String(row.failed_judge_count ?? 0),
+  );
+  return `${score} · ${cap} · ${excluded}`;
 }
 
 function raceLabel(availability: string, lang: "fi" | "en"): string {
   if (availability === "off") return t("raceOptionalOff", lang);
   if (availability === "unavailable") return t("raceUnavailable", lang);
+  if (availability === "unverified") return t("raceUnverified", lang);
   return t("raceOn", lang);
 }
 
@@ -42,6 +57,51 @@ function changedText(
   if (!toggle.updated_by || !toggle.updated_at) return null;
   const time = new Date(toggle.updated_at).toLocaleString(lang === "fi" ? "fi-FI" : "en-GB");
   return t("judgeChanged", lang).replace("{name}", toggle.updated_by).replace("{time}", time);
+}
+
+export function ScoreTable({ rows, lang }: { rows: ScorecardModel[]; lang: "fi" | "en" }) {
+  return (
+    <div className="table-wrap">
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>{t("modelDetail", lang)}</th>
+            <th>{t("colComposite", lang)}</th>
+            <th>{t("colParam", lang)}</th>
+            <th>{t("colRead", lang)}</th>
+            <th>{t("colMom", lang)}</th>
+            <th>{t("colInterp", lang)}</th>
+            <th>{t("colJudge", lang)}</th>
+            <th>{t("colLatency", lang)}</th>
+            <th>{t("colResource", lang)}</th>
+            <th>{t("colFlagged", lang)}</th>
+            <th>{t("colSpotCheck", lang)}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.model}>
+              <td className="model-tag">{row.model}</td>
+              <td>{formatScore(row.composite, lang)}</td>
+              <td>{formatScore(row.parameter_score, lang)}</td>
+              <td>{formatScore(row.reading_score, lang)}</td>
+              <td>{formatScore(row.mom_score, lang)}</td>
+              <td>{formatScore(row.interpretation_score, lang)}</td>
+              <td>{judgeCell(row, lang)}</td>
+              <td>{formatLatencyMs(row.latency_ms, lang)}</td>
+              <td>
+                {row.tokens_total != null
+                  ? formatTokens(row.tokens_total, lang)
+                  : showResource(row.resource_use, lang)}
+              </td>
+              <td>{String(row.flagged_answer_count ?? 0)}</td>
+              <td>{showValue(row.spot_check_status)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 export function ScorecardsPage() {
@@ -123,6 +183,19 @@ export function ScorecardsPage() {
     }
   }
 
+  async function onProbeFingpt() {
+    setBusy(true);
+    setError(null);
+    try {
+      const payload = await api.probeFingpt();
+      setBoard(payload);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function onJudge(enabled: boolean) {
     setError(null);
     try {
@@ -145,16 +218,43 @@ export function ScorecardsPage() {
       {board && (
         <>
           <p>{reviewLabel(board.review_status, lang)}</p>
+          <p>{t("costFieldsNote", lang)}</p>
+          {(board.fingpt.availability === "unverified" || board.fingpt_warning) && (
+            <div className="error-banner" role="status">
+              <p>
+                {lang === "fi"
+                  ? board.fingpt_warning_fi || t("fingptUnverified", lang)
+                  : board.fingpt_warning || t("fingptUnverified", lang)}
+              </p>
+            </div>
+          )}
+          <div className="race-actions">
+            <button
+              type="button"
+              className="btn btn-small"
+              disabled={busy || board.race_job?.status === "running"}
+              onClick={() => {
+                void onProbeFingpt();
+              }}
+            >
+              {t("checkFingptPull", lang)}
+            </button>
+          </div>
           {board.race_job?.status === "done" && (
             <div className="next-banner" role="status">
               <p>{t("raceFinishedBanner", lang)}</p>
+              {!board.recommendation_ready && <p>{t("provisionalNotRecommended", lang)}</p>}
               <div className="row-actions">
                 <Link className="btn btn-small" to="/spotcheck">
-                  {t("reviewSpotcheck", lang)}
+                  {board.recommendation_ready
+                    ? t("reviewSpotcheck", lang)
+                    : t("reviewSpotcheckRequired", lang)}
                 </Link>
-                <a className="btn btn-ghost btn-small" href="#rankings">
-                  {t("useRankingsNow", lang)}
-                </a>
+                {board.recommendation_ready && (
+                  <a className="btn btn-ghost btn-small" href="#rankings">
+                    {t("useRankingsNow", lang)}
+                  </a>
+                )}
               </div>
             </div>
           )}
@@ -227,44 +327,25 @@ export function ScorecardsPage() {
           <p>
             {t("agreementRule", lang).replace("{threshold}", String(Math.round(board.agreement_threshold * 100)) + "%")}
           </p>
-          <p id="rankings">{t("showingRanked", lang).replace("{count}", String(board.top_count))}</p>
-          {board.top_count === 0 && board.race_job?.status !== "running" && (
-            <p className="muted">{t("emptyScorecards", lang)}</p>
+          <p id="rankings">
+            {board.recommendation_ready
+              ? t("showingRanked", lang).replace("{count}", String(board.top_count))
+              : t("noModelRanked", lang)}
+          </p>
+          {board.top_count === 0 &&
+            (board.provisional ?? []).length === 0 &&
+            board.race_job?.status !== "running" && (
+              <p className="muted">{t("emptyScorecards", lang)}</p>
+            )}
+          {board.top_count > 0 && (
+            <ScoreTable rows={board.top} lang={lang} />
           )}
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>{t("modelDetail", lang)}</th>
-                  <th>{t("colComposite", lang)}</th>
-                  <th>{t("colParam", lang)}</th>
-                  <th>{t("colRead", lang)}</th>
-                  <th>{t("colMom", lang)}</th>
-                  <th>{t("colInterp", lang)}</th>
-                  <th>{t("colJudge", lang)}</th>
-                  <th>{t("colLatency", lang)}</th>
-                  <th>{t("colResource", lang)}</th>
-                  <th>{t("colSpotCheck", lang)}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {board.top.map((row) => (
-                  <tr key={row.model}>
-                    <td className="model-tag">{row.model}</td>
-                    <td>{showValue(row.composite)}</td>
-                    <td>{showValue(row.parameter_score)}</td>
-                    <td>{showValue(row.reading_score)}</td>
-                    <td>{showValue(row.mom_score)}</td>
-                    <td>{showValue(row.interpretation_score)}</td>
-                    <td>{showValue(row.judge_score)}</td>
-                    <td>{showValue(row.latency_ms)}</td>
-                    <td>{showResource(row.resource_use)}</td>
-                    <td>{showValue(row.spot_check_status)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {(board.provisional ?? []).length > 0 && !board.recommendation_ready && (
+            <>
+              <h2>{t("provisionalResults", lang)}</h2>
+              <ScoreTable rows={board.provisional ?? []} lang={lang} />
+            </>
+          )}
           <h2>{t("bestByScenario", lang)}</h2>
           {(board.by_scenario ?? []).length === 0 ? (
             <p className="muted">{t("emptyScenarioBest", lang)}</p>
@@ -284,23 +365,30 @@ export function ScorecardsPage() {
                     <tr key={row.scenario_id}>
                       <td>{row.scenario_id}</td>
                       <td className="model-tag">{row.model}</td>
-                      <td>{showValue(row.composite)}</td>
-                      <td>{showValue(row.latency_ms)}</td>
+                      <td>{formatScore(row.composite, lang)}</td>
+                      <td>{formatLatencyMs(row.latency_ms, lang)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
-          <h2>{t("whyThese", lang)}</h2>
-          <p>{lang === "fi" ? board.why.fi : board.why.en}</p>
+          {board.recommendation_ready && (lang === "fi" ? board.why.fi : board.why.en) && (
+            <>
+              <h2>{t("whyThese", lang)}</h2>
+              <p>{lang === "fi" ? board.why.fi : board.why.en}</p>
+            </>
+          )}
           <h2>{t("otherModels", lang)}</h2>
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
                   <th>{t("modelDetail", lang)}</th>
+                  <th>{t("colComposite", lang)}</th>
+                  <th>{t("colJudge", lang)}</th>
                   <th>{t("status", lang)}</th>
+                  <th>{t("colFlagged", lang)}</th>
                   <th>{t("colExclusion", lang)}</th>
                 </tr>
               </thead>
@@ -308,7 +396,10 @@ export function ScorecardsPage() {
                 {board.others.map((row) => (
                   <tr key={row.model}>
                     <td className="model-tag">{row.model}</td>
+                    <td>{formatScore(row.composite, lang)}</td>
+                    <td>{judgeCell(row, lang)}</td>
                     <td>{showValue(row.status)}</td>
+                    <td>{String(row.flagged_answer_count ?? 0)}</td>
                     <td>{showValue(row.exclusion_reason)}</td>
                   </tr>
                 ))}

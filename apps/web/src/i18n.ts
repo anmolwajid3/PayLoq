@@ -335,9 +335,10 @@ const dict = {
   raceOn: { fi: "Mukana", en: "On" },
   raceOptionalOff: { fi: "Valinnainen, pois", en: "Optional, off" },
   raceUnavailable: { fi: "Ei käytettävissä", en: "Unavailable" },
+  raceUnverified: { fi: "Vahvistamatta", en: "Unverified" },
   agreementRule: {
-    fi: "Pistokokeen yhteisymmärrys on neuvoa-antava. Raja {threshold} ei estä rankingia. Valmiit tulokset ovat heti käytettävissä.",
-    en: "Spot-check agreement is advisory. The {threshold} line does not block ranking. Finished results are usable now.",
+    fi: "Alustavat tulokset pysyvät näkyvissä. Suositus edellyttää tilaa rankattu (pistokokeen yhteisymmärrys vähintään {threshold}).",
+    en: "Provisional results stay visible. A recommendation needs status ranked (spot-check agreement at least {threshold}).",
   },
   spotcheck: { fi: "Pistokoe", en: "Spot-check" },
   spotcheckHint: {
@@ -396,6 +397,37 @@ const dict = {
     fi: "Käytä näitä sijoituksia nyt",
     en: "Use these rankings now",
   },
+  provisionalNotRecommended: {
+    fi: "Alustava, ei suositus.",
+    en: "provisional, not recommended",
+  },
+  noModelRanked: {
+    fi: "Yhtään mallia ei ole vielä rankattu. Pistokoe vaaditaan ennen suositusta.",
+    en: "No model is ranked yet. Spot-check is required before a recommendation.",
+  },
+  reviewSpotcheckRequired: {
+    fi: "Tarkista pistokoe",
+    en: "Review spot-check",
+  },
+  provisionalResults: {
+    fi: "Alustavat tulokset",
+    en: "Provisional results",
+  },
+  colFlagged: { fi: "Merkityt vastaukset", en: "Flagged answers" },
+  judgeCapCount: { fi: "Kattoon osui {count}", en: "Cap hit {count}" },
+  judgeExcludedCount: { fi: "Tuomari jätetty pois {count}", en: "Judge excluded {count}" },
+  costFieldsNote: {
+    fi: "Kustannuskenttiä ei lasketa: jäsennin ei lue niitä.",
+    en: "cost fields not counted: parser does not read them.",
+  },
+  fingptUnverified: {
+    fi: "FinGPT on vahvistamatta. Se ei ole rankingissa, ennen kuin tämän tagin Mac-lataus on vahvistettu.",
+    en: "FinGPT is unverified. It stays out of the ranking until a Mac pull of this tag is verified.",
+  },
+  checkFingptPull: {
+    fi: "Tarkista FinGPT-lataus tällä Macilla",
+    en: "Check FinGPT pull on this Mac",
+  },
   bestByScenario: {
     fi: "Paras malli skenaariotyypeittäin",
     en: "Best model by scenario",
@@ -428,8 +460,8 @@ const dict = {
   reviewInProgress: { fi: "Pistokoe: kesken", en: "Spot-check: in progress" },
   reviewComplete: { fi: "Pistokoe: valmis", en: "Spot-check: complete" },
   agreementAdvisory: {
-    fi: "Yhteisymmärrys on neuvoa-antava. Tulostaulun ranking on jo käytettävissä.",
-    en: "Agreement is advisory. Scorecard ranking is already usable.",
+    fi: "Alustavat tulokset pysyvät näkyvissä. Suositus edellyttää tilaa rankattu.",
+    en: "Provisional results stay visible. A recommendation needs status ranked.",
   },
   whyDisagree: { fi: "Miksi eri mieltä (valinnainen)", en: "Why you disagree (optional)" },
   showMore: { fi: "Näytä lisää", en: "Show more" },

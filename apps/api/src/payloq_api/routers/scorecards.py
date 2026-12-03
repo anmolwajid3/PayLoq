@@ -20,7 +20,7 @@ from payloq_api.schemas import (
 )
 from payloq_api.services.judge_config import JudgeConfigError, public_judge, save_config
 from payloq_api.services.judge_toggle import set_live_judging
-from payloq_api.services.race import RaceBusy, job_snapshot, start_race
+from payloq_api.services.race import RaceBusy, job_snapshot, probe_fingpt_pull, start_race
 from payloq_api.services.scorecards import scorecard_payload
 from payloq_api.services.spotcheck import review_snapshot
 
@@ -90,6 +90,16 @@ def post_judge_config(
         "include_preferences": judge["include_preferences"],
         "catalog": judge["judge_catalog"],
     }
+
+
+@router.post("/scorecards/fingpt-probe", response_model=ScorecardOut)
+def post_fingpt_probe(
+    _: Annotated[User, Depends(get_current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, Any]:
+    """Check the Mac Ollama pull for FinGPT and refresh the board warning."""
+    probe_fingpt_pull(settings.artifact_dir, host=settings.ollama_host)
+    return scorecard_payload(settings.artifact_dir)
 
 
 @router.post("/scorecards/judge", response_model=JudgeToggleOut)
