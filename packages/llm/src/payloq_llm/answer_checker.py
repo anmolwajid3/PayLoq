@@ -12,7 +12,14 @@ from payloq_schemas.models import ParametersFromLanguageModel, ScenarioPack
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _DATE_DMY = re.compile(r"\b\d{1,2}[./]\d{1,2}[./]\d{4}\b")
-_YEAR = re.compile(r"(?<![\d.,])(?:19|20)\d{2}(?![\d.]|,\d)")
+# A month and a year: 2026-10 (the month key in monthly reports), 10/2026, 10.2026.
+_MONTH_YM = re.compile(r"(?<![\d.,])(?:19|20)\d{2}-(?:0[1-9]|1[0-2])(?![\d-])")
+_MONTH_MY = re.compile(r"(?<![\d.,])(?:0?[1-9]|1[0-2])[./](?:19|20)\d{2}(?![\d]|[.,]\d)")
+# A year may end a sentence ("in October 2026."); only a following digit keeps it a number.
+_YEAR = re.compile(r"(?<![\d.,])(?:19|20)\d{2}(?!\d|[.,]\d)")
+# A share written as a percent: "36 %", "36%", "36 prosenttia", "36 percent".
+_PERCENT_AFTER = re.compile(r"\s*(?:%|prosent|percent|per cent)", re.IGNORECASE)
+_PERCENT_TOLERANCE = 0.5  # half a percentage point, the same rounding as an amount
 _WEEK_LABEL = re.compile(
     r"\b(?:weeks?|viikot|viikko(?:na|lla|n|a|on)?)\s*[:#-]?\s*(\d{1,2})\b",
     re.IGNORECASE,
@@ -111,8 +118,13 @@ def _parse_number(raw: str) -> float | None:
 
 def _mask_dates_years_and_weeks(text: str) -> str:
     """Drop date digits, a bare year, and a week number written as a week."""
-    masked = _DATE.sub(" ", text)
-    masked = _DATE_DMY.sub(" ", masked)
+    def blank(match: re.Match[str]) -> str:
+        return " " * len(match.group(0))
+
+    masked = _DATE.sub(blank, text)
+    masked = _DATE_DMY.sub(blank, masked)
+    masked = _MONTH_YM.sub(blank, masked)
+    masked = _MONTH_MY.sub(blank, masked)
 
     def blank_week(match: re.Match[str]) -> str:
         number = match.group(1)
@@ -120,7 +132,7 @@ def _mask_dates_years_and_weeks(text: str) -> str:
         return match.group(0)[:start] + (" " * len(number)) + match.group(0)[start + len(number) :]
 
     masked = _WEEK_LABEL.sub(blank_week, masked)
-    return _YEAR.sub(" ", masked)
+    return _YEAR.sub(blank, masked)
 
 
 def iter_numbers(value: Any) -> list[float]:
@@ -141,6 +153,19 @@ def iter_numbers(value: Any) -> list[float]:
     return found
 
 
+def _amounts_outside_dates(text: str) -> list[tuple[float, bool]]:
+    """Each amount and whether a percent sign or word follows it."""
+    masked = _mask_dates_years_and_weeks(_normalize_signs(text or ""))
+    found: list[tuple[float, bool]] = []
+    for match in _NUMBER.finditer(masked):
+        value = _parse_number(match.group(0))
+        if value is None:
+            continue
+        is_percent = _PERCENT_AFTER.match(masked, match.end()) is not None
+        found.append((value, is_percent))
+    return found
+
+
 def numbers_outside_dates(text: str) -> list[float]:
     """Amounts in the answer.
 
@@ -148,13 +173,7 @@ def numbers_outside_dates(text: str) -> list[float]:
     number next to week or viikko are ignored. A thousands group is one value.
     Spaces, a leading minus, and a trailing minus stay part of that value.
     """
-    masked = _mask_dates_years_and_weeks(_normalize_signs(text or ""))
-    found: list[float] = []
-    for match in _NUMBER.finditer(masked):
-        value = _parse_number(match.group(0))
-        if value is not None:
-            found.append(value)
-    return found
+    return [value for value, _ in _amounts_outside_dates(text)]
 
 
 def within_rounding(left: float, right: float) -> bool:
@@ -234,6 +253,16 @@ def derived_numbers(figures: dict[str, Any]) -> list[float]:
     for series in found:
         derived.extend(_derived_from_series(series))
     return derived
+
+
+def percent_in_figures(value: float, figures: dict[str, Any]) -> bool:
+    """A percent is grounded when a figure is that share: 36 % for 0.36.
+
+    A percent that is itself a figure (25.5 %) is still found by ``number_in_figures``.
+    """
+    return any(
+        abs(value - figure * 100) <= _PERCENT_TOLERANCE for figure in iter_numbers(figures)
+    )
 
 
 def number_in_figures(value: float, figures: dict[str, Any]) -> bool:
@@ -546,7 +575,9 @@ def ungrounded_number_problems(answer: str, figures: dict[str, Any]) -> list[str
     Derived values use the same rounding tolerance as a figure.
     """
     problems: list[str] = []
-    for number in numbers_outside_dates(answer or ""):
+    for number, is_percent in _amounts_outside_dates(answer or ""):
+        if is_percent and percent_in_figures(number, figures):
+            continue
         if not number_in_figures(number, figures):
             problems.append(
                 f"{number:.2f} is not in the figures within the rounding tolerance."

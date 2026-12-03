@@ -357,3 +357,48 @@ def test_derived_sum_min_and_max_use_the_rounding_tolerance() -> None:
     assert check_answer("The lowest balance was 10.00 EUR.", figures) == []
     assert check_answer("The highest balance was 25.00 EUR.", figures) == []
     assert ungrounded_number_problems("Cash changed by -10 EUR.", figures)
+
+
+def _good_figures_with_input() -> dict:
+    return {
+        "balance_history": [{"date": "2026-10-31", "balance": 330000}],
+        "input": {
+            "parameters_from_language_model": {
+                "cost_shares_of_revenue": {
+                    "materials": 0.36,
+                    "services": 0.08,
+                    "personnel": 0.33,
+                    "other": 0.14,
+                },
+                "monthly_revenue_growth": 0.008,
+            }
+        },
+        "monthly_reports": {"months": [{"month": "2026-10", "income_statement": {"revenue": 224033}}]},
+    }
+
+
+def test_shares_written_as_percent_are_grounded() -> None:
+    figures = _good_figures_with_input()
+    text = "Materiaalit 36 %, henkilöstö 33 % ja muut kulut 14 prosenttia; kasvu 0,8 %."
+    assert ungrounded_number_problems(text, figures) == []
+    assert ungrounded_number_problems("Materials were 36% of revenue.", figures) == []
+
+
+def test_wrong_percent_is_still_rejected() -> None:
+    figures = _good_figures_with_input()
+    problems = ungrounded_number_problems("Materiaalit 45 % liikevaihdosta.", figures)
+    assert problems == ["45.00 is not in the figures within the rounding tolerance."]
+
+
+def test_year_at_sentence_end_and_month_labels_are_not_amounts() -> None:
+    assert numbers_outside_dates("Tilanne lokakuussa 2026.") == []
+    assert numbers_outside_dates("Kuukausi 2026-10 ja 10/2026 sekä 10.2026.") == []
+    assert numbers_outside_dates("Revenue in 2026-10 was 224 033 EUR.") == [224033.0]
+    figures = _good_figures_with_input()
+    assert ungrounded_number_problems("Kassa oli 330 000 € lokakuussa 2026.", figures) == []
+
+
+def test_tenfold_cash_is_still_rejected() -> None:
+    figures = _good_figures_with_input()
+    problems = ungrounded_number_problems("Kassa on 3 300 000 €.", figures)
+    assert problems == ["3300000.00 is not in the figures within the rounding tolerance."]
