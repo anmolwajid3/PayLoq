@@ -6,12 +6,13 @@ import type { Lang } from "../i18n";
 import { t } from "../i18n";
 import { fmtEur } from "./format";
 import { resolveFieldSummary } from "./fieldSummary";
+import { changeLabel, formatChangeValue } from "./runChanges";
 import { formatLlmLabel } from "./llmLabel";
 
-type RGB = [number, number, number];
+export type RGB = [number, number, number];
 type Series = { label: string; values: number[]; color: RGB };
 
-type PdfDoc = jsPDF & {
+export type PdfDoc = jsPDF & {
   lastAutoTable?: { finalY: number };
 };
 
@@ -24,7 +25,7 @@ export type RunPdfData = {
   workbook?: { filename: string; sheets: api.WorkbookSheet[] } | null;
 };
 
-type MonthlyReports = {
+export type MonthlyReports = {
   months?: {
     month: string;
     income_statement?: Record<string, number | null>;
@@ -35,7 +36,7 @@ type MonthlyReports = {
   }[];
 };
 
-type CashAndInvoices = {
+export type CashAndInvoices = {
   meta?: { as_of?: string | null };
   balance_history?: { week: number; date: string; balance: number }[];
   open_invoices?: {
@@ -57,11 +58,11 @@ type CashAndInvoices = {
   }[];
 };
 
-const MARGIN = 14;
-const PAGE_W = 210;
-const CONTENT_W = PAGE_W - MARGIN * 2;
+export const MARGIN = 14;
+export const PAGE_W = 210;
+export const CONTENT_W = PAGE_W - MARGIN * 2;
 
-const C = {
+export const C = {
   deep: [7, 31, 30] as RGB,
   teal: [18, 63, 60] as RGB,
   tealSoft: [228, 239, 236] as RGB,
@@ -79,7 +80,7 @@ const C = {
 };
 
 /** Labels used only in the PDF. */
-const L = {
+export const L = {
   noModel: { fi: "ei kielimallia", en: "no language model" },
   createdBy: { fi: "Lähde", en: "Source" },
   seed: { fi: "siemen", en: "seed" },
@@ -150,7 +151,7 @@ const L = {
   value: { fi: "Arvo", en: "Value" },
 } as const;
 
-function l(key: keyof typeof L, lang: Lang): string {
+export function l(key: keyof typeof L, lang: Lang): string {
   return L[key][lang];
 }
 
@@ -233,15 +234,19 @@ function sanitize(value: unknown): unknown {
 }
 
 /** Every string drawn on the page (also by autoTable) goes through pdfSafe. */
-function withSafeText(doc: PdfDoc): PdfDoc {
+export function withSafeText(doc: PdfDoc): PdfDoc {
   const text = doc.text.bind(doc);
   const split = doc.splitTextToSize.bind(doc);
   const width = doc.getTextWidth.bind(doc);
   const textDim = doc.getTextDimensions.bind(doc);
   doc.text = ((t: string | string[], ...rest: unknown[]) =>
     (text as (...a: unknown[]) => jsPDF)(sanitize(t), ...rest)) as typeof doc.text;
-  doc.splitTextToSize = ((t: string, ...rest: unknown[]) =>
-    (split as (...a: unknown[]) => string[])(pdfSafe(String(t)), ...rest)) as typeof doc.splitTextToSize;
+  // autoTable passes a cell's lines as an array; String() would join them with commas.
+  doc.splitTextToSize = ((t: string | string[], ...rest: unknown[]) =>
+    (split as (...a: unknown[]) => string[])(
+      Array.isArray(t) ? t.map((line) => pdfSafe(String(line))) : pdfSafe(String(t)),
+      ...rest,
+    )) as typeof doc.splitTextToSize;
   doc.getTextWidth = ((t: string) => width(pdfSafe(String(t)))) as typeof doc.getTextWidth;
   doc.getTextDimensions = ((t: string | string[], ...rest: unknown[]) =>
     (textDim as (...a: unknown[]) => { w: number; h: number })(
@@ -253,11 +258,11 @@ function withSafeText(doc: PdfDoc): PdfDoc {
 
 // --- Layout helpers ---------------------------------------------------------------
 
-function pageH(doc: PdfDoc) {
+export function pageH(doc: PdfDoc) {
   return doc.internal.pageSize.getHeight();
 }
 
-function ensureSpace(doc: PdfDoc, y: number, needed: number): number {
+export function ensureSpace(doc: PdfDoc, y: number, needed: number): number {
   if (y + needed > pageH(doc) - 16) {
     doc.addPage();
     return MARGIN + 6;
@@ -265,11 +270,11 @@ function ensureSpace(doc: PdfDoc, y: number, needed: number): number {
   return y;
 }
 
-function afterTable(doc: PdfDoc, y: number, gap = 6): number {
+export function afterTable(doc: PdfDoc, y: number, gap = 6): number {
   return (doc.lastAutoTable?.finalY ?? y) + gap;
 }
 
-function sectionTitle(doc: PdfDoc, title: string, y: number, minBelow = 24): number {
+export function sectionTitle(doc: PdfDoc, title: string, y: number, minBelow = 24): number {
   y = ensureSpace(doc, y, 12 + minBelow);
   doc.setFillColor(...C.gold);
   doc.rect(MARGIN, y - 4.2, 1.4, 5.6, "F");
@@ -280,7 +285,7 @@ function sectionTitle(doc: PdfDoc, title: string, y: number, minBelow = 24): num
   return y + 6;
 }
 
-function subTitle(doc: PdfDoc, title: string, y: number, minBelow = 18): number {
+export function subTitle(doc: PdfDoc, title: string, y: number, minBelow = 18): number {
   y = ensureSpace(doc, y, 8 + minBelow);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
@@ -289,7 +294,7 @@ function subTitle(doc: PdfDoc, title: string, y: number, minBelow = 18): number 
   return y + 4.5;
 }
 
-function bodyText(
+export function bodyText(
   doc: PdfDoc,
   text: string,
   y: number,
@@ -310,7 +315,7 @@ function bodyText(
   return y + 1.5;
 }
 
-function pill(doc: PdfDoc, x: number, y: number, text: string, fg: RGB, bg: RGB): number {
+export function pill(doc: PdfDoc, x: number, y: number, text: string, fg: RGB, bg: RGB): number {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
   const w = doc.getTextWidth(text.toUpperCase()) + 4;
@@ -321,7 +326,7 @@ function pill(doc: PdfDoc, x: number, y: number, text: string, fg: RGB, bg: RGB)
   return x + w + 2;
 }
 
-const TABLE_BASE = {
+export const TABLE_BASE = {
   margin: { left: MARGIN, right: MARGIN, top: MARGIN + 6 },
   tableWidth: CONTENT_W,
   styles: {
@@ -366,7 +371,7 @@ function shortEur(v: number, lang: Lang): string {
  * Line chart with optional bars. Values are drawn on one axis; the zero line is marked
  * and negative points are red.
  */
-function drawChart(
+export function drawChart(
   doc: PdfDoc,
   y: number,
   opts: {
@@ -477,7 +482,7 @@ function drawChart(
   return ly + 6;
 }
 
-function cards(
+export function cards(
   doc: PdfDoc,
   y: number,
   items: { label: string; value: string; hint?: string; tone?: "bad" | "good" }[],
@@ -531,10 +536,45 @@ export function markdownToPlain(text: string): string {
     .trim();
 }
 
-function chatSection(doc: PdfDoc, y: number, chat: ChatLogEntry[] | undefined, lang: Lang): number {
+/** Markdown from a model (headings, bold lines, bullets) as formatted PDF text. */
+export function markdownBlock(
+  doc: PdfDoc,
+  y: number,
+  text: string,
+  opts: { x?: number; width?: number; size?: number } = {},
+): number {
+  const x = opts.x ?? MARGIN;
+  const width = opts.width ?? CONTENT_W;
+  const size = opts.size ?? 9;
+  for (const raw of text.split(/\r?\n/)) {
+    if (!raw.trim()) {
+      y += 1.5;
+      continue;
+    }
+    const heading = /^\s*#{1,6}\s+/.test(raw) || /^\s*\*\*[^*]+\*\*:?\s*$/.test(raw);
+    const p = markdownToPlain(raw);
+    const bullet = p.startsWith("•");
+    y = bodyText(doc, p, heading ? y + 1 : y, {
+      x: bullet ? x + 2 : x,
+      width: bullet ? width - 2 : width,
+      size: heading ? size + 0.5 : size,
+      style: heading ? "bold" : "normal",
+      color: heading ? C.teal : C.ink,
+    }) - 1.2;
+  }
+  return y + 1.2;
+}
+
+export function chatSection(
+  doc: PdfDoc,
+  y: number,
+  chat: ChatLogEntry[] | undefined,
+  lang: Lang,
+  emptyText?: string,
+): number {
   const items = chat ?? [];
   y = sectionTitle(doc, `${l("qa", lang)} (${items.length} ${l("qaCount", lang)})`, y);
-  if (!items.length) return bodyText(doc, l("qaNone", lang), y, { color: C.muted });
+  if (!items.length) return bodyText(doc, emptyText ?? l("qaNone", lang), y, { color: C.muted });
 
   const innerX = MARGIN + 4;
   const innerW = CONTENT_W - 8;
@@ -586,21 +626,7 @@ function chatSection(doc: PdfDoc, y: number, chat: ChatLogEntry[] | undefined, l
 
     // Answer
     if (status === "answered" && entry.answer) {
-      for (const raw of entry.answer.split(/\r?\n/)) {
-        if (!raw.trim()) {
-          y += 1.5;
-          continue;
-        }
-        const heading = /^\s*#{1,6}\s+/.test(raw) || /^\s*\*\*[^*]+\*\*:?\s*$/.test(raw);
-        const p = markdownToPlain(raw);
-        const bullet = p.startsWith("•");
-        y = bodyText(doc, p, y, {
-          x: bullet ? innerX + 2 : innerX,
-          width: bullet ? innerW - 2 : innerW,
-          size: 9,
-          style: heading ? "bold" : "normal",
-        }) - 1.2;
-      }
+      y = markdownBlock(doc, y, entry.answer, { x: innerX, width: innerW });
     } else {
       y = bodyText(doc, `${l("reason", lang)}: ${entry.reason || "—"}`, y, {
         x: innerX,
@@ -733,7 +759,7 @@ function comparisonSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
   return y;
 }
 
-function monthlyTables(doc: PdfDoc, y: number, monthly: MonthlyReports, lang: Lang): number {
+export function monthlyTables(doc: PdfDoc, y: number, monthly: MonthlyReports, lang: Lang): number {
   const months = monthly.months ?? [];
   if (!months.length) return y;
   const table = (title: string, pick: (m: (typeof months)[number]) => Record<string, number | null>) => {
@@ -766,7 +792,7 @@ function monthlyTables(doc: PdfDoc, y: number, monthly: MonthlyReports, lang: La
   return y;
 }
 
-function cashTables(doc: PdfDoc, y: number, cash: CashAndInvoices, lang: Lang): number {
+export function cashTables(doc: PdfDoc, y: number, cash: CashAndInvoices, lang: Lang): number {
   const hist = cash.balance_history ?? [];
   if (hist.length) {
     y = subTitle(doc, l("balanceHistory", lang), y, 30);
@@ -860,7 +886,7 @@ function cashTables(doc: PdfDoc, y: number, cash: CashAndInvoices, lang: Lang): 
   return y;
 }
 
-function projectionTable(
+export function projectionTable(
   doc: PdfDoc,
   y: number,
   projection: NonNullable<CashAndInvoices["projection_from_open_invoices"]>,
@@ -891,7 +917,7 @@ function projectionTable(
   return afterTable(doc, y);
 }
 
-function rawJson(doc: PdfDoc, y: number, value: unknown): number {
+export function rawJson(doc: PdfDoc, y: number, value: unknown): number {
   const text = JSON.stringify(value, null, 2);
   doc.setFont("courier", "normal");
   doc.setFontSize(7);
@@ -919,7 +945,7 @@ function rawJson(doc: PdfDoc, y: number, value: unknown): number {
   return y + 3;
 }
 
-function fileHeading(doc: PdfDoc, y: number, name: string, lead?: string): number {
+export function fileHeading(doc: PdfDoc, y: number, name: string, lead?: string): number {
   y = ensureSpace(doc, y, 40);
   doc.setFillColor(...C.teal);
   doc.roundedRect(MARGIN, y - 4.5, CONTENT_W, 7, 1.2, 1.2, "F");
@@ -934,17 +960,23 @@ function fileHeading(doc: PdfDoc, y: number, name: string, lead?: string): numbe
 
 // --- Main ---------------------------------------------------------------------------
 
-/**
- * Build the run PDF. Charts are vector drawings; the data-file appendix is built from
- * whatever files were loaded (``data``), so a missing file is simply left out.
- */
-export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF {
-  const doc = withSafeText(new jsPDF({ unit: "mm", format: "a4" }) as PdfDoc);
-  const summary = run.pack_summary;
-  const params = summary?.parameters;
-  const isPreset = run.source === "preset";
+// --- Shared page parts (also used by the company data PDF) ----------------------
 
-  // Cover band
+export function formatWhen(value: string | number | null | undefined, lang: Lang): string {
+  if (value === null || value === undefined || value === "") return "";
+  const when = new Date(value);
+  if (Number.isNaN(when.getTime())) return "";
+  return when.toLocaleString(lang === "fi" ? "fi-FI" : "en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+/** Dark cover band with title, subtitle, one meta line and an optional status pill. */
+export function drawCover(
+  doc: PdfDoc,
+  opts: { title: string; subtitle?: string; meta: string[]; status?: { ok: boolean; text: string } },
+): number {
   const bandH = 42;
   doc.setFillColor(...C.deep);
   doc.rect(0, 0, PAGE_W, bandH, "F");
@@ -956,46 +988,172 @@ export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF 
   doc.text("PAYLOQ", MARGIN, 12);
   doc.setFontSize(20);
   doc.setTextColor(255, 255, 255);
-  doc.text(`${t("exportPdfTitle", lang)} #${run.id}`, MARGIN, 22);
+  doc.text(opts.title, MARGIN, 22);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
   doc.setTextColor(200, 222, 216);
+  if (opts.subtitle) doc.text(opts.subtitle, MARGIN, 29);
+  doc.setFontSize(8.5);
+  const meta = opts.meta.filter(Boolean).join("  ·  ");
+  doc.text((doc.splitTextToSize(meta, CONTENT_W) as string[])[0] ?? "", MARGIN, 36);
+  if (opts.status) {
+    const text = opts.status.text.toUpperCase();
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    const sw = doc.getTextWidth(text) + 6;
+    doc.setFillColor(...(opts.status.ok ? C.ok : C.danger));
+    doc.roundedRect(PAGE_W - MARGIN - sw, 8, sw, 6, 1.5, 1.5, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.text(text, PAGE_W - MARGIN - sw / 2, 12.1, { align: "center" });
+  }
+  return bandH + 10;
+}
+
+/** Running header (from page 2) and footer with page numbers on every page. */
+export function drawPageChrome(doc: PdfDoc, opts: { header: string; footer: string }): void {
+  const pageCount = doc.getNumberOfPages();
+  for (let i = 1; i <= pageCount; i++) {
+    doc.setPage(i);
+    const h = pageH(doc);
+    if (i > 1) {
+      doc.setFillColor(...C.deep);
+      doc.rect(0, 0, PAGE_W, 9, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.setTextColor(...C.gold);
+      doc.text("PAYLOQ", MARGIN, 5.8);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(220, 232, 229);
+      doc.text(opts.header, PAGE_W - MARGIN, 5.8, { align: "right" });
+    }
+    doc.setDrawColor(...C.line);
+    doc.setLineWidth(0.2);
+    doc.line(MARGIN, h - 10, PAGE_W - MARGIN, h - 10);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
+    doc.setTextColor(...C.muted);
+    doc.text(opts.footer, MARGIN, h - 6);
+    doc.text(`${i} / ${pageCount}`, PAGE_W - MARGIN, h - 6, { align: "right" });
+  }
+}
+
+type Projection = NonNullable<CashAndInvoices["projection_from_open_invoices"]>;
+
+/** Month-end cash and weekly cash side by side, then the 8-week forecast. */
+export function cashChartsSection(
+  doc: PdfDoc,
+  y: number,
+  opts: {
+    months: NonNullable<MonthlyReports["months"]>;
+    history: { date: string; balance: number }[];
+    projection: Projection;
+    lang: Lang;
+    withTable?: boolean;
+  },
+): number {
+  const { months, history, projection, lang } = opts;
+  if (!months.length && !history.length && !projection.length) return y;
+  y = sectionTitle(doc, t("cashHistory", lang), y, 60);
+  const half = (CONTENT_W - 6) / 2;
+  const startY = y;
+  let leftEnd = y;
+  let rightEnd = y;
+  if (months.length) {
+    leftEnd = drawChart(doc, startY, {
+      width: history.length ? half : CONTENT_W,
+      title: l("monthEndCash", lang),
+      xLabels: months.map((m) => m.month),
+      lines: [
+        {
+          label: t("cash", lang),
+          values: months.map((m) => m.balance_sheet?.assets?.cash ?? NaN),
+          color: C.gold,
+        },
+      ],
+      lang,
+    });
+  }
+  if (history.length) {
+    rightEnd = drawChart(doc, startY, {
+      x: months.length ? MARGIN + half + 6 : MARGIN,
+      width: months.length ? half : CONTENT_W,
+      title: l("weeklyCash", lang),
+      xLabels: history.map((h) => h.date.slice(5)),
+      lines: [{ label: t("cash", lang), values: history.map((h) => h.balance), color: C.teal }],
+      lang,
+    });
+  }
+  y = Math.max(leftEnd, rightEnd) + 2;
+  if (projection.length) {
+    y = ensureSpace(doc, y, 70);
+    y = drawChart(doc, y, {
+      height: 60,
+      title: t("cashProjection", lang),
+      xLabels: projection.map((p) => `W${p.week}`),
+      lines: [
+        { label: l("balance", lang), values: projection.map((p) => p.projected_balance), color: C.teal },
+      ],
+      bars: [
+        { label: l("inflow", lang), values: projection.map((p) => p.sales_inflow), color: C.inflow },
+        { label: l("outflow", lang), values: projection.map((p) => -p.purchase_outflow), color: C.outflow },
+      ],
+      lang,
+    });
+    y = bodyText(doc, l("forecastNote", lang), y, { size: 7.5, color: C.muted });
+    if (opts.withTable) y = projectionTable(doc, y, projection, lang);
+  }
+  return y;
+}
+
+/**
+ * Build the run PDF. Charts are vector drawings; the data-file appendix is built from
+ * whatever files were loaded (``data``), so a missing file is simply left out.
+ */
+export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF {
+  const doc = withSafeText(new jsPDF({ unit: "mm", format: "a4" }) as PdfDoc);
+  const summary = run.pack_summary;
+  const params = summary?.parameters;
+  const isPreset = run.source === "preset";
+
   const scenarioName = summary?.scenario ? String(summary.scenario).replace(/_/g, " ") : "";
-  if (scenarioName) doc.text(scenarioName, MARGIN, 29);
   const modelText = isPreset
     ? l("noModel", lang)
     : formatLlmLabel(run.llm_adapter, run.llm_model) || "—";
-  const created = run.created_at
-    ? new Date(run.created_at).toLocaleString(lang === "fi" ? "fi-FI" : "en-GB", {
-        dateStyle: "medium",
-        timeStyle: "short",
-      })
-    : "";
-  doc.setFontSize(8.5);
-  doc.text(
-    [`${l("createdBy", lang)}: ${run.source}`, `LLM: ${modelText}`, created, `${l("seed", lang)} ${run.seed}`]
-      .filter(Boolean)
-      .join("  ·  "),
-    MARGIN,
-    36,
-  );
   const ok = run.validation_ok !== false;
-  const statusText = ok ? l("checksPass", lang) : l("checksFail", lang);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.5);
-  const sw = doc.getTextWidth(statusText.toUpperCase()) + 6;
-  doc.setFillColor(...(ok ? C.ok : C.danger));
-  doc.roundedRect(PAGE_W - MARGIN - sw, 8, sw, 6, 1.5, 1.5, "F");
-  doc.setTextColor(255, 255, 255);
-  doc.text(statusText.toUpperCase(), PAGE_W - MARGIN - sw / 2, 12.1, { align: "center" });
-
-  let y = bandH + 10;
+  let y = drawCover(doc, {
+    title: `${t("exportPdfTitle", lang)} #${run.id}`,
+    subtitle: scenarioName,
+    meta: [
+      `${l("createdBy", lang)}: ${run.source}`,
+      `LLM: ${modelText}`,
+      formatWhen(run.created_at, lang),
+      `${l("seed", lang)} ${run.seed}`,
+    ],
+    status: { ok, text: ok ? l("checksPass", lang) : l("checksFail", lang) },
+  });
 
   // Description
   const descFi = (summary?.description?.fi || "").trim();
   const descEn = (summary?.description?.en || "").trim();
   const desc = lang === "fi" ? descFi || descEn : descEn || descFi;
   if (desc) y = bodyText(doc, desc, y, { size: 10, color: C.ink }) + 2;
+
+  // What the user changed in the scenario before generating it
+  const changes = summary?.changes ?? [];
+  if (changes.length) {
+    y = sectionTitle(doc, t("changesBeforeGenerating", lang), y);
+    autoTable(doc, {
+      ...TABLE_BASE,
+      startY: y,
+      head: [[t("changeField", lang), t("changeFrom", lang), t("changeTo", lang)]],
+      body: changes.map((c) => [
+        changeLabel(c, lang),
+        formatChangeValue(c, c.from, lang),
+        formatChangeValue(c, c.to, lang),
+      ]),
+    });
+    y = afterTable(doc, y);
+  }
 
   // Key figure cards
   const projection = summary?.projection || data.cash?.projection_from_open_invoices || [];
@@ -1057,59 +1215,13 @@ export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF 
   }
 
   // Charts
-  const months = data.monthly?.months ?? [];
-  const history = summary?.balance_history || data.cash?.balance_history || [];
-  if (months.length || history.length || projection.length) {
-    y = sectionTitle(doc, t("cashHistory", lang), y, 60);
-    const half = (CONTENT_W - 6) / 2;
-    const startY = y;
-    let leftEnd = y;
-    let rightEnd = y;
-    if (months.length) {
-      leftEnd = drawChart(doc, startY, {
-        width: months.length && history.length ? half : CONTENT_W,
-        title: l("monthEndCash", lang),
-        xLabels: months.map((m) => m.month),
-        lines: [
-          {
-            label: t("cash", lang),
-            values: months.map((m) => m.balance_sheet?.assets?.cash ?? NaN),
-            color: C.gold,
-          },
-        ],
-        lang,
-      });
-    }
-    if (history.length) {
-      rightEnd = drawChart(doc, startY, {
-        x: months.length ? MARGIN + half + 6 : MARGIN,
-        width: months.length ? half : CONTENT_W,
-        title: l("weeklyCash", lang),
-        xLabels: history.map((h) => h.date.slice(5)),
-        lines: [{ label: t("cash", lang), values: history.map((h) => h.balance), color: C.teal }],
-        lang,
-      });
-    }
-    y = Math.max(leftEnd, rightEnd) + 2;
-    if (projection.length) {
-      y = ensureSpace(doc, y, 70);
-      y = drawChart(doc, y, {
-        height: 60,
-        title: t("cashProjection", lang),
-        xLabels: projection.map((p) => `W${p.week}`),
-        lines: [
-          { label: l("balance", lang), values: projection.map((p) => p.projected_balance), color: C.teal },
-        ],
-        bars: [
-          { label: l("inflow", lang), values: projection.map((p) => p.sales_inflow), color: C.inflow },
-          { label: l("outflow", lang), values: projection.map((p) => -p.purchase_outflow), color: C.outflow },
-        ],
-        lang,
-      });
-      y = bodyText(doc, l("forecastNote", lang), y, { size: 7.5, color: C.muted });
-      if (!data.cash) y = projectionTable(doc, y, projection, lang);
-    }
-  }
+  y = cashChartsSection(doc, y, {
+    months: data.monthly?.months ?? [],
+    history: summary?.balance_history || data.cash?.balance_history || [],
+    projection,
+    lang,
+    withTable: !data.cash,
+  });
 
   // What the forecast leaves out
   if (summary?.leaves_out_heading && summary.what_this_forecast_leaves_out?.length) {
@@ -1239,33 +1351,10 @@ export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF 
     if (!shown.size) y = bodyText(doc, t("exportPdfArtifactsNote", lang), y, { size: 8, color: C.muted });
   }
 
-  // Running header + footer on every page
-  const pageCount = doc.getNumberOfPages();
-  for (let i = 1; i <= pageCount; i++) {
-    doc.setPage(i);
-    const h = pageH(doc);
-    if (i > 1) {
-      doc.setFillColor(...C.deep);
-      doc.rect(0, 0, PAGE_W, 9, "F");
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(7.5);
-      doc.setTextColor(...C.gold);
-      doc.text("PAYLOQ", MARGIN, 5.8);
-      doc.setFont("helvetica", "normal");
-      doc.setTextColor(220, 232, 229);
-      doc.text(`${t("exportPdfTitle", lang)} #${run.id}${scenarioName ? ` · ${scenarioName}` : ""}`, PAGE_W - MARGIN, 5.8, {
-        align: "right",
-      });
-    }
-    doc.setDrawColor(...C.line);
-    doc.setLineWidth(0.2);
-    doc.line(MARGIN, h - 10, PAGE_W - MARGIN, h - 10);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7);
-    doc.setTextColor(...C.muted);
-    doc.text(`PayLoq · run #${run.id}`, MARGIN, h - 6);
-    doc.text(`${i} / ${pageCount}`, PAGE_W - MARGIN, h - 6, { align: "right" });
-  }
+  drawPageChrome(doc, {
+    header: `${t("exportPdfTitle", lang)} #${run.id}${scenarioName ? ` · ${scenarioName}` : ""}`,
+    footer: `PayLoq · run #${run.id}`,
+  });
 
   return doc;
 }

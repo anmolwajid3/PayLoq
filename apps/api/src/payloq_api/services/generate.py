@@ -132,6 +132,8 @@ def execute_preset(
     compare: bool = True,
     compare_models: list[str] | None = None,
     language: str = "fi",
+    input_json: dict[str, Any] | None = None,
+    changes: list[dict[str, Any]] | None = None,
     ollama_host: str | None = None,
 ) -> GenerationRun:
     from payloq_llm.defaults import DEFAULT_OLLAMA_HOST
@@ -174,7 +176,8 @@ def execute_preset(
 
     try:
         _progress(15, "generate", "Building preset pack (code)…", "Rakennetaan valmista pakettia…")
-        inp = GeneratorInput.model_validate(scenario.input_json)
+        # User changes (seed aside) arrive as a changed copy of the preset's input.
+        inp = GeneratorInput.model_validate(input_json or scenario.input_json)
         if inp.options.scenario_id is None:
             inp.options.scenario_id = scenario.slug
         outcome = run_generation(
@@ -191,6 +194,8 @@ def execute_preset(
         run.seed = outcome.seed_used
         if pack is not None:
             run.pack_summary = _pack_summary(pack)
+            if changes:
+                run.pack_summary = {**run.pack_summary, "changes": changes}
         if outcome.test_only_broken:
             run.status = "ok"
             run.validation_ok = False
@@ -274,6 +279,8 @@ def run_preset(
     compare: bool = False,
     compare_models: list[str] | None = None,
     language: str = "fi",
+    input_json: dict[str, Any] | None = None,
+    changes: list[dict[str, Any]] | None = None,
     ollama_host: str | None = None,
 ) -> GenerationRun:
     """Synchronous preset generate (tests default compare=False)."""
@@ -289,6 +296,8 @@ def run_preset(
         compare_models=compare_models,
         language=language,
         ollama_host=ollama_host,
+        input_json=input_json,
+        changes=changes,
     )
 
 
@@ -301,6 +310,8 @@ def execute_preset_job(
     compare: bool = True,
     compare_models: list[str] | None = None,
     language: str = "fi",
+    input_json: dict[str, Any] | None = None,
+    changes: list[dict[str, Any]] | None = None,
     ollama_host: str | None = None,
 ) -> None:
     from payloq_api.config import get_settings
@@ -323,6 +334,8 @@ def execute_preset_job(
             compare_models=compare_models,
             language=language,
             ollama_host=ollama_host,
+            input_json=input_json,
+            changes=changes,
         )
 
 

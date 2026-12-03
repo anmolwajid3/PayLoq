@@ -51,6 +51,7 @@ from payloq_api.services.generate import (
     run_preset,
 )
 from payloq_api.services.model_compare import load_comparison
+from payloq_api.services.preset_overrides import OverrideError, apply_overrides
 from payloq_api.services.progress import load_progress
 
 router = APIRouter(tags=["runs"])
@@ -260,12 +261,26 @@ def generate_preset(
 
 
 def _generate_preset(body, background_tasks, session, settings, scenario) -> RunOut:
+    input_json, changes = None, []
+    if body.overrides:
+        try:
+            input_json, changes = apply_overrides(
+                scenario.input_json,
+                body.overrides,
+                scale_money_to_size=body.scale_money_to_size,
+            )
+        except OverrideError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if not changes:
+            input_json = None
     kwargs = dict(
         seed=body.seed,
         write_xlsx=body.write_xlsx,
         compare=body.compare,
         compare_models=body.compare_models,
         language=body.language,
+        input_json=input_json,
+        changes=changes,
     )
     if body.background:
         run = create_preset_run(

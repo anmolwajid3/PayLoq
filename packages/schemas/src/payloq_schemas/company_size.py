@@ -153,3 +153,37 @@ def scale_defaults_for_size(canonical: str) -> dict[str, Any]:
         "cash_mult": _BAND_CASH_MULT[band],
         "invest_mult": _BAND_INVEST_MULT[band],
     }
+
+
+def size_revenue_scale(old: Any, new: Any) -> float:
+    """How much bigger the money figures of a ``new``-sized company are than an ``old`` one.
+
+    Uses the same revenue bands as the generator's defaults. 1.0 when both fall in the
+    same band (for example 12 employees and "small").
+    """
+    old_band = loose_size_band(old)
+    new_band = loose_size_band(new)
+    return _BAND_REVENUE_EUR[new_band] / _BAND_REVENUE_EUR[old_band]
+
+
+_SIZE_WORD = re.compile(r"[a-zäö]+|\d+", re.IGNORECASE)
+
+
+def loose_size_band(value: Any) -> SizeBand:
+    """Band of a size written loosely, e.g. "small (revenue about 2.3 M EUR / year)".
+
+    Tries the strict parser first, then the first size word or employee count in the
+    text. Text with neither counts as small, like ``size_band``.
+    """
+    try:
+        return size_band(parse_company_size(value))
+    except ValueError:
+        pass
+    for token in _SIZE_WORD.findall(str(value or "")):
+        label = _LABEL_ALIASES.get(token.casefold())
+        if label is not None:
+            return label  # type: ignore[return-value]
+    match = re.search(r"(\d{1,6})\s*(?:employees?|työntekijää|henkilöä)", str(value or ""), re.IGNORECASE)
+    if match:
+        return size_band(f"{match.group(1)} employees")
+    return "small"

@@ -896,3 +896,76 @@ def test_withheld_question_keeps_the_draft_for_review(
     assert item["status"] == "withheld"
     assert item["answer"] is None
     assert item["withheld_draft"] == "Cash is 1 EUR."
+
+
+def test_preset_can_be_generated_with_user_changes(client: TestClient):
+    headers = _headers(client)
+    outcome = client.get("/api/scenarios/good/outcome", headers=headers).json()
+    fields = {f["path"]: f for f in outcome["editable_fields"]}
+    assert "options.company_size" in fields and "options.months" in fields
+    start = fields["parameters_from_language_model.monthly_revenue_start_eur"]["value"]
+    assert start == 205000
+
+    body = {
+        "scenario_slug": "good",
+        "seed": 7,
+        "compare": False,
+        "overrides": {
+            "parameters_from_language_model.monthly_revenue_start_eur": start * 1.1,
+            "options.months": 9,
+            "parameters_from_language_model.dso_days": "",  # empty means keep
+        },
+    }
+    run = client.post("/api/generate/preset", headers=headers, json=body)
+    assert run.status_code == 200, run.text
+    run = run.json()
+    changes = run["pack_summary"]["changes"]
+    assert {c["path"] for c in changes} == {
+        "parameters_from_language_model.monthly_revenue_start_eur",
+        "options.months",
+    }
+    used = client.get(f"/api/runs/{run['id']}/artifacts/input.json", headers=headers).json()
+    assert used["options"]["months"] == 9
+    assert used["parameters_from_language_model"]["monthly_revenue_start_eur"] == start * 1.1
+
+    same = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={"scenario_slug": "good", "seed": 7, "compare": False, "overrides": {"options.months": 12}},
+    )
+    assert same.status_code == 200, same.text
+    assert "changes" not in same.json()["pack_summary"]
+
+    for bad in ({"options.nope": 1}, {"parameters_from_language_model.dso_days": "abc"}):
+        res = client.post(
+            "/api/generate/preset",
+            headers=headers,
+            json={"scenario_slug": "good", "compare": False, "overrides": bad},
+        )
+        assert res.status_code == 422, res.text
+
+
+def test_scenario_outcome_preview_with_changes(client: TestClient):
+    headers = _headers(client)
+    res = client.post(
+        "/api/scenarios/good/outcome",
+        headers=headers,
+        json={
+            "seed": 3,
+            "overrides": {"options.company_size": "large"},
+            "scale_money_to_size": True,
+        },
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    paths = [c["path"] for c in body["changes"]]
+    assert paths == ["options.company_size", "scale_money_to_size"]
+    assert body["expectations"]
+    fields = {f["path"]: f["value"] for f in body["editable_fields"]}
+    assert fields["options.company_size"] == "large"
+    assert fields["parameters_from_language_model.monthly_revenue_start_eur"] > 205000
+
+    bad = client.post(
+        "/api/scenarios/good/outcome", headers=headers, json={"overrides": {"x.y": 1}}
+    )
+    assert bad.status_code == 422

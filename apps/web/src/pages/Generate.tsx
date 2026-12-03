@@ -10,6 +10,17 @@ const FI_DESC_PLACEHOLDER =
 const EN_DESC_PLACEHOLDER =
   "Small machine shop; cash is critical within three weeks.";
 
+const FI_EXAMPLES = [
+  "Pieni leipomo, myynti kasvaa tasaisesti ja kassa on vahva.",
+  "Keskikokoinen konepaja, asiakkaat maksavat myöhässä ja kassa hupenee.",
+  "Hotelli, jonka myynti on kausiluonteista; kassa on tiukoilla talvella.",
+];
+const EN_EXAMPLES = [
+  "Small bakery; sales grow steadily and cash is strong.",
+  "Medium machine shop; customers pay late and cash is running down.",
+  "Seasonal hotel; cash gets tight over the winter.",
+];
+
 type SizeChoice = "small" | "medium" | "large" | "custom";
 
 function sizeChoiceFor(value: string): SizeChoice {
@@ -145,139 +156,228 @@ export function GeneratePage() {
   }
 
   const descPlaceholder = language === "en" ? EN_DESC_PLACEHOLDER : FI_DESC_PLACEHOLDER;
+  const examples = language === "en" ? EN_EXAMPLES : FI_EXAMPLES;
+  const modelReady = !loadingModels && modelsAvailable && models.length > 0;
+  const sizeLabel =
+    sizeChoice === "custom"
+      ? `${customSize.trim() || "—"} ${t("employeeCount", lang).toLowerCase()}`
+      : t(sizeChoice === "small" ? "sizeSmall" : sizeChoice === "medium" ? "sizeMedium" : "sizeLarge", lang);
 
   return (
-    <div>
+    <div className="gen-page">
       <div className="section-head">
         <div>
+          <p className="eyebrow">{t("generate", lang)}</p>
           <h1>{t("fromText", lang)}</h1>
           <p className="muted">{t("fromTextHint", lang)}</p>
         </div>
       </div>
       {error && <div className="error-banner">{error}</div>}
-      <form className="form" onSubmit={onSubmit}>
-        <label>
-          {t("description", lang)}
-          <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={descPlaceholder}
-            required
-          />
-          <span className="field-hint">{t("descriptionHint", lang)}</span>
-        </label>
-        <label>
-          {t("ollamaModel", lang)}
-          <select
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            aria-label={t("ollamaModel", lang)}
-            disabled={loadingModels || models.length === 0}
-            required
-          >
-            {models.length === 0 ? (
-              <option value="">{t("noModels", lang)}</option>
-            ) : (
-              models.map((m) => (
-                <option key={m.name} value={m.name}>
-                  {m.name}
-                  {m.parameter_size ? ` (${m.parameter_size})` : ""}
-                </option>
-              ))
+
+      <div className="gen-layout">
+        <form className="form gen-form" onSubmit={onSubmit}>
+          <section className="panel gen-step">
+            <header className="gen-step-head">
+              <span className="gen-step-no">1</span>
+              <h3>{t("genStepDescribe", lang)}</h3>
+            </header>
+            <label>
+              <span className="sr-only">{t("description", lang)}</span>
+              <textarea
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={descPlaceholder}
+                aria-label={t("description", lang)}
+                rows={6}
+                required
+              />
+            </label>
+            <div className="gen-desc-foot">
+              <span className="field-hint">{t("descriptionHint", lang)}</span>
+              <span className="field-hint gen-count">{text.trim().length}</span>
+            </div>
+            <div className="gen-examples" aria-label={t("genExamples", lang)}>
+              <span className="field-hint">{t("genExamples", lang)}:</span>
+              {examples.map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  className="chip-button"
+                  onClick={() => setText(example)}
+                  title={example}
+                >
+                  {example.length > 48 ? `${example.slice(0, 46)}…` : example}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="panel gen-step">
+            <header className="gen-step-head">
+              <span className="gen-step-no">2</span>
+              <h3>{t("genStepModel", lang)}</h3>
+              <span className={`gen-status ${loadingModels ? "is-wait" : modelReady ? "is-ok" : "is-bad"}`}>
+                {loadingModels
+                  ? t("loading", lang)
+                  : modelReady
+                    ? t("genModelReady", lang).replace("{count}", String(models.length))
+                    : t("ollamaUnavailable", lang)}
+              </span>
+            </header>
+            <label>
+              <span className="sr-only">{t("ollamaModel", lang)}</span>
+              <select
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                aria-label={t("ollamaModel", lang)}
+                disabled={loadingModels || models.length === 0}
+                required
+              >
+                {models.length === 0 ? (
+                  <option value="">{t("noModels", lang)}</option>
+                ) : (
+                  models.map((m) => (
+                    <option key={m.name} value={m.name}>
+                      {m.name}
+                      {m.parameter_size ? ` (${m.parameter_size})` : ""}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            <span className="field-hint">{t("llmHint", lang)}</span>
+            {!loadingModels && !modelReady && (
+              <div className="gen-model-help">
+                {modelsError && <code className="gen-model-error">{modelsError}</code>}
+                {recommended.length > 0 && (
+                  <p className="field-hint">
+                    {t("pullHint", lang)}: <code>{recommended.slice(0, 3).join(", ")}</code>
+                  </p>
+                )}
+              </div>
             )}
-          </select>
-          <span className="field-hint">{t("llmHint", lang)}</span>
-          {!loadingModels && (!modelsAvailable || models.length === 0) && (
-            <span className="field-hint warn-hint">
-              {modelsError
-                ? `${t("ollamaUnavailable", lang)}: ${modelsError}`
-                : t("ollamaUnavailable", lang)}
-              {recommended.length > 0 && (
-                <>
-                  {" "}
-                  {t("pullHint", lang)}:{" "}
-                  <code>{recommended.slice(0, 3).join(", ")}</code>
-                </>
+          </section>
+
+          <section className="panel gen-step">
+            <header className="gen-step-head">
+              <span className="gen-step-no">3</span>
+              <h3>{t("genStepPack", lang)}</h3>
+            </header>
+            <p className="field-hint gen-step-lead">{t("packSectionHint", lang)}</p>
+            <div className="form-grid gen-fields">
+              <label>
+                {t("language", lang)}
+                <div className="segmented" role="group" aria-label={t("language", lang)}>
+                  {(["fi", "en"] as const).map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      className={language === code ? "is-active" : ""}
+                      aria-pressed={language === code}
+                      onClick={() => setLanguage(code)}
+                    >
+                      {code.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </label>
+              <label>
+                {t("industry", lang)}
+                <input
+                  value={industry}
+                  onChange={(e) => setIndustry(e.target.value)}
+                  placeholder="e.g. metal workshop, bakery, hotel"
+                />
+                <span className="field-hint">{t("industryHint", lang)}</span>
+              </label>
+              <label>
+                {t("companySize", lang)}
+                <select
+                  value={sizeChoice}
+                  aria-label={t("companySize", lang)}
+                  onChange={(e) => setSizeChoice(e.target.value as SizeChoice)}
+                >
+                  <option value="small">{t("sizeSmall", lang)}</option>
+                  <option value="medium">{t("sizeMedium", lang)}</option>
+                  <option value="large">{t("sizeLarge", lang)}</option>
+                  <option value="custom">{t("sizeCustom", lang)}</option>
+                </select>
+                <span className="field-hint">{t("companySizeHint", lang)}</span>
+              </label>
+              {sizeChoice === "custom" && (
+                <label>
+                  {t("employeeCount", lang)}
+                  <input
+                    value={customSize}
+                    onChange={(e) => setCustomSize(e.target.value)}
+                    inputMode="numeric"
+                    aria-label={t("employeeCount", lang)}
+                    required
+                  />
+                </label>
               )}
-            </span>
-          )}
-        </label>
-        <p className="field-hint">{t("packSectionHint", lang)}</p>
-        <div className="form-grid">
-        <label>
-          {t("language", lang)}
-          <select value={language} onChange={(e) => setLanguage(e.target.value as "fi" | "en")}>
-            <option value="fi">FI</option>
-            <option value="en">EN</option>
-          </select>
-        </label>
-        <label>
-          {t("industry", lang)}
-          <input
-            value={industry}
-            onChange={(e) => setIndustry(e.target.value)}
-            placeholder="e.g. metal workshop, bakery, hotel"
-          />
-          <span className="field-hint">{t("industryHint", lang)}</span>
-        </label>
-        <label>
-          {t("companySize", lang)}
-          <select
-            value={sizeChoice}
-            aria-label={t("companySize", lang)}
-            onChange={(e) => setSizeChoice(e.target.value as SizeChoice)}
-          >
-            <option value="small">{t("sizeSmall", lang)}</option>
-            <option value="medium">{t("sizeMedium", lang)}</option>
-            <option value="large">{t("sizeLarge", lang)}</option>
-            <option value="custom">{t("sizeCustom", lang)}</option>
-          </select>
-          <span className="field-hint">{t("companySizeHint", lang)}</span>
-        </label>
-        {sizeChoice === "custom" && (
-          <label>
-            {t("employeeCount", lang)}
-            <input
-              value={customSize}
-              onChange={(e) => setCustomSize(e.target.value)}
-              inputMode="numeric"
-              aria-label={t("employeeCount", lang)}
-              required
-            />
-          </label>
-        )}
-        <label>
-          {t("months", lang)}
-          <input
-            type="number"
-            min={1}
-            max={60}
-            step={1}
-            value={months}
-            onChange={(e) => setMonths(Number(e.target.value))}
-          />
-          <span className="field-hint">{t("monthsHint", lang)}</span>
-        </label>
-        <label>
-          {t("seed", lang)}
-          <input
-            type="text"
-            inputMode="numeric"
-            value={seedText}
-            onChange={(e) => setSeedText(e.target.value)}
-            aria-label={t("seed", lang)}
-          />
-          <span className="field-hint">{t("seedHint", lang)}</span>
-        </label>
-        </div>
-        <button
-          className="btn btn-primary"
-          type="submit"
-          disabled={busy || !text.trim() || !model || models.length === 0 || !companySize.trim()}
-        >
-          {busy ? t("startingBackground", lang) : t("runGenerate", lang)}
-        </button>
-      </form>
+              <label>
+                {t("months", lang)}
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  step={1}
+                  value={months}
+                  onChange={(e) => setMonths(Number(e.target.value))}
+                />
+                <span className="field-hint">{t("monthsHint", lang)}</span>
+              </label>
+              <label>
+                {t("seed", lang)}
+                <span className="gen-input">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={seedText}
+                    onChange={(e) => setSeedText(e.target.value)}
+                    aria-label={t("seed", lang)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-small"
+                    title={t("genRandomSeed", lang)}
+                    aria-label={t("genRandomSeed", lang)}
+                    onClick={() => setSeedText(String(Math.floor(Math.random() * 100000)))}
+                  >
+                    🎲
+                  </button>
+                </span>
+                <span className="field-hint">{t("seedHint", lang)}</span>
+              </label>
+            </div>
+          </section>
+
+          <div className="gen-submit">
+            <p className="muted small">
+              {[language.toUpperCase(), sizeLabel, `${months} ${t("monthsShort", lang)}`, `${t("seed", lang)} ${seedText || "—"}`].join(" · ")}
+            </p>
+            <button
+              className="btn btn-primary"
+              type="submit"
+              disabled={busy || !text.trim() || !model || models.length === 0 || !companySize.trim()}
+            >
+              {busy ? t("startingBackground", lang) : t("runGenerate", lang)}
+            </button>
+          </div>
+        </form>
+
+        <aside className="panel gen-aside" aria-label={t("genHowTitle", lang)}>
+          <h3>{t("genHowTitle", lang)}</h3>
+          <ol className="gen-how">
+            <li>{t("genHow1", lang)}</li>
+            <li>{t("genHow2", lang)}</li>
+            <li>{t("genHow3", lang)}</li>
+            <li>{t("genHow4", lang)}</li>
+          </ol>
+          <p className="field-hint">{t("genHowPresets", lang)}</p>
+        </aside>
+      </div>
     </div>
   );
 }

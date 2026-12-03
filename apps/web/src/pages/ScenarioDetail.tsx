@@ -4,7 +4,9 @@ import * as api from "../api";
 import type { Run, Scenario, ScenarioOutcome } from "../api";
 import { useAuth } from "../auth";
 import { ArtifactViewer } from "../components/ArtifactViewer";
+import { GenerateDialog } from "../components/GenerateDialog";
 import { MonthCashChart, ProjectionChart } from "../components/CashChart";
+import { IconPdf } from "../components/icons";
 import { t, type Lang } from "../i18n";
 import { fmtEur, fmtNum } from "../lib/format";
 
@@ -169,6 +171,7 @@ export function ScenarioDetailPage() {
   const [latest, setLatest] = useState<Run | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
 
   useEffect(() => {
     api
@@ -187,16 +190,14 @@ export function ScenarioDetailPage() {
       .catch(() => setLatest(null));
   }, [slug]);
 
-  async function onGenerate() {
+  /** The same PDF the Runs page makes, for this scenario's latest pack. */
+  async function onPdf() {
+    if (!latest) return;
     setBusy(true);
     setError(null);
     try {
-      const run = await api.generatePreset(slug, {
-        language: lang,
-        compare: false,
-        background: true,
-      });
-      navigate(`/runs/${run.id}`);
+      const { exportRunPdf } = await import("../lib/exportRunPdf");
+      await exportRunPdf(latest, lang);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error");
     } finally {
@@ -248,19 +249,37 @@ export function ScenarioDetailPage() {
                 className="btn btn-primary"
                 type="button"
                 disabled={busy}
-                onClick={onGenerate}
+                onClick={() => setDialogOpen(true)}
               >
-                {busy ? t("startingBackground", lang) : t("generatePreset", lang)}
+                {latest ? t("regenerate", lang) : t("generatePreset", lang)}
               </button>
               {latest ? (
-                <Link className="btn btn-ghost" to={`/runs/${latest.id}`}>
-                  {t("latestPack", lang)}: Run #{latest.id}
-                </Link>
+                <>
+                  <Link className="btn btn-ghost" to={`/runs/${latest.id}`}>
+                    {t("latestPack", lang)}: Run #{latest.id}
+                  </Link>
+                  <button className="btn btn-ghost" type="button" disabled={busy} onClick={onPdf}>
+                    <IconPdf />
+                    {busy ? t("exportPdfBusy", lang) : t("exportPdf", lang)}
+                  </button>
+                </>
               ) : (
                 <span className="muted">{t("noPackYet", lang)}</span>
               )}
             </div>
           </div>
+
+          {dialogOpen && (
+            <GenerateDialog
+              slug={slug}
+              title={lang === "fi" ? scenario.title_fi : scenario.title_en}
+              lang={lang}
+              regenerate={Boolean(latest)}
+              defaultSeed={latest?.seed}
+              onClose={() => setDialogOpen(false)}
+              onStarted={(run) => navigate(`/runs/${run.id}`)}
+            />
+          )}
 
           <section className="panel" aria-labelledby="outcome-title">
             <h3 id="outcome-title">{t("howItBehaves", lang)}</h3>

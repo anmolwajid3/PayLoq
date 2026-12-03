@@ -7,6 +7,7 @@ import { ArtifactViewer } from "../components/ArtifactViewer";
 import { BalanceHistoryChart, ProjectionChart } from "../components/CashChart";
 import { ChatDemo } from "../components/ChatDemo";
 import { SoftWarnings, ValidationPanel } from "../components/SoftWarnings";
+import { changeLabel, formatChangeValue } from "../lib/runChanges";
 import { fmtEur } from "../lib/format";
 import { resolveFieldSummary } from "../lib/fieldSummary";
 import { formatLlmLabel } from "../lib/llmLabel";
@@ -401,6 +402,32 @@ export function RunDetailPage() {
               <div className="panel">
                 <h3>{t("fromTextLabel", lang)}</h3>
                 <p className="quote-text">{run.from_text}</p>
+              </div>
+            )}
+
+            {summary?.changes && summary.changes.length > 0 && (
+              <div className="panel">
+                <h3>{t("changesBeforeGenerating", lang)}</h3>
+                <div className="table-wrap">
+                  <table className="data-table compact changes-table">
+                    <thead>
+                      <tr>
+                        <th>{t("changeField", lang)}</th>
+                        <th>{t("changeFrom", lang)}</th>
+                        <th>{t("changeTo", lang)}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {summary.changes.map((c) => (
+                        <tr key={c.path}>
+                          <td>{changeLabel(c, lang)}</td>
+                          <td className="muted">{formatChangeValue(c, c.from, lang)}</td>
+                          <td>{formatChangeValue(c, c.to, lang)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 

@@ -73,6 +73,8 @@ export type Run = {
       message?: string;
     }[];
     leaves_out_heading?: string;
+    /** What the user changed in a ready-made scenario before generating it. */
+    changes?: RunChange[];
     what_this_forecast_leaves_out?: string[];
     assumed_values?: { field: string; value: unknown; source: string }[];
     reference_only?: { field: string; value: unknown; label: string }[];
@@ -334,10 +336,45 @@ export type ScenarioOutcome = {
     display_fi?: string;
     source?: string | null;
   }[];
+  /** Fields a user may change before generating, with the value used here. */
+  editable_fields?: EditableField[];
+  /** Only on a preview: what the user's changes did to the scenario's input. */
+  changes?: RunChange[];
 };
+
+export type EditableField = {
+  path: string;
+  format: "eur" | "percent" | "days" | "text" | "months" | string;
+  label_en: string;
+  label_fi: string;
+  value: unknown;
+};
+
+export type RunChange = {
+  path: string;
+  label: { en: string; fi: string };
+  /** eur, percent, days, text, months, or factor (money scaled to a new size). */
+  format?: string;
+  from: unknown;
+  to: unknown;
+};
+
+/** Changes keyed by ``EditableField.path``; empty values mean "keep". */
+export type ScenarioOverrides = Record<string, string | number>;
 
 export async function getScenarioOutcome(slug: string) {
   return request<ScenarioOutcome>(`/api/scenarios/${encodeURIComponent(slug)}/outcome`);
+}
+
+/** How the scenario would behave with the given seed and changes (nothing is saved). */
+export async function previewScenarioOutcome(
+  slug: string,
+  body: { seed: number; overrides: ScenarioOverrides; scale_money_to_size: boolean },
+) {
+  return request<ScenarioOutcome>(`/api/scenarios/${encodeURIComponent(slug)}/outcome`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }
 
 export type RunListQuery = {
@@ -398,6 +435,8 @@ export async function generatePreset(
     compare?: boolean;
     compare_models?: string[];
     background?: boolean;
+    overrides?: ScenarioOverrides;
+    scale_money_to_size?: boolean;
   },
 ) {
   return request<Run>("/api/generate/preset", {
@@ -410,6 +449,8 @@ export async function generatePreset(
       compare: opts?.compare ?? true,
       compare_models: opts?.compare_models,
       background: opts?.background ?? true,
+      overrides: opts?.overrides,
+      scale_money_to_size: opts?.scale_money_to_size ?? false,
     }),
   });
 }

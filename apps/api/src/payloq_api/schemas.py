@@ -73,6 +73,17 @@ class GeneratePresetRequest(BaseModel):
             "UI should set true; tests keep false."
         ),
     )
+    overrides: Optional[dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Changes to the preset before it is generated, keyed by the field's place in "
+            "input.json (e.g. options.company_size). Empty values keep the preset value."
+        ),
+    )
+    scale_money_to_size: bool = Field(
+        default=False,
+        description="When company size changes, scale the money figures to the new size.",
+    )
 
 
 class GenerateFromTextRequest(BaseModel):

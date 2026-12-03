@@ -6,15 +6,17 @@ from datetime import datetime, timezone
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from payloq_generator.behaviour_text import describe_behaviour
+from payloq_schemas.models import GeneratorInput
+from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from payloq_api.auth import get_current_user
 from payloq_api.db import get_session
 from payloq_api.models import Scenario, User
 from payloq_api.schemas import ScenarioCreate, ScenarioOut
+from payloq_api.services.preset_overrides import OverrideError, apply_overrides, editable_fields
 from payloq_api.services.scenario_outcome import scenario_outcome
-from payloq_generator.behaviour_text import describe_behaviour
-from payloq_schemas.models import GeneratorInput
 
 router = APIRouter(prefix="/scenarios", tags=["scenarios"])
 
@@ -81,9 +83,57 @@ def get_scenario_outcome(
     if row is None:
         raise HTTPException(status_code=404, detail="Scenario not found")
     try:
-        return scenario_outcome(row.input_json or {}, seed=seed)
+        out = scenario_outcome(row.input_json or {}, seed=seed)
     except Exception as exc:  # a custom row may hold parameters that cannot run
         raise HTTPException(status_code=422, detail=f"Scenario cannot be generated: {exc}") from exc
+    return {**out, "editable_fields": _editable(row.input_json or {})}
+
+
+class OutcomePreview(BaseModel):
+    seed: int = 42
+    overrides: dict[str, Any] = Field(default_factory=dict)
+    scale_money_to_size: bool = False
+
+
+@router.post("/{slug}/outcome")
+def preview_scenario_outcome(
+    slug: str,
+    body: OutcomePreview,
+    _: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> dict[str, Any]:
+    """How the scenario behaves with the user's changes, before anything is generated."""
+    row = session.exec(select(Scenario).where(Scenario.slug == slug)).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Scenario not found")
+    try:
+        changed, changes = apply_overrides(
+            row.input_json or {}, body.overrides, scale_money_to_size=body.scale_money_to_size
+        )
+    except OverrideError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        out = scenario_outcome(changed, seed=body.seed)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Scenario cannot be generated: {exc}") from exc
+    return {**out, "changes": changes, "editable_fields": _editable(changed)}
+
+
+def _editable(input_json: dict[str, Any]) -> list[dict[str, Any]]:
+    """Fields the user may change before generating, with their current values."""
+    rows = []
+    for path, meta in editable_fields().items():
+        section, key = path.split(".", 1)
+        rows.append(
+            {
+                "path": path,
+                "format": meta["format"],
+                "label_en": meta["label"]["en"],
+                "label_fi": meta["label"]["fi"],
+                "value": (input_json.get(section) or {}).get(key),
+            }
+        )
+    return rows
 
 
 @router.post("", response_model=ScenarioOut, status_code=status.HTTP_201_CREATED)

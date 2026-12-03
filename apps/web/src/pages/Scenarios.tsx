@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { jsPDF } from "jspdf";
 import * as api from "../api";
 import type { Run, Scenario } from "../api";
 import { useAuth } from "../auth";
+import { GenerateDialog } from "../components/GenerateDialog";
 import { IconDataset, IconOpen, IconPdf, IconRefresh } from "../components/icons";
 import { t } from "../i18n";
 
@@ -24,50 +24,10 @@ function ClampText({ text, lang }: { text: string; lang: "fi" | "en" }) {
   );
 }
 
-function behaviourText(s: Scenario, lang: "fi" | "en") {
-  if (lang === "fi") return s.behaviour_fi || s.description_fi;
-  return s.behaviour_en || s.description_en;
-}
-
 /** The scenario's own plain description; the rule-based behaviour text is the fallback. */
 function descriptionText(s: Scenario, lang: "fi" | "en") {
   if (lang === "fi") return s.description_fi || s.behaviour_fi;
   return s.description_en || s.behaviour_en;
-}
-
-function exportScenarioPdf(s: Scenario, lang: "fi" | "en") {
-  const doc = new jsPDF({ unit: "mm", format: "a4" });
-  const margin = 14;
-  const maxW = 210 - margin * 2;
-  let y = margin;
-  const write = (text: string, bold = false, size = 10) => {
-    doc.setFont("helvetica", bold ? "bold" : "normal");
-    doc.setFontSize(size);
-    const lines = doc.splitTextToSize(text || "—", maxW) as string[];
-    for (const line of lines) {
-      if (y > 280) {
-        doc.addPage();
-        y = margin;
-      }
-      doc.text(line, margin, y);
-      y += size * 0.45;
-    }
-    y += 2;
-  };
-  const title = lang === "fi" ? s.title_fi : s.title_en;
-  write("PayLoq", true, 16);
-  write(title, true, 13);
-  write(`slug: ${s.slug}${s.is_preset ? " · preset" : ""}`, false, 9);
-  write(t("description", lang), true, 11);
-  write(descriptionText(s, lang), false, 9);
-  write(t("behaviour", lang), true, 11);
-  if (s.behaviour_profile) write(`behaviour: ${s.behaviour_profile}`, false, 9);
-  write(behaviourText(s, lang), false, 9);
-  write("FI", true, 10);
-  write(behaviourText(s, "fi"), false, 8);
-  write("EN", true, 10);
-  write(behaviourText(s, "en"), false, 8);
-  doc.save(`payloq-scenario-${s.slug}.pdf`);
 }
 
 export function ScenariosPage() {
@@ -76,6 +36,7 @@ export function ScenariosPage() {
   const [rows, setRows] = useState<Scenario[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busySlug, setBusySlug] = useState<string | null>(null);
+  const [dialogFor, setDialogFor] = useState<Scenario | null>(null);
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<"all" | "preset" | "custom">("all");
   const [page, setPage] = useState(1);
@@ -141,17 +102,15 @@ export function ScenariosPage() {
     setPage(1);
   }, [q, kind]);
 
-  async function onGenerate(s: Scenario) {
-    if (latestRun[s.slug] && !window.confirm(t("regenerateConfirm", lang))) return;
+  /** The PDF is the same one the Runs page makes, for this scenario's latest pack. */
+  async function onPdf(s: Scenario) {
+    const run = latestRun[s.slug];
+    if (!run) return;
     setBusySlug(s.slug);
     setError(null);
     try {
-      const run = await api.generatePreset(s.slug, {
-        language: lang,
-        compare: false,
-        background: true,
-      });
-      navigate(`/runs/${run.id}`);
+      const { exportRunPdf } = await import("../lib/exportRunPdf");
+      await exportRunPdf(run, lang);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error");
     } finally {
@@ -257,22 +216,20 @@ export function ScenariosPage() {
                           type="button"
                           className="btn btn-ghost btn-small"
                           disabled={busySlug === s.slug}
-                          onClick={() => onGenerate(s)}
+                          onClick={() => setDialogFor(s)}
                         >
                           <IconRefresh />
-                          {busySlug === s.slug
-                            ? t("startingBackground", lang)
-                            : cached
-                              ? t("regenerate", lang)
-                              : t("generatePreset", lang)}
+                          {cached ? t("regenerate", lang) : t("generatePreset", lang)}
                         </button>
                         <button
                           type="button"
                           className="btn btn-ghost btn-small"
-                          onClick={() => exportScenarioPdf(s, lang)}
+                          disabled={!cached || busySlug === s.slug}
+                          title={cached ? `#${cached.id}` : t("scenarioPdfNoRun", lang)}
+                          onClick={() => onPdf(s)}
                         >
                           <IconPdf />
-                          {t("exportPdf", lang)}
+                          {busySlug === s.slug ? t("exportPdfBusy", lang) : t("exportPdf", lang)}
                         </button>
                       </div>
                     </td>
@@ -282,6 +239,18 @@ export function ScenariosPage() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {dialogFor && (
+        <GenerateDialog
+          slug={dialogFor.slug}
+          title={lang === "fi" ? dialogFor.title_fi : dialogFor.title_en}
+          lang={lang}
+          regenerate={Boolean(latestRun[dialogFor.slug])}
+          defaultSeed={latestRun[dialogFor.slug]?.seed}
+          onClose={() => setDialogFor(null)}
+          onStarted={(run) => navigate(`/runs/${run.id}`)}
+        />
       )}
 
       {pageCount > 1 && (
