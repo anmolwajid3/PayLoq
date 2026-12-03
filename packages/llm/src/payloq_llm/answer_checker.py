@@ -17,14 +17,21 @@ _WEEK_LABEL = re.compile(
     re.IGNORECASE,
 )
 # Thousands groups before a single decimal, so 1,300,000 stays one value.
+# A sign may be a hyphen or a unicode minus, with a space, or trailing (1 234,56-).
 _NUMBER = re.compile(
-    r"[-+]?(?:"
+    r"[-+\u2212\u2013]?\s*(?:"
     r"\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?"
     r"|\d{1,3}(?:\.\d{3})+(?:,\d+)?"
     r"|\d{1,3}(?:,\d{3})+(?:\.\d+)?"
     r"|\d+[.,]\d+"
     r"|\d+"
-    r")"
+    r")(?:\s*[-+\u2212\u2013](?!\d))?"
+)
+_LOWEST_WORD = re.compile(r"\b(lowest|alin|pienin|matalin)\b", re.IGNORECASE)
+_HISTORY_WORD = re.compile(r"\b(history|historia|kassahistoria)\b", re.IGNORECASE)
+_PROJECTION_WORD = re.compile(
+    r"\b(projection|projected|ennuste|ennustettu)\b",
+    re.IGNORECASE,
 )
 _INCOMPLETE_WEEK_TABLE = "The week table is incomplete."
 _BALANCE_WORD = re.compile(r"\b(balances?|saldo)\b", re.IGNORECASE)
@@ -48,27 +55,32 @@ class AnswerRejected(Exception):
         super().__init__("; ".join(self.problems))
 
 
+def _normalize_signs(text: str) -> str:
+    return text.replace("\u2212", "-").replace("\u2013", "-").replace("\u2014", "-")
+
+
 def _parse_number(raw: str) -> float | None:
     """One value for a comma decimal and a point decimal.
 
     ``1,5`` and ``1.5`` match. ``1.234,56`` and ``1,234.56`` match.
     ``210.000`` and ``1,300,000`` are grouped thousands.
+    A leading or trailing minus, including a unicode minus and a space after
+    the sign, is negative.
     """
     if raw is None:
         return None
-    token = (
-        str(raw)
-        .strip()
-        .replace("\u00a0", "")
-        .replace("\u202f", "")
-        .replace(" ", "")
-    )
+    token = _normalize_signs(str(raw)).strip()
+    token = token.replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
     if not token:
         return None
     sign = 1.0
     if token[0] in "+-":
         sign = -1.0 if token[0] == "-" else 1.0
         token = token[1:]
+    if token.endswith(("-", "+")):
+        if token.endswith("-"):
+            sign = -1.0
+        token = token[:-1]
     if not token or re.fullmatch(r"\d+(?:[.,]\d+)*", token) is None:
         return None
     if "," in token and "." in token:
@@ -133,8 +145,9 @@ def numbers_outside_dates(text: str) -> list[float]:
 
     ISO dates and day.month.year dates are ignored. A bare year and a week
     number next to week or viikko are ignored. A thousands group is one value.
+    Spaces, a leading minus, and a trailing minus stay part of that value.
     """
-    masked = _mask_dates_years_and_weeks(text or "")
+    masked = _mask_dates_years_and_weeks(_normalize_signs(text or ""))
     found: list[float] = []
     for match in _NUMBER.finditer(masked):
         value = _parse_number(match.group(0))
@@ -180,6 +193,49 @@ def _tokens_in_figures(figures: dict[str, Any]) -> set[str]:
     return tokens
 
 
+def _has_list(figures: dict[str, Any], key: str) -> bool:
+    value = figures.get(key) if isinstance(figures, dict) else None
+    return isinstance(value, list) and len(value) > 0
+
+
+def _source_rows(figures: dict[str, Any], *keys: str) -> list[Any]:
+    for key in keys:
+        rows = figures.get(key)
+        if isinstance(rows, list) and rows:
+            return rows
+    return []
+
+
+def _coerce_week_row(row: Any) -> dict[str, Any] | None:
+    """One date and balance. Projection rows use week_end and projected_balance."""
+    if not isinstance(row, dict):
+        return None
+    date = row.get("date")
+    if date is None or not str(date).strip():
+        date = row.get("week_end")
+    if date is None or not str(date).strip():
+        return None
+    balance = None
+    for key in ("balance", "projected_balance"):
+        if key not in row or row.get(key) is None:
+            continue
+        try:
+            balance = float(row[key])
+        except (TypeError, ValueError):
+            return None
+        break
+    if balance is None:
+        return None
+    item: dict[str, Any] = {"date": str(date), "balance": balance}
+    if row.get("week") is not None:
+        item["week"] = row["week"]
+    return item
+
+
+def _normalized_rows(rows: list[Any]) -> list[dict[str, Any]]:
+    return [item for item in (_coerce_week_row(row) for row in rows) if item is not None]
+
+
 def select_week_table(figures: dict[str, Any], question: str) -> list[dict[str, Any]]:
     """One date–balance table for this question. History and projection are not mixed."""
     q = (question or "").lower()
@@ -190,28 +246,16 @@ def select_week_table(figures: dict[str, Any], question: str) -> list[dict[str, 
     projection = any(token in q for token in ("projection", "ennuste"))
     source = figures.get("first_negative_source")
     if negative and source == "projection":
-        rows = figures.get("projection_week_table") or []
+        rows = _source_rows(figures, "projection_from_open_invoices", "projection_week_table")
     elif negative and source == "balance_history":
-        rows = figures.get("history_week_table") or []
+        rows = _source_rows(figures, "balance_history", "history_week_table")
     elif projection:
-        rows = figures.get("projection_week_table") or []
+        rows = _source_rows(figures, "projection_from_open_invoices", "projection_week_table")
     else:
-        rows = figures.get("history_week_table") or []
+        rows = _source_rows(figures, "balance_history", "history_week_table")
     if not rows:
-        rows = figures.get("week_table") or []
-    table: list[dict[str, Any]] = []
-    for row in rows:
-        if not isinstance(row, dict) or "date" not in row or "balance" not in row:
-            continue
-        try:
-            balance = float(row["balance"])
-        except (TypeError, ValueError):
-            continue
-        item: dict[str, Any] = {"date": str(row["date"]), "balance": balance}
-        if row.get("week") is not None:
-            item["week"] = row["week"]
-        table.append(item)
-    return table
+        rows = _source_rows(figures, "week_table", "balance_history", "projection_from_open_invoices")
+    return _normalized_rows(rows)
 
 
 def figures_for_answer(figures: dict[str, Any], question: str) -> dict[str, Any]:
@@ -254,10 +298,16 @@ def _row_balance(row: Any) -> float | None:
 def week_table_status(figures: dict[str, Any]) -> str:
     """``missing``, ``incomplete``, or ``complete`` for the answer's week table.
 
-    A row is complete when it has a date and a numeric balance. Any other row
-    makes the table incomplete. An empty or absent table is missing.
+    ``balance_history`` or ``projection_from_open_invoices`` makes the table
+    complete. Incomplete is only possible when neither of those lists is present.
     """
-    table = figures.get("week_table") if isinstance(figures, dict) else None
+    if not isinstance(figures, dict):
+        return "missing"
+    if _has_list(figures, "balance_history") or _has_list(
+        figures, "projection_from_open_invoices"
+    ):
+        return "complete"
+    table = figures.get("week_table")
     if not isinstance(table, list) or not table:
         return "missing"
     if all(_row_balance(row) is not None for row in table):
@@ -277,23 +327,50 @@ def _date_row_is_incomplete(table: list[Any], date: str) -> bool:
     return False
 
 
-def date_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
-    """E-09: every date stated with a balance is that row of the one week table."""
-    table = figures.get("week_table") or []
-    if not isinstance(table, list):
-        table = []
+def _history_rows(figures: dict[str, Any]) -> list[dict[str, Any]]:
+    """History balances. ``balance_history`` wins and projection rows are not included.
+
+    Without that list, ``week_table`` stays first so a question can still select
+    one table.
+    """
+    if _has_list(figures, "balance_history"):
+        return _normalized_rows(figures["balance_history"])
+    return _normalized_rows(_source_rows(figures, "week_table", "history_week_table"))
+
+
+def _projection_rows(figures: dict[str, Any]) -> list[dict[str, Any]]:
+    return _normalized_rows(
+        _source_rows(figures, "projection_from_open_invoices", "projection_week_table")
+    )
+
+
+def _sentence_uses_projection(sentence: str) -> bool:
+    return _PROJECTION_WORD.search(sentence) is not None and _HISTORY_WORD.search(sentence) is None
+
+
+def _index_rows(rows: list[dict[str, Any]]) -> tuple[dict[str, float], set[float]]:
     by_date: dict[str, float] = {}
     weeks: set[float] = set()
-    for row in table:
-        balance = _row_balance(row)
-        if balance is None or not isinstance(row, dict):
-            continue
-        by_date[str(row["date"])] = balance
+    for row in rows:
+        by_date[str(row["date"])] = float(row["balance"])
         if row.get("week") is not None:
             try:
                 weeks.add(float(row["week"]))
             except (TypeError, ValueError):
                 pass
+    return by_date, weeks
+
+
+def date_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
+    """E-09: every date stated with a balance is that row of the one week table."""
+    has_history = _has_list(figures, "balance_history")
+    has_projection = _has_list(figures, "projection_from_open_invoices")
+    named_lists = has_history or has_projection
+    history = _history_rows(figures)
+    projection = _projection_rows(figures)
+    legacy = figures.get("week_table") or []
+    if not isinstance(legacy, list):
+        legacy = []
     status = week_table_status(figures)
     problems: list[str] = []
     for sentence in _SENTENCE.split(answer or ""):
@@ -301,6 +378,13 @@ def date_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
             continue
         if _CHANGE_WORD.search(sentence):
             continue
+        if _sentence_uses_projection(sentence) and projection:
+            rows = projection
+        elif named_lists:
+            rows = history if has_history else projection
+        else:
+            rows = history
+        by_date, weeks = _index_rows(rows)
         dates = _DATE.findall(sentence)
         amounts = []
         for amount in numbers_outside_dates(sentence):
@@ -313,15 +397,20 @@ def date_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
         if not dates:
             continue
         if not by_date:
-            if status == "incomplete":
+            if named_lists:
+                for date in dates:
+                    problems.append(f"{date} is not a date in the week table.")
+            elif status == "incomplete":
                 _note_incomplete(problems)
             else:
-                problems.append("The answer gives a date and a balance, but there is no week table.")
+                problems.append(
+                    "The answer gives a date and a balance, but there is no week table."
+                )
             continue
         usable: list[str] = []
         for date in dates:
             if date not in by_date:
-                if _date_row_is_incomplete(table, date):
+                if not named_lists and _date_row_is_incomplete(legacy, date):
                     _note_incomplete(problems)
                 else:
                     problems.append(f"{date} is not a date in the week table.")
@@ -337,6 +426,41 @@ def date_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
                 continue
             if not any(within_rounding(amount, by_date[date]) for date in usable):
                 problems.append(f"{amount:.2f} is not the balance of the date in that sentence.")
+    return problems
+
+
+def _lowest_value(rows: list[dict[str, Any]]) -> float | None:
+    if not rows:
+        return None
+    return min(float(row["balance"]) for row in rows)
+
+
+def lowest_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
+    """Lowest history balance is ``balance_history`` only. Projection uses its own list."""
+    history = _normalized_rows(figures.get("balance_history") or [])
+    projection = _normalized_rows(figures.get("projection_from_open_invoices") or [])
+    history_min = _lowest_value(history)
+    projection_min = _lowest_value(projection)
+    problems: list[str] = []
+    for sentence in _SENTENCE.split(answer or ""):
+        if not sentence.strip() or _LOWEST_WORD.search(sentence) is None:
+            continue
+        amounts = numbers_outside_dates(sentence)
+        if _sentence_uses_projection(sentence):
+            if projection_min is None:
+                continue
+            if any(within_rounding(amount, projection_min) for amount in amounts):
+                continue
+            problems.append(f"The lowest projection balance is {projection_min:.2f}.")
+            continue
+        if history_min is None:
+            continue
+        if any(within_rounding(amount, history_min) for amount in amounts):
+            continue
+        problems.append(
+            f"The lowest history balance is {history_min:.2f}. "
+            "It comes from balance history, not the projection."
+        )
     return problems
 
 
@@ -375,6 +499,7 @@ def check_answer(answer: str, figures: dict[str, Any]) -> list[str]:
     """E-12: problems for E-09, E-10, and E-11. Empty means the answer may be shown."""
     return [
         *date_balance_problems(answer, figures),
+        *lowest_balance_problems(answer, figures),
         *ungrounded_number_problems(answer, figures),
         *field_name_problems(answer, figures),
     ]
