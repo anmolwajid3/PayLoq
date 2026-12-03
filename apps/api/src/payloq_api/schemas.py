@@ -241,6 +241,13 @@ class RunOut(BaseModel):
     from_text: Optional[str]
     created_at: datetime
     artifacts: list[str] = Field(default_factory=list)
+    intended_failure: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Set when the scenario is broken on purpose and the checks caught it: "
+            "{codes, en, fi}. Such a run has no error_message."
+        ),
+    )
     comparison: Optional[dict[str, Any]] = Field(
         default=None,
         description="PL-52 multi-model compare payload (from comparison.json when present).",

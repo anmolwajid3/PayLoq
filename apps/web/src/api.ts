@@ -29,6 +29,8 @@ export type Run = {
   error_message: string | null;
   artifact_dir: string | null;
   validation_ok: boolean | null;
+  /** The scenario is broken on purpose and the checks caught it (not an error). */
+  intended_failure?: { codes: string[]; en: string; fi: string } | null;
   validation_json: {
     ok: boolean;
     issues: { code: string; message: string; severity: string }[];

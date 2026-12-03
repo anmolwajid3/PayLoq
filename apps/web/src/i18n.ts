@@ -574,6 +574,7 @@ const dict = {
     fi: "Generaattori laskee nämä luvut skenaarion parametreista (siemen {seed}). Generoi paketti kirjoittaa samat luvut tiedostoihin.",
     en: "The generator calculates these figures from the scenario's parameters (seed {seed}). Generate pack writes the same figures to files.",
   },
+  failsAsIntended: { fi: "Hylätty tarkoituksella", en: "Fails as intended" },
   checksPass: { fi: "Kaikki tarkistukset menevät läpi", en: "All checks pass" },
   checksFailAsIntended: {
     fi: "Tarkistus hylkää aineiston, kuten tässä testitapauksessa kuuluu",

@@ -86,6 +86,7 @@ export const L = {
   seed: { fi: "siemen", en: "seed" },
   checksPass: { fi: "Tarkistukset OK", en: "Checks pass" },
   checksFail: { fi: "Tarkistuksissa virheitä", en: "Checks found errors" },
+  expected: { fi: "odotettu", en: "expected" },
   qa: { fi: "Virtuaalikirjanpitäjän kysymykset ja vastaukset", en: "Virtual accountant questions and answers" },
   qaNone: {
     fi: "Tässä ajossa ei ole vielä kysytty mitään.",
@@ -186,6 +187,20 @@ function itemLabel(key: string, lang: Lang): string {
 // --- Text that the built-in PDF fonts can draw ------------------------------------
 
 const REPLACE: Record<string, string> = {
+  "Σ": "Sum of",
+  "∑": "Sum of",
+  "≠": "!=",
+  "Δ": "change",
+  "∞": "infinity",
+  "√": "sqrt",
+  "∙": "·",
+  // Letters with no decomposed base letter.
+  "Ł": "L",
+  "ł": "l",
+  "Đ": "D",
+  "đ": "d",
+  "ı": "i",
+  "⋅": "·",
   "−": "-",
   "‐": "-",
   "‑": "-",
@@ -221,7 +236,9 @@ export function pdfSafe(text: string): string {
     } else if (ch.codePointAt(0)! <= 0xff || WIN_ANSI_EXTRA.has(ch)) {
       out += ch;
     } else {
-      out += "?";
+      // Letters with marks the fonts lack (e.g. "ő", "ł") keep their base letter.
+      const base = ch.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+      out += base && [...base].every((c) => c.codePointAt(0)! <= 0xff) ? base : "?";
     }
   }
   return out;
@@ -645,6 +662,12 @@ export function chatSection(
 function validationSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number {
   const issues = run.validation_json?.issues || [];
   y = sectionTitle(doc, t("validation", lang), y);
+  if (run.intended_failure) {
+    y = bodyText(doc, run.intended_failure[lang] || run.intended_failure.en, y, {
+      size: 8.5,
+      color: C.muted,
+    });
+  }
   if (!issues.length) return bodyText(doc, t("noIssues", lang), y);
   const order = (s: string) => (s === "error" ? 0 : s === "warning" ? 1 : 2);
   const sorted = [...issues].sort((a, b) => order(a.severity) - order(b.severity));
@@ -653,8 +676,10 @@ function validationSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
     startY: y,
     head: [[t("type", lang), "Code", t("description", lang)]],
     body: sorted.map((issue) => [
-      issue.severity === "error"
-        ? t("severityError", lang)
+      issue.severity === "error" && run.intended_failure
+        ? l("expected", lang)
+        : issue.severity === "error"
+          ? t("severityError", lang)
         : issue.severity === "warning"
           ? t("severityWarning", lang)
           : l("note", lang),
@@ -665,7 +690,8 @@ function validationSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
     didParseCell: (data) => {
       if (data.section !== "body" || data.column.index !== 0) return;
       const sev = sorted[data.row.index]?.severity;
-      data.cell.styles.textColor = sev === "error" ? C.danger : sev === "warning" ? C.gold : C.muted;
+      data.cell.styles.textColor =
+        sev === "error" ? (run.intended_failure ? C.gold : C.danger) : sev === "warning" ? C.gold : C.muted;
     },
   });
   return afterTable(doc, y);
@@ -975,7 +1001,12 @@ export function formatWhen(value: string | number | null | undefined, lang: Lang
 /** Dark cover band with title, subtitle, one meta line and an optional status pill. */
 export function drawCover(
   doc: PdfDoc,
-  opts: { title: string; subtitle?: string; meta: string[]; status?: { ok: boolean; text: string } },
+  opts: {
+    title: string;
+    subtitle?: string;
+    meta: string[];
+    status?: { ok: boolean; text: string; intended?: boolean };
+  },
 ): number {
   const bandH = 42;
   doc.setFillColor(...C.deep);
@@ -1001,7 +1032,7 @@ export function drawCover(
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7.5);
     const sw = doc.getTextWidth(text) + 6;
-    doc.setFillColor(...(opts.status.ok ? C.ok : C.danger));
+    doc.setFillColor(...(opts.status.intended ? C.gold : opts.status.ok ? C.ok : C.danger));
     doc.roundedRect(PAGE_W - MARGIN - sw, 8, sw, 6, 1.5, 1.5, "F");
     doc.setTextColor(255, 255, 255);
     doc.text(text, PAGE_W - MARGIN - sw / 2, 12.1, { align: "center" });
@@ -1129,7 +1160,15 @@ export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF 
       formatWhen(run.created_at, lang),
       `${l("seed", lang)} ${run.seed}`,
     ],
-    status: { ok, text: ok ? l("checksPass", lang) : l("checksFail", lang) },
+    status: {
+      ok,
+      intended: Boolean(run.intended_failure),
+      text: run.intended_failure
+        ? t("failsAsIntended", lang)
+        : ok
+          ? l("checksPass", lang)
+          : l("checksFail", lang),
+    },
   });
 
   // Description

@@ -199,7 +199,8 @@ def execute_preset(
         if outcome.test_only_broken:
             run.status = "ok"
             run.validation_ok = False
-            run.error_message = "TEST_ONLY_BROKEN: validation failed as expected (VR-05)"
+            # Not an error: RunOut.intended_failure says what the checks caught.
+            run.error_message = None
         elif outcome.ok and pack is not None:
             run.status = "ok"
         else:

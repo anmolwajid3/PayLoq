@@ -164,6 +164,8 @@ export function RunDetailPage() {
                 {t("validation", lang)}:{" "}
                 {run.validation_ok == null ? (
                   <strong className="status-running">—</strong>
+                ) : run.intended_failure ? (
+                  <strong className="status-intended">{t("failsAsIntended", lang)}</strong>
                 ) : (
                   <strong className={run.validation_ok ? "status-ok" : "status-err"}>
                     {run.validation_ok ? t("ok", lang) : t("failed", lang)}
@@ -214,6 +216,12 @@ export function RunDetailPage() {
             )}
 
             {run.error_message && <div className="error-banner">{run.error_message}</div>}
+            {run.intended_failure && (
+              <div className="soft-banner soft-banner-info" role="status">
+                <strong>{t("failsAsIntended", lang)}</strong>
+                <p>{run.intended_failure[lang] || run.intended_failure.en}</p>
+              </div>
+            )}
 
             {run.llm_fallback_note && (
               <div className="soft-banner soft-banner-info" role="status">

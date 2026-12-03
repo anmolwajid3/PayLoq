@@ -80,3 +80,32 @@ describe("run PDF", () => {
     expect(pdfText(buildRunPdf(run, "en", { chat: [] }))).toContain("No questions have been asked");
   });
 });
+
+describe("run PDF for a scenario broken on purpose", () => {
+  it("says the checks failed as intended, not that they found errors", () => {
+    const broken = {
+      ...run,
+      validation_ok: false,
+      error_message: null,
+      intended_failure: {
+        codes: ["ar_vs_sales"],
+        en: "This test scenario is broken on purpose. The checks caught the break, as intended (ar_vs_sales).",
+        fi: "x",
+      },
+      validation_json: {
+        ok: false,
+        issues: [{ code: "ar_vs_sales", message: "Σ open sales 1 != receivables 2", severity: "error" }],
+      },
+    } as unknown as Run;
+    const text = pdfText(buildRunPdf(broken, "en", {}));
+    expect(text).toContain("FAILS AS INTENDED");
+    expect(text).not.toContain("CHECKS FOUND ERRORS");
+    expect(text).toContain("as intended (ar_vs_sales)");
+    expect(text).toContain("Sum of open sales 1 != receivables 2");
+    expect(text).toContain("expected");
+  });
+
+  it("keeps the base letter of characters the fonts cannot draw", () => {
+    expect(pdfSafe("Σ ≠ Łódź ő")).toBe("Sum of != Lódz o");
+  });
+});

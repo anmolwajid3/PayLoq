@@ -51,6 +51,7 @@ from payloq_api.services.generate import (
     run_preset,
 )
 from payloq_api.services.model_compare import load_comparison
+from payloq_api.services.intended_failure import intended_failure, strip_internal_markers
 from payloq_api.services.preset_overrides import OverrideError, apply_overrides
 from payloq_api.services.progress import load_progress
 
@@ -71,6 +72,7 @@ def _run_out(run: GenerationRun, *, scenario_slug: str | None = None) -> RunOut:
     raw = load_progress(run.artifact_dir)
     progress = RunProgressOut(**raw) if raw else None
     adapter, model = public_llm_fields(run.llm_adapter, run.llm_model)
+    intended = intended_failure(run.artifact_dir, run.validation_json)
     return RunOut(
         id=run.id or 0,
         scenario_id=run.scenario_id,
@@ -81,11 +83,13 @@ def _run_out(run: GenerationRun, *, scenario_slug: str | None = None) -> RunOut:
         llm_fallback_note=run.llm_fallback_note,
         seed=run.seed,
         status=run.status,
-        error_message=run.error_message,
+        # A failure that is the point of a test scenario is not an error.
+        error_message=None if intended else run.error_message,
+        intended_failure=intended,
         artifact_dir=run.artifact_dir,
         validation_ok=run.validation_ok,
         validation_json=run.validation_json,
-        pack_summary=run.pack_summary,
+        pack_summary=strip_internal_markers(run.pack_summary),
         from_text=run.from_text,
         created_at=run.created_at,
         artifacts=artifacts_for_run(run),

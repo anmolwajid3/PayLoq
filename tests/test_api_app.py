@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -969,3 +970,40 @@ def test_scenario_outcome_preview_with_changes(client: TestClient):
         "/api/scenarios/good/outcome", headers=headers, json={"overrides": {"x.y": 1}}
     )
     assert bad.status_code == 422
+
+
+def test_a_run_broken_on_purpose_is_not_an_error(client: TestClient):
+    headers = _headers(client)
+    run = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={"scenario_slug": "invoices_out_of_balance", "seed": 42, "compare": False},
+    )
+    assert run.status_code == 200, run.text
+    body = run.json()
+    assert body["status"] == "ok"
+    assert body["validation_ok"] is False
+    assert body["error_message"] is None
+    intended = body["intended_failure"]
+    error_codes = [i["code"] for i in body["validation_json"]["issues"] if i["severity"] == "error"]
+    assert intended["codes"] == error_codes and error_codes
+    assert intended["en"] and intended["fi"]
+    # Internal test markers never reach text meant for people.
+    assert "TEST_ONLY" not in json.dumps(body["pack_summary"])
+    again = client.get(f"/api/runs/{body['id']}", headers=headers).json()
+    assert again["intended_failure"] == intended
+
+    normal = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={"scenario_slug": "good", "seed": 42, "compare": False},
+    ).json()
+    assert normal["intended_failure"] is None
+
+
+def test_internal_markers_are_removed_from_text():
+    from payloq_api.services.intended_failure import strip_internal_markers
+
+    assert strip_internal_markers("TEST_ONLY_BROKEN base params; ok") == "base params; ok"
+    assert strip_internal_markers({"a": ["x TEST_ONLY_BROKEN: y"], "n": 3}) == {"a": ["x y"], "n": 3}
+    assert strip_internal_markers("TEST_ONLY_BROKEN — note") == "note"
