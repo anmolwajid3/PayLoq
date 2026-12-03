@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
-import pytest
-from payloq_generator.engine import generate_pack, load_input
 from payloq_llm.answer_checker import (
     check_answer,
     date_balance_problems,
@@ -14,12 +13,10 @@ from payloq_llm.answer_checker import (
     numbers_outside_dates,
     ungrounded_number_problems,
     week_table_status,
-    within_rounding,
 )
 from payloq_schemas.constants import ANSWER_ROUNDING_TOLERANCE
 
 ROOT = Path(__file__).resolve().parents[1]
-SCENARIOS = ("good", "cash_critical", "weak")
 
 FIGURES = {
     "cash_end": 1_300_000.0,
@@ -77,8 +74,8 @@ def test_incomplete_week_table_status() -> None:
     }
     assert week_table_status(FIGURES) == "complete"
     assert week_table_status(incomplete) == "incomplete"
-    assert week_table_status({"week_table": []}) == "missing"
-    assert week_table_status({}) == "missing"
+    assert week_table_status({"week_table": []}) == "incomplete"
+    assert week_table_status({}) == "incomplete"
 
     problems = date_balance_problems(
         "On 2020-01-08 the balance was 20.00 EUR.",
@@ -90,7 +87,7 @@ def test_incomplete_week_table_status() -> None:
         "On 2020-01-08 the balance was 20.00 EUR.",
         {"week_table": []},
     )
-    assert missing == ["The answer gives a date and a balance, but there is no week table."]
+    assert missing == ["The week table is incomplete."]
 
     still_pairs = date_balance_problems(
         "On 2020-01-01 the balance was 99.00 EUR.",
@@ -130,6 +127,11 @@ def test_rounding_tolerance_is_unchanged() -> None:
 
 
 def test_spaces_and_minus_signs() -> None:
+    assert numbers_outside_dates("330,000") == [330_000.0]
+    assert numbers_outside_dates("€330,000") == [330_000.0]
+    assert numbers_outside_dates("-80,610") == [-80_610.0]
+    assert numbers_outside_dates("330.50") == [330.50]
+    assert numbers_outside_dates("330,50") == [330.50]
     assert numbers_outside_dates("1 234,56") == [1234.56]
     assert numbers_outside_dates("1\u202f234.56") == [1234.56]
     assert numbers_outside_dates("−1 234,56") == [-1234.56]
@@ -178,11 +180,13 @@ def test_incomplete_only_when_neither_list_is_present() -> None:
 
     neither = date_balance_problems(
         "On 2020-01-08 the balance was 20.00 EUR.",
-        {"week_table": []},
+        {},
     )
-    assert neither == ["The answer gives a date and a balance, but there is no week table."]
-    assert week_table_status({}) == "missing"
-    assert week_table_status({"projection_from_open_invoices": []}) == "missing"
+    assert neither == ["The week table is incomplete."]
+    assert week_table_status({}) == "incomplete"
+    assert week_table_status({"balance_history": [], "projection_from_open_invoices": []}) == (
+        "incomplete"
+    )
 
 
 def test_lowest_history_balance_ignores_the_projection() -> None:
@@ -234,46 +238,86 @@ def test_lowest_projection_balance_uses_its_own_list() -> None:
     assert wrong == ["The lowest projection balance is -40.00."]
 
 
-@pytest.mark.parametrize("scenario", SCENARIOS)
-def test_scenario_file_lowest_balances(scenario: str) -> None:
-    pack = generate_pack(load_input(ROOT / "scenarios" / scenario / "input.json"), seed=1)
-    cash = pack.cash_and_invoices
-    figures = {
-        "balance_history": [
-            {"week": point.week, "date": point.date, "balance": point.balance}
-            for point in cash.balance_history
-        ],
-        "projection_from_open_invoices": [
-            {
-                "week": week.week,
-                "week_end": week.week_end,
-                "projected_balance": week.projected_balance,
-            }
-            for week in cash.projection_from_open_invoices
-        ],
+def _cash_file(scenario: str) -> dict:
+    path = ROOT / "scenarios" / scenario / "cash_and_invoices.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _cash_figures(scenario: str) -> dict:
+    cash = _cash_file(scenario)
+    return {
+        "balance_history": cash["balance_history"],
+        "projection_from_open_invoices": cash["projection_from_open_invoices"],
     }
-    history_min = min(point.balance for point in cash.balance_history)
-    projection_min = min(week.projected_balance for week in cash.projection_from_open_invoices)
-    history_row = min(cash.balance_history, key=lambda point: point.balance)
-    cited = f"On {history_row.date} the balance was {history_row.balance:.2f} EUR."
-    assert check_answer(cited, figures) == []
-    assert not any("no week table" in item for item in check_answer(cited, figures))
-    assert check_answer(
-        f"The lowest history balance was {history_min:.2f} EUR.",
+
+
+def test_scenario_cash_files_match_the_required_balances() -> None:
+    good = _cash_file("good")
+    good_hist = min(good["balance_history"], key=lambda row: row["balance"])
+    good_end = good["balance_history"][-1]
+    assert good_hist == {"date": "2026-05-09", "balance": 287739}
+    assert good_end == {"date": "2026-10-31", "balance": 330000}
+
+    critical = _cash_file("cash_critical")
+    critical_hist = min(critical["balance_history"], key=lambda row: row["balance"])
+    critical_proj = min(
+        critical["projection_from_open_invoices"],
+        key=lambda row: row["projected_balance"],
+    )
+    assert critical_hist["date"] == "2026-10-31"
+    assert critical_hist["balance"] == 45000
+    assert critical_proj["week"] == 3
+    assert critical_proj["week_end"] == "2026-11-21"
+    assert critical_proj["projected_balance"] == -80610
+
+    weak = _cash_file("weak")
+    weak_hist = min(weak["balance_history"], key=lambda row: row["balance"])
+    weak_proj = min(
+        weak["projection_from_open_invoices"],
+        key=lambda row: row["projected_balance"],
+    )
+    assert weak_hist["date"] == "2026-10-31"
+    assert weak_hist["balance"] == 85000
+    assert weak_proj["week"] == 2
+    assert weak_proj["week_end"] == "2026-11-14"
+    assert weak_proj["projected_balance"] == 99025
+
+
+def test_good_fixture_answers_pass_and_a_wrong_balance_fails() -> None:
+    figures = _cash_figures("good")
+    cash_end = "Cash was €330,000 at the end of the period on 2026-10-31."
+    lowest = "The lowest history balance was 287,739 EUR on 2026-05-09."
+    on_date = "On 2026-05-09 the balance was 287,739 EUR."
+    assert check_answer(cash_end, figures) == []
+    assert check_answer(lowest, figures) == []
+    assert check_answer(on_date, figures) == []
+    wrong = check_answer("On 2026-05-09 the balance was €330,000.", figures)
+    assert wrong
+    assert any("2026-05-09" in item for item in wrong)
+
+
+def test_cash_critical_fixture_lowest_balances() -> None:
+    figures = _cash_figures("cash_critical")
+    history = "The lowest history balance was 45,000 EUR on 2026-10-31."
+    projected = "The lowest projected balance was -80,610 EUR in week 3, ending 2026-11-21."
+    assert check_answer(history, figures) == []
+    assert check_answer(projected, figures) == []
+    assert numbers_outside_dates("-80,610") == [-80610.0]
+    swapped = lowest_balance_problems(
+        "The lowest history balance was -80,610 EUR.",
         figures,
-    ) == []
-    assert check_answer(
-        f"The lowest projected balance was {projection_min:.2f} EUR.",
+    )
+    assert any("balance history, not the projection" in item for item in swapped)
+
+
+def test_weak_fixture_lowest_balances() -> None:
+    figures = _cash_figures("weak")
+    history = "The lowest history balance was 85,000 EUR on 2026-10-31."
+    projected = "The lowest projected balance was 99,025 EUR in week 2, ending 2026-11-14."
+    assert check_answer(history, figures) == []
+    assert check_answer(projected, figures) == []
+    swapped = lowest_balance_problems(
+        "The lowest projected balance was 85,000 EUR.",
         figures,
-    ) == []
-    if not within_rounding(history_min, projection_min):
-        history_wrong = check_answer(
-            f"The lowest history balance was {projection_min:.2f} EUR.",
-            figures,
-        )
-        assert any("balance history, not the projection" in item for item in history_wrong)
-        projection_wrong = check_answer(
-            f"The lowest projected balance was {history_min:.2f} EUR.",
-            figures,
-        )
-        assert any("lowest projection balance" in item for item in projection_wrong)
+    )
+    assert swapped == ["The lowest projection balance is 99025.00."]

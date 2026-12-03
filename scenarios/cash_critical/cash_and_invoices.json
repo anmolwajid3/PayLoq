@@ -1,0 +1,376 @@
+{
+  "meta": {
+    "fictional": true,
+    "dataset": "cash_and_invoices",
+    "currency": "EUR",
+    "scenario": "cash_critical",
+    "as_of": "2026-10-31",
+    "note": "Balance history is weekly for the past 26 weeks. The projection takes into account only the open invoices below (payroll, tax and other recurring payments are not included)."
+  },
+  "balance_history": [
+    {
+      "date": "2026-05-09",
+      "balance": 107304
+    },
+    {
+      "date": "2026-05-16",
+      "balance": 112658
+    },
+    {
+      "date": "2026-05-23",
+      "balance": 109582
+    },
+    {
+      "date": "2026-05-30",
+      "balance": 113832
+    },
+    {
+      "date": "2026-06-06",
+      "balance": 119116
+    },
+    {
+      "date": "2026-06-13",
+      "balance": 117279
+    },
+    {
+      "date": "2026-06-20",
+      "balance": 113769
+    },
+    {
+      "date": "2026-06-27",
+      "balance": 115532
+    },
+    {
+      "date": "2026-07-04",
+      "balance": 119503
+    },
+    {
+      "date": "2026-07-11",
+      "balance": 116686
+    },
+    {
+      "date": "2026-07-18",
+      "balance": 114045
+    },
+    {
+      "date": "2026-07-25",
+      "balance": 120422
+    },
+    {
+      "date": "2026-08-01",
+      "balance": 115495
+    },
+    {
+      "date": "2026-08-08",
+      "balance": 121009
+    },
+    {
+      "date": "2026-08-15",
+      "balance": 122740
+    },
+    {
+      "date": "2026-08-22",
+      "balance": 123448
+    },
+    {
+      "date": "2026-08-29",
+      "balance": 129095
+    },
+    {
+      "date": "2026-09-05",
+      "balance": 110663
+    },
+    {
+      "date": "2026-09-12",
+      "balance": 94832
+    },
+    {
+      "date": "2026-09-19",
+      "balance": 73872
+    },
+    {
+      "date": "2026-09-26",
+      "balance": 58604
+    },
+    {
+      "date": "2026-10-03",
+      "balance": 45256
+    },
+    {
+      "date": "2026-10-10",
+      "balance": 45967
+    },
+    {
+      "date": "2026-10-17",
+      "balance": 46531
+    },
+    {
+      "date": "2026-10-24",
+      "balance": 46352
+    },
+    {
+      "date": "2026-10-31",
+      "balance": 45000
+    }
+  ],
+  "open_invoices": [
+    {
+      "id": "S-2600",
+      "type": "sales",
+      "counterparty": "Pohjanranta Teollisuus Oy",
+      "description": "Koneistetut osat, erä",
+      "issue_date": "2026-09-14",
+      "due_date": "2026-10-14",
+      "amount_incl_vat": 31799,
+      "status": "overdue"
+    },
+    {
+      "id": "S-2601",
+      "type": "sales",
+      "counterparty": "Kaarna Koneistus Oy",
+      "description": "Hitsauskokoonpano",
+      "issue_date": "2026-10-27",
+      "due_date": "2026-11-26",
+      "amount_incl_vat": 31506,
+      "status": "open"
+    },
+    {
+      "id": "S-2602",
+      "type": "sales",
+      "counterparty": "Meriniitty Laitetekniikka Oy",
+      "description": "Sarjatuotanto, kuukausilasku",
+      "issue_date": "2026-10-27",
+      "due_date": "2026-11-26",
+      "amount_incl_vat": 38833,
+      "status": "open"
+    },
+    {
+      "id": "S-2603",
+      "type": "sales",
+      "counterparty": "Alavuori Metalli Oy",
+      "description": "Prototyyppityö",
+      "issue_date": "2026-11-03",
+      "due_date": "2026-12-03",
+      "amount_incl_vat": 39839,
+      "status": "open"
+    },
+    {
+      "id": "S-2604",
+      "type": "sales",
+      "counterparty": "Kivikangas Konepaja Oy",
+      "description": "Työstö ja pintakäsittely",
+      "issue_date": "2026-11-06",
+      "due_date": "2026-12-06",
+      "amount_incl_vat": 27833,
+      "status": "open"
+    },
+    {
+      "id": "S-2605",
+      "type": "sales",
+      "counterparty": "Lehtoranta Tekniikka Oy",
+      "description": "Varaosatoimitus",
+      "issue_date": "2026-11-11",
+      "due_date": "2026-12-11",
+      "amount_incl_vat": 33108,
+      "status": "open"
+    },
+    {
+      "id": "S-2606",
+      "type": "sales",
+      "counterparty": "Salmenkallio Oy",
+      "description": "Huoltotyö",
+      "issue_date": "2026-11-15",
+      "due_date": "2026-12-15",
+      "amount_incl_vat": 35048,
+      "status": "open"
+    },
+    {
+      "id": "S-2607",
+      "type": "sales",
+      "counterparty": "Harmaakivi Asennus Oy",
+      "description": "Kokoonpanotyö",
+      "issue_date": "2026-11-16",
+      "due_date": "2026-12-16",
+      "amount_incl_vat": 37311,
+      "status": "open"
+    },
+    {
+      "id": "S-2608",
+      "type": "sales",
+      "counterparty": "Vesikari Tuotanto Oy",
+      "description": "Koneistetut osat, erä",
+      "issue_date": "2026-11-18",
+      "due_date": "2026-12-18",
+      "amount_incl_vat": 43467,
+      "status": "open"
+    },
+    {
+      "id": "S-2609",
+      "type": "sales",
+      "counterparty": "Tuulisuo Teollisuuspalvelu Oy",
+      "description": "Hitsauskokoonpano",
+      "issue_date": "2026-11-23",
+      "due_date": "2026-12-23",
+      "amount_incl_vat": 38196,
+      "status": "open"
+    },
+    {
+      "id": "P-2650",
+      "type": "purchase",
+      "counterparty": "Teräs-Esimerkki Oy",
+      "description": "Teräslevyt ja profiilit",
+      "issue_date": "2026-10-22",
+      "due_date": "2026-11-19",
+      "amount_incl_vat": 12305,
+      "status": "open"
+    },
+    {
+      "id": "P-2651",
+      "type": "purchase",
+      "counterparty": "Sähkö ja Energia Testiyhtiö Oy",
+      "description": "Sähkö, kuukausilasku",
+      "issue_date": "2026-10-23",
+      "due_date": "2026-11-20",
+      "amount_incl_vat": 14033,
+      "status": "open"
+    },
+    {
+      "id": "P-2652",
+      "type": "purchase",
+      "counterparty": "Työkalu-Varasto Oy",
+      "description": "Työkalut ja kulutustarvikkeet",
+      "issue_date": "2026-11-04",
+      "due_date": "2026-11-18",
+      "amount_incl_vat": 12187,
+      "status": "open"
+    },
+    {
+      "id": "P-2653",
+      "type": "purchase",
+      "counterparty": "Kuljetus Testi Oy",
+      "description": "Rahtikulut",
+      "issue_date": "2026-10-29",
+      "due_date": "2026-11-19",
+      "amount_incl_vat": 10257,
+      "status": "open"
+    },
+    {
+      "id": "P-2654",
+      "type": "purchase",
+      "counterparty": "Pintakäsittely Esimerkki Oy",
+      "description": "Pintakäsittely, alihankinta",
+      "issue_date": "2026-11-04",
+      "due_date": "2026-11-18",
+      "amount_incl_vat": 20569,
+      "status": "open"
+    },
+    {
+      "id": "P-2655",
+      "type": "purchase",
+      "counterparty": "Kiinteistö Esimerkki Oy (vuokra)",
+      "description": "Toimitilan vuokra",
+      "issue_date": "2026-10-24",
+      "due_date": "2026-11-21",
+      "amount_incl_vat": 14548,
+      "status": "open"
+    },
+    {
+      "id": "P-2656",
+      "type": "purchase",
+      "counterparty": "Huolto ja Kunnossapito Testi Oy",
+      "description": "Koneiden huolto",
+      "issue_date": "2026-10-28",
+      "due_date": "2026-11-18",
+      "amount_incl_vat": 19009,
+      "status": "open"
+    },
+    {
+      "id": "P-2657",
+      "type": "purchase",
+      "counterparty": "Pakkaus ja Tarvike Oy",
+      "description": "Pakkausmateriaalit",
+      "issue_date": "2026-11-06",
+      "due_date": "2026-11-20",
+      "amount_incl_vat": 22423,
+      "status": "open"
+    },
+    {
+      "id": "P-2658",
+      "type": "purchase",
+      "counterparty": "Vakuutus Esimerkki Oy",
+      "description": "Vakuutusmaksu",
+      "issue_date": "2026-11-06",
+      "due_date": "2026-11-20",
+      "amount_incl_vat": 14094,
+      "status": "open"
+    },
+    {
+      "id": "P-2659",
+      "type": "purchase",
+      "counterparty": "IT-palvelut Testi Oy",
+      "description": "IT-palvelut ja ohjelmistolisenssit",
+      "issue_date": "2026-10-29",
+      "due_date": "2026-11-19",
+      "amount_incl_vat": 17984,
+      "status": "open"
+    }
+  ],
+  "projection_from_open_invoices": [
+    {
+      "week": 1,
+      "week_end": "2026-11-07",
+      "sales_inflow": 31799,
+      "purchase_outflow": 0,
+      "projected_balance": 76799
+    },
+    {
+      "week": 2,
+      "week_end": "2026-11-14",
+      "sales_inflow": 0,
+      "purchase_outflow": 0,
+      "projected_balance": 76799
+    },
+    {
+      "week": 3,
+      "week_end": "2026-11-21",
+      "sales_inflow": 0,
+      "purchase_outflow": 157409,
+      "projected_balance": -80610
+    },
+    {
+      "week": 4,
+      "week_end": "2026-11-28",
+      "sales_inflow": 70339,
+      "purchase_outflow": 0,
+      "projected_balance": -10271
+    },
+    {
+      "week": 5,
+      "week_end": "2026-12-05",
+      "sales_inflow": 39839,
+      "purchase_outflow": 0,
+      "projected_balance": 29568
+    },
+    {
+      "week": 6,
+      "week_end": "2026-12-12",
+      "sales_inflow": 60941,
+      "purchase_outflow": 0,
+      "projected_balance": 90509
+    },
+    {
+      "week": 7,
+      "week_end": "2026-12-19",
+      "sales_inflow": 115826,
+      "purchase_outflow": 0,
+      "projected_balance": 206335
+    },
+    {
+      "week": 8,
+      "week_end": "2026-12-26",
+      "sales_inflow": 38196,
+      "purchase_outflow": 0,
+      "projected_balance": 244531
+    }
+  ]
+}

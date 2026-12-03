@@ -296,21 +296,19 @@ def _row_balance(row: Any) -> float | None:
 
 
 def week_table_status(figures: dict[str, Any]) -> str:
-    """``missing``, ``incomplete``, or ``complete`` for the answer's week table.
+    """``incomplete`` or ``complete`` for the answer's week table.
 
     ``balance_history`` or ``projection_from_open_invoices`` makes the table
-    complete. Incomplete is only possible when neither of those lists is present.
+    complete. Neither list, and no complete ``week_table``, is incomplete.
     """
     if not isinstance(figures, dict):
-        return "missing"
+        return "incomplete"
     if _has_list(figures, "balance_history") or _has_list(
         figures, "projection_from_open_invoices"
     ):
         return "complete"
     table = figures.get("week_table")
-    if not isinstance(table, list) or not table:
-        return "missing"
-    if all(_row_balance(row) is not None for row in table):
+    if isinstance(table, list) and table and all(_row_balance(row) is not None for row in table):
         return "complete"
     return "incomplete"
 
