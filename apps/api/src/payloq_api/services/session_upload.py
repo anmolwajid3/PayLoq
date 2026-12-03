@@ -176,9 +176,14 @@ def key_cash_figures(cash: Any) -> dict[str, Any]:
             key=lambda step: step["change_eur"],
             reverse=True,
         )
-        # The three largest, so "which week fell most" needs no arithmetic.
-        out["largest_weekly_cash_drops"] = drops[:3]
-        out["largest_weekly_cash_rises"] = rises[:3]
+        # The largest on its own, so "which week fell most" needs no arithmetic and
+        # the runner-up cannot be taken for it; the next two separately.
+        if drops:
+            out["largest_weekly_cash_drop"] = drops[0]
+            out["next_largest_weekly_cash_drops"] = drops[1:3]
+        if rises:
+            out["largest_weekly_cash_rise"] = rises[0]
+            out["next_largest_weekly_cash_rises"] = rises[1:3]
         out["cash_change_over_history"] = {
             "from_date": history[0].get("date"),
             "to_date": history[-1].get("date"),
@@ -292,10 +297,8 @@ def _merge_figures(parsed_files: list[dict[str, Any]]) -> dict[str, Any]:
             "key_figures": key_cash_figures(cash),
             "has_cash_and_invoices": bool(cash),
             "has_monthly_reports": bool(monthly),
-            # A count, named as one: "open_invoices": 20 was read as €20,000.
-            "open_invoice_count": len((cash.get("open_invoices") or []))
-            if isinstance(cash, dict)
-            else 0,
+            # No combined invoice count here: next to one type's total it was read
+            # as that type's count. key_figures has the count per type.
             "balance_history_points": len((cash.get("balance_history") or []))
             if isinstance(cash, dict)
             else 0,

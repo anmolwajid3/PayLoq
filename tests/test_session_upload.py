@@ -50,8 +50,8 @@ def test_parse_xlsx_and_json_pack_like():
         ttl_s=120,
     )
     assert "scenario.xlsx" in sess.filenames
-    assert sess.figures["summary"]["open_invoice_count"] == 2
     assert "open_invoices" not in sess.figures["summary"]
+    assert "open_invoice_count" not in sess.figures["summary"]
     assert sess.figures["summary"]["balance_history_points"] == 3
     su.clear_session("xlsx-user")
 
@@ -99,7 +99,7 @@ def test_key_figures_list_the_largest_weekly_changes() -> None:
         ]
     }
     key = su.key_cash_figures(cash)
-    top = key["largest_weekly_cash_drops"][0]
+    top = key["largest_weekly_cash_drop"]
     assert top == {
         "from_date": "2026-08-22",
         "to_date": "2026-08-29",
@@ -107,6 +107,6 @@ def test_key_figures_list_the_largest_weekly_changes() -> None:
         "to_eur": 310019,
         "change_eur": -11678,
     }
-    assert key["largest_weekly_cash_drops"][1]["change_eur"] == -11061
-    assert key["largest_weekly_cash_rises"][0]["change_eur"] == 22224
+    assert key["next_largest_weekly_cash_drops"][0]["change_eur"] == -11061
+    assert key["largest_weekly_cash_rise"]["change_eur"] == 22224
     assert key["cash_change_over_history"]["change_eur"] == 1557

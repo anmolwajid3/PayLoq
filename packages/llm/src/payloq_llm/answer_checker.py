@@ -44,6 +44,16 @@ _HEDGE_BEFORE = re.compile(
     re.IGNORECASE,
 )
 _HEDGE_TOLERANCE = 0.10
+# "-€16,139" and "−EUR 16 139": a sign before the currency is the amount's sign.
+_SIGN_BEFORE_CURRENCY = re.compile(r"([-+])[ \t\u00a0]*(?:€|EUR\b)[ \t\u00a0]*(?=\d)", re.IGNORECASE)
+# "fell by 140 679", "a loss of 16 139": the words carry the minus sign.
+_DECLINE_BEFORE = re.compile(
+    r"\b(?:fell|fall(?:s|ing)?|dropp?(?:ed|s|ing)?|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|"
+    r"down|los(?:s|ses|t|ing)|shr(?:ank|unk|inking)|negative|deficit|"
+    r"laski|laskenut|laskee|pudotus|pudotusta|putosi|\w*tappio\w*|heikkeni|väheni|vähentyi|"
+    r"miinus\w*|negatiivinen)\b[^.!?\n]{0,60}$",
+    re.IGNORECASE,
+)
 # A share written as a percent: "36 %", "36%", "36 prosenttia", "36 percent".
 _PERCENT_AFTER = re.compile(r"\s*(?:%|prosent|percent|per cent)", re.IGNORECASE)
 _PERCENT_TOLERANCE = 0.5  # half a percentage point, the same rounding as an amount
@@ -61,6 +71,11 @@ _NUMBER = re.compile(
     r"|\d+[.,]\d+"
     r"|\d+"
     r")(?:[ \t\u00a0\u202f]*[-+\u2212\u2013](?!\d))?"
+)
+# "over the 26 weeks", "12 kuukauden aikana": a span of time, not an amount.
+_PERIOD_COUNT = re.compile(
+    r"\b(\d{1,2})(?=[ \t\u00a0]+(?:weeks?|months?|viikko\w*|viikon|kuukau\w*)\b)",
+    re.IGNORECASE,
 )
 _LOWEST_WORD = re.compile(r"\b(lowest|alin|pienin|matalin)\b", re.IGNORECASE)
 _HISTORY_WORD = re.compile(r"\b(history|historia|kassahistoria)\b", re.IGNORECASE)
@@ -167,6 +182,7 @@ def _mask_dates_years_and_weeks(text: str) -> str:
         return match.group(0)[:start] + (" " * len(number)) + match.group(0)[start + len(number) :]
 
     masked = _WEEK_LABEL.sub(blank_week, masked)
+    masked = _PERIOD_COUNT.sub(lambda m: " " * len(m.group(0)), masked)
     return _YEAR.sub(blank, masked)
 
 
@@ -188,10 +204,14 @@ def iter_numbers(value: Any) -> list[float]:
     return found
 
 
-def _amounts_with_context(text: str) -> list[tuple[float, bool, bool]]:
-    """Each amount, whether a percent follows it, and whether a hedge word precedes it."""
+def _amounts_in_context(text: str) -> list[tuple[float, bool, bool, bool]]:
+    """Each amount, and whether a percent follows, a hedge precedes, or a fall precedes it."""
     masked = _mask_dates_years_and_weeks(_normalize_signs(text or ""))
-    found: list[tuple[float, bool, bool]] = []
+    # Keep the sign next to the digits: "-€16,139" becomes "-16,139" (same length).
+    masked = _SIGN_BEFORE_CURRENCY.sub(
+        lambda m: " " * (len(m.group(0)) - 1) + m.group(1), masked
+    )
+    found: list[tuple[float, bool, bool, bool]] = []
     for match in _NUMBER.finditer(masked):
         value = _parse_number(match.group(0))
         if value is None:
@@ -199,8 +219,15 @@ def _amounts_with_context(text: str) -> list[tuple[float, bool, bool]]:
         is_percent = _PERCENT_AFTER.match(masked, match.end()) is not None
         before = masked[max(0, match.start() - 40) : match.start()]
         hedged = _HEDGE_BEFORE.search(before) is not None
-        found.append((value, is_percent, hedged))
+        wide = masked[max(0, match.start() - 80) : match.start()]
+        falling = _DECLINE_BEFORE.search(wide) is not None
+        found.append((value, is_percent, hedged, falling))
     return found
+
+
+def _amounts_with_context(text: str) -> list[tuple[float, bool, bool]]:
+    """Each amount, whether a percent follows it, and whether a hedge word precedes it."""
+    return [(value, pct, hedged) for value, pct, hedged, _ in _amounts_in_context(text)]
 
 
 def _amounts_outside_dates(text: str) -> list[tuple[float, bool]]:
@@ -549,6 +576,14 @@ def date_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
         else:
             rows = history
         by_date, weeks = _index_rows(rows)
+        # A date that is only in the other table (a projection week end written
+        # without "projected", or the reverse) is checked against that table's row.
+        # The tables do not share dates, so history and projection are still not mixed.
+        other = history if rows is projection else projection
+        other_by_date, other_weeks = _index_rows(other)
+        for date, balance in other_by_date.items():
+            by_date.setdefault(date, balance)
+        weeks |= other_weeks
         dates = _DATE.findall(sentence)
         amounts = []
         for amount in numbers_outside_dates(sentence):
@@ -651,6 +686,16 @@ def lowest_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
             continue
         if any(within_rounding(amount, expected) for amount in amounts):
             continue
+        # "The lowest point is -80,610 on 2026-11-21" names no table. Either table's
+        # real low is then a correct answer; the date check ties it to its row.
+        names_a_table = _HISTORY_WORD.search(sentence) or _PROJECTION_WORD.search(sentence)
+        if not names_a_table and any(
+            within_rounding(amount, low)
+            for amount in amounts
+            for low in (history_min, projection_min)
+            if low is not None
+        ):
+            continue
         if (
             monthly_min is not None
             and not _sentence_uses_projection(sentence)
@@ -672,10 +717,13 @@ def ungrounded_number_problems(answer: str, figures: dict[str, Any]) -> list[str
     Derived values use the same rounding tolerance as a figure.
     """
     problems: list[str] = []
-    for number, is_percent, hedged in _amounts_with_context(answer or ""):
+    for number, is_percent, hedged, falling in _amounts_in_context(answer or ""):
         if is_percent and percent_in_figures(number, figures):
             continue
         if hedged and hedged_round_in_figures(number, figures):
+            continue
+        # "Fell by 140 679" or "a loss of 16 139" states a negative figure in words.
+        if falling and number > 0 and number_in_figures(-number, figures):
             continue
         if not number_in_figures(number, figures):
             problems.append(

@@ -475,3 +475,69 @@ def test_lowest_month_end_cash_from_monthly_reports_passes() -> None:
     assert lowest_balance_problems("The lowest cash was €267,442 in December 2025.", figures) == []
     assert lowest_balance_problems("The lowest cash was €287,739 on May 9, 2026.", figures) == []
     assert lowest_balance_problems("The lowest cash was €330,000.", figures)
+
+
+def test_a_sign_before_the_currency_belongs_to_the_amount() -> None:
+    assert numbers_outside_dates("Operating profit was -€16,139.") == [-16139.0]
+    assert numbers_outside_dates("Liiketulos oli -16 139 €.") == [-16139.0]
+    assert numbers_outside_dates("Tulos −EUR 17 733") == [-17733.0]
+
+
+def test_a_fall_in_words_matches_a_negative_figure() -> None:
+    figures = {
+        "key_figures": {"cash_change_over_history": {"change_eur": -140679}},
+        "monthly_reports": {"months": [{"income_statement": {"operating_profit": -16139}}]},
+        "balance_history": [{"date": "2026-10-31", "balance": 85000}],
+    }
+    assert ungrounded_number_problems("Cash fell by €140,679 over the 26 weeks.", figures) == []
+    assert ungrounded_number_problems("Kassa laski 140 679 €.", figures) == []
+    assert ungrounded_number_problems("October ended with a loss of €16,139.", figures) == []
+    assert ungrounded_number_problems("Lokakuun liiketappio oli 16 139 €.", figures) == []
+    # Without a fall word, or for a positive figure, the sign is still checked.
+    assert ungrounded_number_problems("Operating profit was €16,139.", figures)
+    assert ungrounded_number_problems("Cash fell to €-85,000.", figures)
+
+
+def test_a_span_of_weeks_or_months_is_not_an_amount() -> None:
+    assert numbers_outside_dates("Over the 26 weeks cash fell by 140 679 €.") == [140679.0]
+    assert numbers_outside_dates("12 kuukauden aikana ja 8 viikkoa eteenpäin") == []
+    assert numbers_outside_dates("26 invoices") == [26.0]
+
+
+def test_a_projection_date_with_its_balance_passes_without_the_word_projected() -> None:
+    figures = {
+        "balance_history": [
+            {"date": "2026-10-24", "balance": 46352},
+            {"date": "2026-10-31", "balance": 45000},
+        ],
+        "projection_from_open_invoices": [
+            {"week": 3, "week_end": "2026-11-21", "projected_balance": -80610},
+            {"week": 4, "week_end": "2026-11-28", "projected_balance": -10271},
+        ],
+    }
+    ok = "Cash goes negative in week 3, with a balance of -80,610 EUR on 2026-11-21."
+    assert date_balance_problems(ok, figures) == []
+    assert check_answer(ok, figures) == []
+    # The wrong balance for that week, or a history date with a projection amount, still fails.
+    assert date_balance_problems("The balance on 2026-11-21 is -10,271 EUR.", figures)
+    assert date_balance_problems("The balance on 2026-10-31 was -80,610 EUR.", figures)
+    assert date_balance_problems("The balance on 2026-12-05 is 29,568 EUR.", figures)
+
+
+def test_an_unnamed_lowest_may_be_either_tables_low() -> None:
+    figures = {
+        "balance_history": [{"date": "2026-10-31", "balance": 45000}],
+        "projection_from_open_invoices": [
+            {"week": 3, "week_end": "2026-11-21", "projected_balance": -80610},
+        ],
+    }
+    assert check_answer(
+        "The lowest point is in week 3, with a balance of -80,610 EUR on 2026-11-21.", figures
+    ) == []
+    # Naming the table still demands that table's low.
+    assert lowest_balance_problems("The lowest history balance was -80,610 EUR.", figures)
+    assert lowest_balance_problems("The lowest projected balance is 45,000 EUR.", figures)
+    # A low from neither table is still wrong.
+    assert lowest_balance_problems("The lowest balance was 50,000 EUR.", figures)
+    # The right low with another table's date fails on the date.
+    assert check_answer("The lowest balance was -80,610 EUR on 2026-10-31.", figures)
