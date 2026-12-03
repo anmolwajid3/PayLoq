@@ -7,7 +7,15 @@ from typing import Any
 
 from payloq_llm.adapters import LlmAdapter
 
-from payloq_benchmark.graders import GradeDetail, extract_first_number, parse_unified_number
+from payloq_benchmark.graders import (
+    GradeDetail,
+    _grounding_score,
+    extract_first_number,
+    parse_unified_number,
+)
+
+# Axis cap when the answer cites a figure that is not in the pack. Do not change.
+JUDGE_AXIS_CAP = 0.4
 
 
 # Static instructions. Figures, the question, and the answer are attached later.
@@ -88,6 +96,29 @@ def judge_prompt(
         f"Question:\n{question}\n\n"
         f"Answer to score:\n{answer}\n"
     )
+
+
+def cap_axes_for_ungrounded_figure(
+    answer: str,
+    pack_summary: dict[str, Any],
+    axes: dict[str, Any],
+) -> tuple[dict[str, Any], bool]:
+    """Cap factual and no_invented_causes at 0.4 when a cited figure is not in the pack.
+
+    The cap value is ``JUDGE_AXIS_CAP``. This function does not change it.
+    """
+    _score, ungrounded = _grounding_score(answer or "", pack_summary or {})
+    capped = dict(axes)
+    if not ungrounded:
+        return capped, False
+    for axis in ("factual", "no_invented_causes"):
+        if axis not in capped or capped[axis] is None:
+            continue
+        try:
+            capped[axis] = min(float(capped[axis]), JUDGE_AXIS_CAP)
+        except (TypeError, ValueError):
+            continue
+    return capped, True
 
 
 def judge_call_failed(detail: GradeDetail) -> bool:

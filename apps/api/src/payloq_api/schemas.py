@@ -265,6 +265,13 @@ class ScorecardModelOut(BaseModel):
     spot_check_status: str | None = None
     agreement: float | None = None
     exclusion_reason: str | None = None
+    judge_cap_count: int = 0
+    failed_judge_count: int = 0
+    flagged_answer_count: int = 0
+    tokens_in: int | None = None
+    tokens_out: int | None = None
+    tokens_total: int | None = None
+    language_markers: list[str] = Field(default_factory=list)
 
 
 class ScorecardWhyOut(BaseModel):
@@ -372,6 +379,11 @@ class ScorecardOut(BaseModel):
     top: list[ScorecardModelOut]
     why: ScorecardWhyOut
     others: list[ScorecardModelOut]
+    provisional: list[ScorecardModelOut] = Field(default_factory=list)
+    recommendation_ready: bool = False
+    cost_fields_note: str = ""
+    fingpt_warning: str | None = None
+    fingpt_warning_fi: str | None = None
     race: list[RaceEntryOut]
     fingpt: RaceEntryOut
     store_error: str | None = None

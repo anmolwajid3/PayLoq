@@ -458,6 +458,13 @@ export type ScorecardModel = {
   spot_check_status: string | null;
   agreement: number | null;
   exclusion_reason: string | null;
+  judge_cap_count?: number;
+  failed_judge_count?: number;
+  flagged_answer_count?: number;
+  tokens_in?: number | null;
+  tokens_out?: number | null;
+  tokens_total?: number | null;
+  language_markers?: string[];
 };
 
 export type ScorecardBoard = {
@@ -481,6 +488,11 @@ export type ScorecardBoard = {
   top: ScorecardModel[];
   why: { en: string; fi: string };
   others: ScorecardModel[];
+  provisional?: ScorecardModel[];
+  recommendation_ready?: boolean;
+  cost_fields_note?: string;
+  fingpt_warning?: string | null;
+  fingpt_warning_fi?: string | null;
   race: {
     model: string;
     included: boolean;
@@ -530,6 +542,10 @@ export type RaceJob = {
 
 export async function getScorecards() {
   return request<ScorecardBoard>("/api/scorecards");
+}
+
+export async function probeFingpt() {
+  return request<ScorecardBoard>("/api/scorecards/fingpt-probe", { method: "POST" });
 }
 
 export async function getRace() {

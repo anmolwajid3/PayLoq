@@ -1,10 +1,9 @@
 """Scorecard selection for the signed-in Scorecards view.
 
-The best three are models with a stored composite, ordered by that score
-(descending) and stored latency (ascending). Spot-check agreement is advisory
-and does not remove a finished result. An explicit human withhold still does.
-The why-sentence is a fixed template filled from those stored numbers. This
-module does not call a model.
+A recommendation is models whose status is ranked (agreement at least 80%).
+Provisional rows stay visible and are not a recommendation. Latency is quoted
+as whole milliseconds. The why-sentence is a fixed template filled from each
+model's own stored numbers. This module does not call a model.
 """
 
 from __future__ import annotations
@@ -15,6 +14,15 @@ from typing import Any
 
 AGREEMENT_THRESHOLD = 0.80
 TOP_LIMIT = 3
+
+COST_FIELDS_NOTE = "cost fields not counted: parser does not read them."
+FINGPT_WARNING_EN = (
+    "FinGPT is unverified. It stays out of the ranking until a Mac pull of this tag is verified."
+)
+FINGPT_WARNING_FI = (
+    "FinGPT on vahvistamatta. Se ei ole rankingissa, ennen kuin tämän tagin "
+    "Mac-lataus on vahvistettu."
+)
 
 STATUS_RANKED = "ranked"
 STATUS_BELOW = "below_threshold"
@@ -94,36 +102,70 @@ def resolve_status(row: dict[str, Any]) -> str:
     return STATUS_PENDING
 
 
-def justification_uses_stored_numbers(text: str, rows: list[dict[str, Any]]) -> bool:
-    """True when every number left after the model names is stored on ``rows``.
+def whole_milliseconds(value: float) -> int:
+    """Latency as a whole millisecond count. Not seconds, not a long float."""
+    return int(round(float(value)))
 
-    The count of ``rows`` is a stored fact. Digits that are part of a model
-    name are not scores.
+
+def _with_whole_latency(row: dict[str, Any]) -> dict[str, Any]:
+    copied = dict(row)
+    latency = _number(copied, ("latency_ms", "avg_latency_ms"))
+    if latency is not None:
+        copied["latency_ms"] = whole_milliseconds(latency)
+    return copied
+
+
+def _name_spans(text: str, names: list[str]) -> list[tuple[int, int, str]]:
+    used: list[tuple[int, int]] = []
+    found: list[tuple[int, int, str]] = []
+    for name in sorted({name for name in names if name}, key=len, reverse=True):
+        start = 0
+        while True:
+            idx = text.find(name, start)
+            if idx < 0:
+                break
+            end = idx + len(name)
+            if any(not (end <= left or idx >= right) for left, right in used):
+                start = idx + 1
+                continue
+            used.append((idx, end))
+            found.append((idx, end, name))
+            start = end
+    found.sort()
+    return found
+
+
+def justification_uses_stored_numbers(text: str, rows: list[dict[str, Any]]) -> bool:
+    """True when each number sits on the model whose clause contains it.
+
+    Digits inside a model name are not scores. A count of models is not stored
+    on a model, so a set-size digit fails. A number stored only on another
+    model fails.
     """
-    allowed = _stored_numbers(rows)
-    allowed.add(float(len(rows)))
-    scrubbed = text
-    names = sorted(
-        {str(row.get("model") or "") for row in rows if row.get("model")},
-        key=len,
-        reverse=True,
-    )
-    for name in names:
-        scrubbed = scrubbed.replace(name, " ")
-    for match in _NUMBER_RE.findall(scrubbed):
-        value = float(match)
-        if not any(math.isclose(value, known, rel_tol=0.0, abs_tol=1e-9) for known in allowed):
-            return False
+    spans = _name_spans(text, [str(row.get("model") or "") for row in rows])
+    if not spans:
+        return _NUMBER_RE.search(text) is None
+    if _NUMBER_RE.search(text[: spans[0][0]]):
+        return False
+    by_name = {str(row.get("model") or ""): row for row in rows if row.get("model")}
+    for index, (_start, end, name) in enumerate(spans):
+        next_start = spans[index + 1][0] if index + 1 < len(spans) else len(text)
+        clause = text[end:next_start].replace(name, " ")
+        allowed = _stored_numbers([by_name.get(name, {})])
+        for match in _NUMBER_RE.findall(clause):
+            value = float(match)
+            if not any(math.isclose(value, known, rel_tol=0.0, abs_tol=1e-9) for known in allowed):
+                return False
     return True
 
 
 def why_these(selected: list[dict[str, Any]]) -> dict[str, str]:
-    """Fixed bilingual template. Numbers come from ``selected`` only."""
+    """Fixed bilingual template. Each clause uses that model's stored numbers.
+
+    Latency is the whole-millisecond integer already stored on the row.
+    """
     if not selected:
-        return {
-            "en": "No ranked models to show.",
-            "fi": "Ei rankattuja malleja näytettäväksi.",
-        }
+        return {"en": "", "fi": ""}
     parts_en: list[str] = []
     parts_fi: list[str] = []
     for row in selected:
@@ -134,45 +176,33 @@ def why_these(selected: list[dict[str, Any]]) -> dict[str, str]:
             parts_en.append(f"{model} composite {composite}")
             parts_fi.append(f"{model} yhdistelmä {composite}")
         else:
-            lat = _format_num(latency)
+            lat = _format_num(float(whole_milliseconds(latency)))
             parts_en.append(f"{model} composite {composite} latency {lat} ms")
             parts_fi.append(f"{model} yhdistelmä {composite} viive {lat} ms")
-    n_text = _format_num(float(len(selected)))
     joined_en = "; ".join(parts_en)
     joined_fi = "; ".join(parts_fi)
-    if len(selected) == 1:
-        sentences = {
-            "en": (
-                f"Showing {n_text} ranked model by composite score then latency: "
-                f"{joined_en}."
-            ),
-            "fi": (
-                f"Näytetään {n_text} rankattu malli yhdistelmäpisteen ja viiveen mukaan: "
-                f"{joined_fi}."
-            ),
-        }
-    else:
-        sentences = {
-            "en": (
-                f"Showing {n_text} ranked models by composite score then latency: "
-                f"{joined_en}."
-            ),
-            "fi": (
-                f"Näytetään {n_text} rankattua mallia yhdistelmäpisteen ja viiveen mukaan: "
-                f"{joined_fi}."
-            ),
-        }
+    sentences = {
+        "en": f"Ranked by composite score then latency: {joined_en}.",
+        "fi": f"Rankattu yhdistelmäpisteen ja viiveen mukaan: {joined_fi}.",
+    }
+    quoted = [_with_whole_latency(row) for row in selected]
     for sentence in sentences.values():
-        if not justification_uses_stored_numbers(sentence, selected):
+        if not justification_uses_stored_numbers(sentence, quoted):
             raise RuntimeError("justification included a number that is not stored")
     return sentences
 
 
 def select_top_ranked(
-    rows: list[dict[str, Any]], *, limit: int = TOP_LIMIT
+    rows: list[dict[str, Any]],
+    *,
+    limit: int | None = None,
+    fingpt_verified: bool = False,
 ) -> list[dict[str, Any]]:
-    """Ranked rows only, composite descending, latency ascending on ties."""
-    eligible = [row for row in rows if _eligible(row)]
+    """Ranked rows only, composite descending, latency ascending on ties.
+
+    ``limit`` is optional. The scorecard view does not pass one.
+    """
+    eligible = [row for row in rows if _eligible(row, fingpt_verified=fingpt_verified)]
 
     def sort_key(row: dict[str, Any]) -> tuple[float, float, str]:
         composite = _required_number(row, ("composite", "composite_score"))
@@ -181,6 +211,8 @@ def select_top_ranked(
         return (-composite, lat_key, str(row.get("model") or ""))
 
     eligible.sort(key=sort_key)
+    if limit is None:
+        return eligible
     return eligible[:limit]
 
 
@@ -221,10 +253,25 @@ def apply_run_availability(
     return updated
 
 
-def race_catalog() -> list[dict[str, Any]]:
-    """Models the race may run, plus the optional entry that stays off."""
+def race_catalog(*, fingpt_verified: bool = False) -> list[dict[str, Any]]:
+    """Models the race may run, plus the optional entry that stays off.
+
+    FinGPT stays unverified until a Mac pull probe records the tag.
+    """
     entries: list[dict[str, Any]] = []
     for model in RACE_ON:
+        if model == FINGPT_TAG and not fingpt_verified:
+            entries.append(
+                {
+                    "model": model,
+                    "included": False,
+                    "optional": False,
+                    "availability": "unverified",
+                    "message": FINGPT_WARNING_EN,
+                    "message_fi": FINGPT_WARNING_FI,
+                }
+            )
+            continue
         entries.append(
             {
                 "model": model,
@@ -247,8 +294,10 @@ def race_catalog() -> list[dict[str, Any]]:
     return entries
 
 
-def build_scorecard_view(rows: list[dict[str, Any]] | None) -> dict[str, Any]:
-    """Read-model for Scorecards. Missing rows stay out of the best three."""
+def build_scorecard_view(
+    rows: list[dict[str, Any]] | None, *, fingpt_verified: bool = False
+) -> dict[str, Any]:
+    """Read-model for Scorecards. Only ranked models are a recommendation."""
     stored = [_clean_row(row) for row in (rows or [])]
     by_model: dict[str, dict[str, Any]] = {}
     for row in stored:
@@ -267,16 +316,26 @@ def build_scorecard_view(rows: list[dict[str, Any]] | None) -> dict[str, Any]:
         if model not in catalog_names:
             display.append(row)
 
-    selected = select_top_ranked(display)
+    selected = [
+        _with_whole_latency(row)
+        for row in select_top_ranked(display, fingpt_verified=fingpt_verified)
+    ]
     selected_names = {str(row.get("model") or "") for row in selected}
     why = why_these(selected)
     top = [_card(row, reason=None) for row in selected]
     others = [
-        _card(row, reason=exclusion_reason(row, selected_names))
+        _card(row, reason=exclusion_reason(row, selected_names, fingpt_verified=fingpt_verified))
         for row in display
         if str(row.get("model") or "") not in selected_names
     ]
-    race = apply_run_availability(race_catalog(), stored)
+    provisional = [
+        card
+        for card in others
+        if card.get("composite") is not None
+        or card.get("judge_score") is not None
+        or card.get("parameter_score") is not None
+    ]
+    race = apply_run_availability(race_catalog(fingpt_verified=fingpt_verified), stored)
     fingpt = next(item for item in race if item["model"] == FINGPT_TAG)
     return {
         "judge": {
@@ -285,25 +344,37 @@ def build_scorecard_view(rows: list[dict[str, Any]] | None) -> dict[str, Any]:
             "provider": "openrouter",
         },
         "agreement_threshold": AGREEMENT_THRESHOLD,
-        "top_limit": TOP_LIMIT,
+        "top_limit": len(top),
         "top_count": len(top),
         "top": top,
         "why": why,
         "others": others,
+        "provisional": provisional,
+        "recommendation_ready": len(top) > 0,
+        "ranking_advisory": True,
+        "cost_fields_note": COST_FIELDS_NOTE,
+        "fingpt_warning": None if fingpt_verified else FINGPT_WARNING_EN,
+        "fingpt_warning_fi": None if fingpt_verified else FINGPT_WARNING_FI,
         "race": race,
         "fingpt": dict(fingpt),
     }
 
 
-def exclusion_reason(row: dict[str, Any], selected_names: set[str]) -> str | None:
-    """Why a model is outside the shown ranked set. None when it is inside."""
+def exclusion_reason(
+    row: dict[str, Any], selected_names: set[str], *, fingpt_verified: bool = False
+) -> str | None:
+    """Why a model is outside the recommendation. None when it is inside."""
     model = str(row.get("model") or "")
     if model in selected_names:
         return None
     if row.get("stored") is False:
         if _is_optional_off(model):
             return "Optional model, off."
+        if model == FINGPT_TAG and not fingpt_verified:
+            return "FinGPT is unverified."
         return "No stored scorecard yet."
+    if model == FINGPT_TAG and not fingpt_verified:
+        return "FinGPT is unverified."
     if _unavailable_row(row):
         return "Unavailable."
     if _timed_out(row):
@@ -318,14 +389,21 @@ def exclusion_reason(row: dict[str, Any], selected_names: set[str]) -> str | Non
         return "Excluded from ranking."
     if _withheld(row):
         return "Human withheld this model."
+    status = resolve_status(row)
+    if status == STATUS_BELOW:
+        return "Agreement is below the ranking threshold."
+    if status == STATUS_PENDING:
+        return "Spot-check is required before a recommendation."
     if _number(row, ("composite", "composite_score")) is None:
         return "No stored composite score."
     return "Ranked, outside the shown set."
 
 
-def _eligible(row: dict[str, Any]) -> bool:
+def _eligible(row: dict[str, Any], *, fingpt_verified: bool = False) -> bool:
     model = str(row.get("model") or "")
     if not model or row.get("stored") is False:
+        return False
+    if model == FINGPT_TAG and not fingpt_verified:
         return False
     if _is_optional_off(model) and row.get("race_included") is not True:
         return False
@@ -339,7 +417,8 @@ def _eligible(row: dict[str, Any]) -> bool:
         return False
     if _withheld(row):
         return False
-    # Agreement below 80% and a missing spot-check stay on the card as advice.
+    if resolve_status(row) != STATUS_RANKED:
+        return False
     return _number(row, ("composite", "composite_score")) is not None
 
 
@@ -354,19 +433,57 @@ def _card(row: dict[str, Any], *, reason: str | None) -> dict[str, Any]:
     elif spot not in RANKING_STATUSES:
         spot = status if status in RANKING_STATUSES else None
     resource = row.get("resource_use", row.get("resource"))
+    latency = _number(row, ("latency_ms", "avg_latency_ms")) if stored else None
+    if latency is not None:
+        latency = float(whole_milliseconds(latency))
+    markers = row.get("language_markers") if stored else None
+    if not isinstance(markers, list):
+        markers = []
+    single = row.get("language_marker") if stored else None
+    if single and str(single) not in {str(item) for item in markers}:
+        markers = [str(single), *[str(item) for item in markers]]
+    else:
+        markers = [str(item) for item in markers if item]
     card: dict[str, Any] = {
         "model": str(row.get("model") or ""),
         "status": status,
         "composite": _number(row, ("composite", "composite_score")),
-        "latency_ms": _number(row, ("latency_ms", "avg_latency_ms")),
+        "latency_ms": latency,
         "resource_use": resource if stored else None,
         "spot_check_status": spot,
         "agreement": _number(row, ("agreement",)) if stored else None,
         "exclusion_reason": reason,
+        "judge_cap_count": _count(row, "judge_cap_count") if stored else 0,
+        "failed_judge_count": _count(row, "failed_judge_count") if stored else 0,
+        "flagged_answer_count": _count(row, "flagged_answer_count") if stored else 0,
+        "tokens_in": _count_or_none(row, "tokens_in") if stored else None,
+        "tokens_out": _count_or_none(row, "tokens_out") if stored else None,
+        "tokens_total": _count_or_none(row, "tokens_total") if stored else None,
+        "language_markers": markers if stored else [],
     }
     for public, keys in _SCORE_FIELDS.items():
         card[public] = _number(row, keys) if stored else None
     return card
+
+
+def _count(row: dict[str, Any], key: str) -> int:
+    value = row.get(key)
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _count_or_none(row: dict[str, Any], key: str) -> int | None:
+    value = row.get(key)
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _clean_row(row: dict[str, Any]) -> dict[str, Any]:

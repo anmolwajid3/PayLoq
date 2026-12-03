@@ -158,7 +158,7 @@ def coerce_score(value: Any) -> float:
         return 0.0
     if number != number or number in {float("inf"), float("-inf")}:
         return 0.0
-    return round(max(0.0, min(1.0, number)), 4)
+    return max(0.0, min(1.0, number))
 
 
 def fields_stated_in_description(description: str | None) -> set[str] | None:
@@ -750,6 +750,50 @@ def grade_fi_quality(
             "fi_word_hits": float(fi_word_hits),
         },
     )
+
+
+@dataclass(frozen=True)
+class AnswerFlag:
+    """Why an answer is scored 0 on every model axis."""
+
+    reason: str
+    marker: str | None = None
+
+
+def classify_answer_failure(
+    text: str,
+    *,
+    expected_language: str = "fi",
+    timed_out: bool = False,
+) -> AnswerFlag | None:
+    """Empty, timed out, or wrong language.
+
+    One Finnish lexicon word in an English answer is not wrong language.
+    A wrong-language flag names the marker that triggered it.
+    """
+    if timed_out:
+        return AnswerFlag("timed_out", None)
+    body = (text or "").strip()
+    if not body:
+        return AnswerFlag("empty", None)
+    marker = _language_marker(body, expected_language)
+    if marker is None:
+        return None
+    return AnswerFlag("wrong_language", marker)
+
+
+def _language_marker(text: str, expected_language: str) -> str | None:
+    fi_words = [word.lower() for word in _FI_FINANCE_WORDS.findall(text)]
+    en_words = [word.lower() for word in _EN_ONLY_MARKERS.findall(text)]
+    has_fi_chars = bool(_FI_CHARS.search(text))
+    if expected_language == "fi":
+        if len(en_words) >= 3 and not fi_words and not has_fi_chars:
+            return en_words[0]
+        return None
+    # English prompt: a single Finnish word stays. Two lexicon hits flag.
+    if len(fi_words) >= 2:
+        return ", ".join(fi_words)
+    return None
 
 
 def grade_interpretation(

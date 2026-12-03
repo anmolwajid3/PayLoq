@@ -18,10 +18,12 @@ from typing import Any
 
 from payloq_benchmark.config import BenchmarkConfig, JudgeConfig, ModelSpec
 from payloq_benchmark.ranking import (
+    FINGPT_TAG,
     OPTIONAL_OFF,
     RACE_ON,
     RANKING_STATUSES,
     canonical_model,
+    whole_milliseconds,
 )
 from payloq_benchmark.runner import _ollama_tag_present
 from payloq_benchmark.spotcheck_review import (
@@ -205,6 +207,42 @@ def probe_models(models: list[str], *, host: str) -> dict[str, bool]:
     return {model: _ollama_tag_present(names, model) for model in models}
 
 
+def fingpt_record_path(artifact_dir: Path) -> Path:
+    return Path(artifact_dir) / "scorecards" / "fingpt_pull.json"
+
+
+def read_fingpt_verified(artifact_dir: Path) -> bool:
+    """True only when a probe wrote that the Mac has the FinGPT tag."""
+    path = fingpt_record_path(artifact_dir)
+    if not path.is_file():
+        return False
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(raw, dict):
+        return False
+    return bool(raw.get("verified")) and str(raw.get("tag") or "") == FINGPT_TAG
+
+
+def write_fingpt_verified(artifact_dir: Path, verified: bool) -> None:
+    _write_json(
+        fingpt_record_path(artifact_dir),
+        {"verified": bool(verified), "tag": FINGPT_TAG},
+    )
+
+
+def probe_fingpt_pull(artifact_dir: Path, *, host: str) -> bool:
+    """Ask Ollama whether the FinGPT tag is pulled. The page calls this."""
+    try:
+        found = probe_models([FINGPT_TAG], host=host)
+        verified = bool(found.get(FINGPT_TAG))
+    except Exception:  # noqa: BLE001
+        verified = False
+    write_fingpt_verified(artifact_dir, verified)
+    return verified
+
+
 def execute_model(
     model: str,
     *,
@@ -324,6 +362,8 @@ def _run(
             current_model=None,
         )
         available = probe_models(models, host=host)
+        if FINGPT_TAG in available:
+            write_fingpt_verified(artifact_dir, bool(available.get(FINGPT_TAG)))
         total = len(models)
         for index, model in enumerate(models):
             _set_model_state(artifact_dir, model, "running")
@@ -428,6 +468,15 @@ def normalize_outcome(model: str, raw: dict[str, Any]) -> dict[str, Any]:
             "run_status": "timed_out",
             "excluded_from_ranking": True,
             "unavailable": False,
+            "parameter_score": 0.0,
+            "reading_score": 0.0,
+            "mom_score": 0.0,
+            "interpretation_score": 0.0,
+            "fi_quality_score": 0.0,
+            "judge_score": 0.0,
+            "composite": 0.0,
+            "failure_count": 1,
+            "flagged_answer_count": 1,
         }
     row: dict[str, Any] = {
         "model": name,
@@ -448,6 +497,23 @@ def normalize_outcome(model: str, raw: dict[str, Any]) -> dict[str, Any]:
             _composite({field: row.get(field) for field in _CRITERIA})
         )
     row["composite"] = composite
+    if row.get("latency_ms") is not None:
+        row["latency_ms"] = whole_milliseconds(float(row["latency_ms"]))
+    for extra in (
+        "failed_judge_count",
+        "judge_cap_count",
+        "flagged_answer_count",
+        "failure_count",
+        "tokens_total",
+        "tokens_in",
+        "tokens_out",
+    ):
+        if extra in raw and raw.get(extra) is not None:
+            row[extra] = raw.get(extra)
+    if isinstance(raw.get("language_markers"), list):
+        row["language_markers"] = [str(item) for item in raw["language_markers"] if item]
+    elif raw.get("language_marker"):
+        row["language_markers"] = [str(raw["language_marker"])]
     resource = raw.get("resource_use", raw.get("resource"))
     if resource is None and raw.get("hardware") not in (None, ""):
         resource = raw.get("hardware")
@@ -522,6 +588,9 @@ def _merge_row(previous: dict[str, Any], outcome: dict[str, Any]) -> dict[str, A
         row["run_status"] = "timed_out"
         row["status"] = "timed_out"
         row["excluded_from_ranking"] = True
+        for key in (*_CRITERIA, "composite", "failure_count", "flagged_answer_count"):
+            if outcome.get(key) is not None:
+                row[key] = outcome[key]
     else:
         for key, value in outcome.items():
             if key == "model":
@@ -743,7 +812,11 @@ def _scenario_cells(model: str, runs: list[Any]) -> list[dict[str, Any]]:
                 "scenario_id": scenario_id,
                 "model": canonical_model(model),
                 "composite": float(_composite(scores)),
-                "latency_ms": float(latency) if isinstance(latency, (int, float)) else None,
+                "latency_ms": (
+                    float(whole_milliseconds(float(latency)))
+                    if isinstance(latency, (int, float))
+                    else None
+                ),
             }
         )
     return cells

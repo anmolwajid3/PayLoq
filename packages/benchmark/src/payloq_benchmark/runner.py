@@ -23,6 +23,7 @@ from payloq_llm.defaults import DEFAULT_OLLAMA_HOST, DEFAULT_OLLAMA_MODEL
 from payloq_benchmark.config import BenchmarkConfig, ModelSpec  # noqa: F401 — re-exported
 from payloq_benchmark.graders import (
     DEFAULT_PROBES,
+    classify_answer_failure,
     coerce_score,
     grade_fi_quality,
     grade_interpretation,
@@ -32,7 +33,12 @@ from payloq_benchmark.graders import (
 )
 
 SLOW_ANSWER_MS = 120_000.0
-from payloq_benchmark.judge import judge_call_failed, run_llm_judge
+from payloq_benchmark.judge import (
+    cap_axes_for_ungrounded_figure,
+    judge_call_failed,
+    run_llm_judge,
+)
+from payloq_benchmark.ranking import whole_milliseconds
 from payloq_benchmark.metrics import (
     CallMetrics,
     HardwareNotes,
@@ -285,6 +291,21 @@ def _run_one(
 
     judge_score = None
     judge_failed_flag = 0
+    judge_cap_hit = 0
+    model_notes_so_far = [part for part in notes_parts if not str(part).startswith("judge ")]
+    timed_out_answer = any(is_timeout_text(part) for part in model_notes_so_far)
+    answer_flag = classify_answer_failure(
+        interpretation,
+        expected_language=lang,
+        timed_out=timed_out_answer,
+    )
+    if answer_flag is not None:
+        detail["flagged"] = 1
+        detail["answer_flag"] = answer_flag.reason
+        detail["language_marker"] = answer_flag.marker
+    else:
+        detail["flagged"] = 0
+        detail["language_marker"] = None
     judge_this = judge_adapter
     if spec.adapter in {"anthropic", "cloud"} or spec.tier == "cloud_reference":
         judge_this = None
@@ -298,7 +319,7 @@ def _run_one(
     elif config.judge.model and spec.model and spec.model == config.judge.model:
         judge_this = None
         detail["judge_skipped"] = "judge is not a compare candidate"
-    if config.judge.enabled and judge_this is not None and interpretation:
+    if answer_flag is None and config.judge.enabled and judge_this is not None and interpretation:
         t3 = time.perf_counter()
         try:
             jg = run_llm_judge(
@@ -319,10 +340,21 @@ def _run_one(
                     "included_in_average": False,
                 }
             else:
+                axes = {
+                    key: value
+                    for key, value in (jg.per_field or {}).items()
+                    if key != "failed"
+                }
+                axes, cap_hit = cap_axes_for_ungrounded_figure(
+                    interpretation, pack_summary, axes
+                )
+                judge_cap_hit = 1 if cap_hit else 0
                 judge_score = jg.score
                 detail["judge"] = jg.as_dict()
+                detail["judge"]["per_field"] = axes
                 detail["judge"]["status"] = "ok"
                 detail["judge"]["included_in_average"] = True
+                detail["judge"]["cap_hit"] = bool(cap_hit)
         except Exception as exc:  # noqa: BLE001
             judge_failed_flag = 1
             judge_timed_out = is_timeout_text(str(exc)) or isinstance(exc, TimeoutError)
@@ -367,21 +399,39 @@ def _run_one(
         if not any(part == "timeout" for part in notes_parts):
             notes_parts.append("timeout")
     detail["judge_failed"] = judge_failed_flag
+    detail["judge_cap_hit"] = judge_cap_hit
+    if timed_out and not detail.get("flagged"):
+        detail["flagged"] = 1
+        detail["answer_flag"] = "timed_out"
+        detail["language_marker"] = None
+
+    parameter_score = coerce_score(param_binary.score)
+    reading_out = coerce_score(reading_score)
+    mom_out = coerce_score(mom_score)
+    interpretation_out = coerce_score(interp_grade.score)
+    fi_out = coerce_score(fi_grade.score)
+    if detail.get("flagged"):
+        parameter_score = 0.0
+        reading_out = 0.0
+        mom_out = 0.0
+        interpretation_out = 0.0
+        fi_out = 0.0
+        judge_score = None
 
     return ModelRunMetrics(
         model=spec.id,
         scenario_id=sid,
         adapter=spec.adapter,
         status="timeout" if timed_out else "ok",
-        latency_ms=round(call_metrics.latency_ms, 3),
+        latency_ms=whole_milliseconds(call_metrics.latency_ms),
         tokens_in=call_metrics.tokens_in,
         tokens_out=call_metrics.tokens_out,
         hardware=hardware.short(),
-        parameter_score=coerce_score(param_binary.score),
-        reading_score=coerce_score(reading_score),
-        mom_score=coerce_score(mom_score),
-        interpretation_score=coerce_score(interp_grade.score),
-        fi_quality_score=coerce_score(fi_grade.score),
+        parameter_score=parameter_score,
+        reading_score=reading_out,
+        mom_score=mom_out,
+        interpretation_score=interpretation_out,
+        fi_quality_score=fi_out,
         judge_score=judge_score,
         rough_cost_eur=cost,
         notes="; ".join(notes_parts) if notes_parts else config.hardware_note,
@@ -644,7 +694,7 @@ def run_benchmark(
                         scenario_id=eid,
                         adapter=spec.adapter,
                         status="ok",
-                        latency_ms=round(latency, 3),
+                        latency_ms=whole_milliseconds(latency),
                         hardware=hardware.short(),
                         parameter_score=binary.score,
                         notes=extra_notes,
@@ -720,12 +770,33 @@ def run_benchmark(
     judge_name = (
         (config.judge.model or CLOUD_REFERENCE_MODEL) if config.judge.enabled else None
     )
+    flagged_by_model: dict[str, int] = {}
+    cap_by_model: dict[str, int] = {}
+    markers_by_model: dict[str, list[str]] = {}
+    for run in runs:
+        detail = run.detail or {}
+        flagged_by_model[run.model] = flagged_by_model.get(run.model, 0) + int(
+            detail.get("flagged") or 0
+        )
+        cap_by_model[run.model] = cap_by_model.get(run.model, 0) + int(
+            detail.get("judge_cap_hit") or 0
+        )
+        marker = detail.get("language_marker")
+        if marker:
+            bucket = markers_by_model.setdefault(run.model, [])
+            if str(marker) not in bucket:
+                bucket.append(str(marker))
     for row in by_model:
         n_timeout = int(row.get("timeout_count") or 0)
+        model_name = str(row.get("model") or "")
         row["failed_judge_count"] = int(row.get("failed_judge_count") or 0)
         row["timeout"] = n_timeout > 0
         row["excluded_from_ranking"] = n_timeout > 0
         row["judge_name"] = judge_name or ""
+        row["flagged_answer_count"] = flagged_by_model.get(model_name, 0)
+        row["failure_count"] = row["flagged_answer_count"]
+        row["judge_cap_count"] = cap_by_model.get(model_name, 0)
+        row["language_markers"] = markers_by_model.get(model_name, [])
     recommendation = local_recommendation_candidates(by_model)
     summary = {
         "batch_id": batch_id,

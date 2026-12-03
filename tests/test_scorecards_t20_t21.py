@@ -60,7 +60,7 @@ def _row(
     return item
 
 
-def test_t20_top_three_composite_then_latency() -> None:
+def test_t20_all_ranked_models_composite_then_latency() -> None:
     rows = [
         _row("llama3.1:8b", 4, 30),
         _row("phi3:mini", 4, 10),
@@ -72,40 +72,49 @@ def test_t20_top_three_composite_then_latency() -> None:
         "mistral:7b",
         "phi3:mini",
         "llama3.1:8b",
+        "gemma2:2b",
     ]
-    assert view["top_count"] == 3
-    assert view["top_limit"] == 3
-    outside = next(row for row in view["others"] if row["model"] == "gemma2:2b")
-    assert outside["exclusion_reason"] == "Ranked, outside the shown set."
+    assert view["top_count"] == 4
+    assert view["recommendation_ready"] is True
     assert [row["model"] for row in select_top_ranked(rows)] == [
         "mistral:7b",
         "phi3:mini",
         "llama3.1:8b",
+        "gemma2:2b",
     ]
+    assert "Ranked, outside the shown set." not in {
+        row["exclusion_reason"] for row in view["others"]
+    }
 
 
-def test_t20_fewer_than_three_ranked_reports_the_count() -> None:
-    """Agreement stays on the card. It does not shrink the best three."""
+def test_t20_pending_models_are_provisional_not_a_recommendation() -> None:
     rows = [
-        _row("mistral:7b", 2, 15, agreement=0.80),
+        _row("mistral:7b", 2, 15, status="decision_pending"),
         _row("phi3:mini", 9, 1, status="below_threshold", agreement=0.79),
         _row("gemma2:2b", 8, 1, status="withheld"),
-        _row("llama3.1:8b", 7, 1, status="decision_pending"),
+        _row("llama3.1:8b", 4, 12, agreement=0.80),
     ]
     view = build_scorecard_view(rows)
-    assert view["top_count"] == 3
-    assert [row["model"] for row in view["top"]] == [
-        "phi3:mini",
-        "llama3.1:8b",
-        "mistral:7b",
+    assert [row["model"] for row in view["top"]] == ["llama3.1:8b"]
+    assert view["why"]["en"]
+    assert "Why these" not in view["why"]["en"]
+    provisional = {row["model"]: row for row in view["provisional"]}
+    assert provisional["mistral:7b"]["composite"] == 2
+    assert provisional["phi3:mini"]["composite"] == 9
+    assert provisional["gemma2:2b"]["composite"] == 8
+    assert view["recommendation_ready"] is True
+
+    pending_only = [
+        _row("mistral:7b", 2, 15, status="decision_pending"),
+        _row("phi3:mini", 9, 1, status="below_threshold", agreement=0.79),
+        _row("gemma2:2b", 8, 1, status="withheld"),
     ]
-    assert "Showing 3 ranked models" in view["why"]["en"]
-    reasons = {row["model"]: row["exclusion_reason"] for row in view["others"]}
-    assert reasons["gemma2:2b"] == "Human withheld this model."
-    assert "phi3:mini" not in reasons
-    assert view["top"][0]["spot_check_status"] == "below_threshold"
-    assert view["top"][0]["composite"] == 9
-    assert view["top"][2]["judge_score"] == 2
+    blocked = build_scorecard_view(pending_only)
+    assert blocked["top"] == []
+    assert blocked["why"] == {"en": "", "fi": ""}
+    assert blocked["recommendation_ready"] is False
+    kept = {row["model"]: row["composite"] for row in blocked["provisional"]}
+    assert kept == {"mistral:7b": 2, "phi3:mini": 9, "gemma2:2b": 8}
 
 
 def test_t20_agreement_threshold_and_blocks_non_ranked() -> None:
@@ -132,12 +141,14 @@ def test_t20_agreement_threshold_and_blocks_non_ranked() -> None:
         },
     ]
     view = build_scorecard_view(rows)
-    assert [row["model"] for row in view["top"]] == ["phi3:mini", "mistral:7b"]
+    assert [row["model"] for row in view["top"]] == ["mistral:7b"]
     reasons = {row["model"]: row["exclusion_reason"] for row in view["others"]}
-    assert "phi3:mini" not in reasons
-    assert view["top"][0]["spot_check_status"] == "below_threshold"
+    assert reasons["phi3:mini"] == "Agreement is below the ranking threshold."
+    assert view["top"][0]["spot_check_status"] == "ranked"
     assert reasons["gemma2:2b"] == "Human withheld this model."
     assert reasons["llama3.1:8b"] == "Timed out."
+    phi = next(row for row in view["others"] if row["model"] == "phi3:mini")
+    assert phi["composite"] == 9
 
 
 def test_t20_race_list_includes_verified_fingpt_and_optional_gemma() -> None:
@@ -147,17 +158,20 @@ def test_t20_race_list_includes_verified_fingpt_and_optional_gemma() -> None:
     assert race["phi3:mini"]["availability"] == "on"
     assert race["gemma2:2b"]["availability"] == "on"
     assert race["llama3.1:8b"]["availability"] == "on"
-    assert race[FINGPT_TAG]["availability"] == "on"
-    assert race[FINGPT_TAG]["included"] is True
+    assert race[FINGPT_TAG]["availability"] == "unverified"
+    assert race[FINGPT_TAG]["included"] is False
     assert race["gemma2:9b"]["availability"] == "off"
     assert race["gemma2:9b"]["optional"] is True
     assert race["gemma2:9b"]["included"] is False
     assert view["fingpt"]["model"] == FINGPT_TAG
-    assert view["fingpt"]["availability"] == "on"
-    assert view["fingpt"]["message"] is None
-    assert "unavailable" not in json.dumps(view["fingpt"])
+    assert view["fingpt"]["availability"] == "unverified"
+    assert view["fingpt_warning"] == (
+        "FinGPT is unverified. It stays out of the ranking "
+        "until a Mac pull of this tag is verified."
+    )
+    assert view["cost_fields_note"] == "cost fields not counted: parser does not read them."
     reasons = {row["model"]: row["exclusion_reason"] for row in view["others"]}
-    assert reasons[FINGPT_TAG] == "No stored scorecard yet."
+    assert reasons[FINGPT_TAG] == "FinGPT is unverified."
     assert reasons["gemma2:9b"] == "Optional model, off."
 
 
@@ -169,12 +183,19 @@ def test_t20_verified_fingpt_can_rank_optional_gemma_cannot() -> None:
         _row("phi3:mini", 4, 20),
         _row("gemma2:2b", 1, 5, status="below_threshold"),
     ]
-    view = build_scorecard_view(rows)
+    hidden = build_scorecard_view(rows)
+    assert FINGPT_TAG not in {row["model"] for row in hidden["top"]}
+    fingpt = next(row for row in hidden["others"] if row["model"] == FINGPT_TAG)
+    assert fingpt["composite"] == 6
+    assert fingpt["judge_score"] == 6
+    view = build_scorecard_view(rows, fingpt_verified=True)
     assert [row["model"] for row in view["top"]] == [
         FINGPT_TAG,
         "mistral:7b",
         "phi3:mini",
     ]
+    assert view["fingpt_warning"] is None
+    assert view["fingpt"]["availability"] == "on"
     reasons = {row["model"]: row["exclusion_reason"] for row in view["others"]}
     assert reasons["gemma2:9b"] == "Optional model, off."
     assert view["top_count"] == 3
@@ -192,19 +213,25 @@ def test_t21_justification_uses_only_stored_numbers() -> None:
     selected = view["top"]
     for sentence in (view["why"]["en"], view["why"]["fi"]):
         assert justification_uses_stored_numbers(sentence, selected)
+        assert "seconds" not in sentence
+        assert " ms" in sentence
         assert not justification_uses_stored_numbers(f"{sentence} gap 63", selected)
     assert "63" not in view["why"]["en"]
     assert "1.24" not in view["why"]["en"]
     assert "0.83" not in view["why"]["en"]
-    # 70 is stored only on the model left out of the sentence.
+    assert "80" not in view["why"]["en"]
+    swapped = view["why"]["en"].replace("latency 40 ms", "latency 10 ms", 1)
+    assert not justification_uses_stored_numbers(swapped, selected)
     assert not justification_uses_stored_numbers(view["why"]["en"] + " extra 70", selected)
-    assert "Showing 3 ranked models" in view["why"]["en"]
+    assert "Showing" not in view["why"]["en"]
     assert FINGPT_TAG not in view["why"]["en"]
+    assert " latency 40 ms" in view["why"]["en"]
+    assert "40.0" not in view["why"]["en"]
 
 
 def test_t21_fingpt_tag_digits_are_the_model_name() -> None:
-    rows = [_row("FinGPT", 2, 15)]
-    view = build_scorecard_view(rows)
+    rows = [_row(FINGPT_TAG, 2, 15)]
+    view = build_scorecard_view(rows, fingpt_verified=True)
     sentence = view["why"]["en"]
     assert FINGPT_TAG in sentence
     assert justification_uses_stored_numbers(sentence, view["top"])
@@ -215,9 +242,21 @@ def test_t21_fingpt_tag_digits_are_the_model_name() -> None:
 def test_t21_empty_board_has_no_invented_score() -> None:
     view = build_scorecard_view(None)
     assert view["top_count"] == 0
-    assert view["why"]["en"] == "No ranked models to show."
+    assert view["why"] == {"en": "", "fi": ""}
     assert justification_uses_stored_numbers(view["why"]["en"], [])
     assert justification_uses_stored_numbers(view["why"]["fi"], [])
+
+
+def test_t21_latency_in_the_why_sentence_is_whole_milliseconds() -> None:
+    rows = [_row("mistral:7b", 4, 10543.21)]
+    view = build_scorecard_view(rows)
+    sentence = view["why"]["en"]
+    assert "10543" in sentence
+    assert "10543.21" not in sentence
+    assert "10.5" not in sentence
+    assert " s" not in sentence.split("score", 1)[-1]
+    assert view["top"][0]["latency_ms"] == 10543
+    assert justification_uses_stored_numbers(sentence, view["top"])
 
 
 def test_shell_flag_does_not_arm_product_judge(monkeypatch: pytest.MonkeyPatch) -> None:

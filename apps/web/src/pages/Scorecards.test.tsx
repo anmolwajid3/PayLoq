@@ -10,6 +10,7 @@ vi.mock("../api", () => ({
   startRace: vi.fn(),
   setLiveJudging: vi.fn(),
   saveJudgeConfig: vi.fn(),
+  probeFingpt: vi.fn(),
 }));
 
 vi.mock("../auth", () => ({
@@ -35,8 +36,10 @@ const BOARD: ScorecardBoard = {
     armed_by_shell: false,
   },
   agreement_threshold: 0.8,
-  top_limit: 3,
+  top_limit: 2,
   top_count: 2,
+  recommendation_ready: true,
+  cost_fields_note: "cost fields not counted: parser does not read them.",
   top: [
     {
       model: "mistral:7b",
@@ -162,6 +165,9 @@ it("shows the ranked models, the stored why, and the race list", async () => {
   expect(screen.getAllByText(FINGPT).length).toBeGreaterThan(0);
   expect(screen.getByText("Optional, off")).toBeTruthy();
   expect(screen.queryByText(/unavailable until a Mac/i)).toBeNull();
+  expect(screen.getByText("cost fields not counted: parser does not read them.")).toBeTruthy();
+  expect(screen.getByText("40 ms")).toBeTruthy();
+  expect(screen.getAllByText("5.00").length).toBeGreaterThan(0);
   expect(screen.queryByText(/sk-or/)).toBeNull();
   expect(screen.queryByText(/ANTHROPIC_API_KEY/)).toBeNull();
   expect(screen.queryByText(/OPENROUTER_API_KEY/)).toBeNull();
@@ -241,4 +247,70 @@ it("shows stored race progress after reload", async () => {
   expect((screen.getByRole("button", { name: "Run comparison" }) as HTMLButtonElement).disabled).toBe(
     true,
   );
+});
+
+it("shows a provisional board and clears the FinGPT warning after the Mac probe", async () => {
+  const pending: ScorecardBoard = {
+    ...BOARD,
+    recommendation_ready: false,
+    top: [],
+    top_count: 0,
+    top_limit: 0,
+    why: { en: "", fi: "" },
+    provisional: [
+      {
+        ...BOARD.top[0],
+        model: "phi3:mini",
+        status: "decision_pending",
+        composite: 8,
+        judge_score: 0.8,
+        flagged_answer_count: 2,
+        judge_cap_count: 1,
+        failed_judge_count: 3,
+      },
+    ],
+    fingpt: { ...BOARD.fingpt, availability: "unverified", included: false },
+    fingpt_warning:
+      "FinGPT is unverified. It stays out of the ranking until a Mac pull of this tag is verified.",
+    race: BOARD.race.map((entry) =>
+      entry.model === FINGPT ? { ...entry, availability: "unverified", included: false } : entry,
+    ),
+    race_job: DONE,
+  };
+  const cleared: ScorecardBoard = {
+    ...pending,
+    fingpt: { ...pending.fingpt, availability: "on", included: true, message: null },
+    fingpt_warning: null,
+    fingpt_warning_fi: null,
+    race: pending.race.map((entry) =>
+      entry.model === FINGPT
+        ? { ...entry, availability: "on", included: true, message: null }
+        : entry,
+    ),
+  };
+  vi.mocked(api.getScorecards).mockResolvedValue(pending);
+  vi.mocked(api.probeFingpt).mockResolvedValue(cleared);
+  renderPage();
+  expect(await screen.findByText("provisional, not recommended")).toBeTruthy();
+  expect(
+    screen.getByText("No model is ranked yet. Spot-check is required before a recommendation."),
+  ).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Use these rankings now" })).toBeNull();
+  expect(screen.queryByText("Why these")).toBeNull();
+  expect(screen.getByText("cost fields not counted: parser does not read them.")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "FinGPT is unverified. It stays out of the ranking until a Mac pull of this tag is verified.",
+    ),
+  ).toBeTruthy();
+  expect(screen.getByText("Unverified")).toBeTruthy();
+  expect(screen.getByText("8.00")).toBeTruthy();
+  expect(screen.getByText(/Cap hit 1/)).toBeTruthy();
+  expect(screen.getByText(/Judge excluded 3/)).toBeTruthy();
+  expect(screen.getAllByText("2").length).toBeGreaterThan(0);
+  expect(screen.getByRole("link", { name: "Review spot-check" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Check FinGPT pull on this Mac" }));
+  await waitFor(() => expect(api.probeFingpt).toHaveBeenCalled());
+  await waitFor(() => expect(screen.queryByText(/FinGPT is unverified/)).toBeNull());
+  expect(screen.queryByText("Unverified")).toBeNull();
 });

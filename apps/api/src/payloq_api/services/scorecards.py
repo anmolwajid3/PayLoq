@@ -55,7 +55,9 @@ def load_board(artifact_dir: Path) -> dict[str, Any]:
 
 def scorecard_payload(artifact_dir: Path) -> dict[str, Any]:
     rows, store_error = load_rows(artifact_dir)
-    view = build_scorecard_view(rows)
+    from payloq_api.services.race import read_fingpt_verified
+
+    view = build_scorecard_view(rows, fingpt_verified=read_fingpt_verified(artifact_dir))
     toggle = snapshot()
     from payloq_api.services.judge_config import public_judge
     from payloq_api.services.race import job_snapshot
