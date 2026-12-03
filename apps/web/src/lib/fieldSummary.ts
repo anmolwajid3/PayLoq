@@ -20,6 +20,8 @@ export type FieldSummaryRow = {
   label_fi?: string;
   value: unknown;
   display: string;
+  display_en?: string;
+  display_fi?: string;
   source?: string | null;
   format?: string;
 };
@@ -135,6 +137,8 @@ export function resolveFieldSummary(
         lang === "fi"
           ? row.label_fi || row.label
           : row.label_en || row.label,
+      // Rows store both languages; older runs only have the generate-time display.
+      display: (lang === "fi" ? row.display_fi : row.display_en) || row.display,
     }));
   }
   return buildFieldSummaryFromMap(summary?.parameters, summary?.options, lang);

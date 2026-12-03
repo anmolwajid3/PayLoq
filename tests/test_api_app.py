@@ -757,3 +757,50 @@ def test_situation_report_is_not_copied_into_the_chat(client: TestClient, monkey
     assert res.json()["session"]["situation_report"] == "Kassa on 330 000 €."
     assert res.json()["session"]["chat"] == []
     su.clear_session("payloq")
+
+
+def test_scenario_outcome_shows_how_each_preset_behaves(client: TestClient):
+    login = client.post("/api/auth/login", json={"username": "payloq", "password": "payloq"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    later = client.get("/api/scenarios/cash_turning_critical_later/outcome", headers=headers)
+    assert later.status_code == 200, later.text
+    body = later.json()
+    assert body["checks_ok"] is True
+    assert all(row["met"] for row in body["expectations"])
+    assert all(p["balance"] > 0 for p in body["balance_history"])
+    assert 3 <= body["months_of_cash_left"] <= 8
+    assert body["dso_end_days"] > body["dso_start_days"]
+
+    critical = client.get("/api/scenarios/cash_critical/outcome", headers=headers).json()
+    assert critical["first_negative_projection"]["week"] <= 4
+    rows = {row["input_name"]: row for row in critical["field_summary"]}
+    assert rows["one_off_events"]["display_en"] != "—"
+    assert "pv" not in rows["dso_days"]["display_en"]
+    assert rows["growth_per_month_percent"]["display_en"] == "0%"
+
+    broken = client.get("/api/scenarios/invoices_out_of_balance/outcome", headers=headers).json()
+    assert broken["deliberately_broken"] is True
+    assert broken["checks_ok"] is True  # VR-05 fails, as the test case intends
+
+    titles = {s["slug"]: s["title_en"] for s in client.get("/api/scenarios", headers=headers).json()}
+    assert "TEST_ONLY_BROKEN" not in titles["invoices_out_of_balance"]
+
+    assert client.get("/api/scenarios/nope/outcome", headers=headers).status_code == 404
+
+
+def test_run_detail_names_the_chat_model_and_lists_one_workbook(client: TestClient):
+    login = client.post("/api/auth/login", json={"username": "payloq", "password": "payloq"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    run = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={"scenario_slug": "good", "seed": 42, "write_xlsx": True},
+    ).json()
+    workbooks = [a for a in run["artifacts"] if a.endswith(".xlsx")]
+    assert workbooks == ["scenario_good.xlsx"]
+
+    detail = client.get(f"/api/runs/{run['id']}", headers=headers).json()
+    assert detail["chat_default_model"] == get_settings().ollama_model
+    # No race has been run in this store, so there is no benchmark recommendation.
+    assert detail["chat_recommended_model"] is None

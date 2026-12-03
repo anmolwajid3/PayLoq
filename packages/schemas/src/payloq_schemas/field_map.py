@@ -155,9 +155,44 @@ def format_field_value(row: FieldMapRow, value: Any, *, lang: str = "en") -> str
                 amt_s = f"{float(amt):,.2f} €".replace(",", " ")
             except (TypeError, ValueError):
                 amt_s = str(amt)
-            parts.append(f"{amt_s} · month {month} · {direction}")
+            if lang == "fi":
+                way = {"outflow": "maksu ulos", "inflow": "raha sisään"}.get(str(direction), direction)
+                parts.append(f"{amt_s} · kuukausi {month} · {way}")
+            else:
+                parts.append(f"{amt_s} · month {month} · {direction}")
         return "; ".join(parts) if parts else "—"
     return str(value)
+
+
+def _summary_value(row: FieldMapRow, params: dict[str, Any], options: dict[str, Any]) -> Any:
+    """Value for a summary row, read the way the generator reads it.
+
+    Growth may be stored only as a fraction (``monthly_revenue_growth``), and a
+    special investment is a one-off outflow even when ``one_off_events`` is empty.
+    """
+    value = read_output_location(params=params, options=options, location=row.output_location)
+    if row.input_name == "growth_per_month_percent" and value is None:
+        fraction = params.get("monthly_revenue_growth")
+        if isinstance(fraction, (int, float)):
+            return round(float(fraction) * 100.0, 4)
+    if row.input_name == "one_off_events":
+        events = [dict(ev) for ev in (value or []) if isinstance(ev, dict)]
+        try:
+            amount = float(params.get("special_investment_eur") or 0.0)
+        except (TypeError, ValueError):
+            amount = 0.0
+        if amount > 0:
+            month = int(params.get("special_investment_month") or 2)
+            already = any(
+                ev.get("direction") == "outflow"
+                and ev.get("month_index") == month
+                and abs(float(ev.get("amount_eur") or 0.0) - amount) < 0.02
+                for ev in events
+            )
+            if not already:
+                events.append({"amount_eur": amount, "month_index": month, "direction": "outflow"})
+        return events
+    return value
 
 
 def _summary_source(
@@ -198,9 +233,7 @@ def build_field_summary_rows(
     stated_values = dict(params.get("stated_values") or {})
     rows: list[dict[str, Any]] = []
     for row in load_field_map():
-        value = read_output_location(
-            params=params, options=options, location=row.output_location
-        )
+        value = _summary_value(row, params, options)
         source = _summary_source(
             keys=(row.output_key, row.input_name, *row.engine_keys),
             sources=sources,
@@ -215,6 +248,8 @@ def build_field_summary_rows(
                 "label_fi": row.label("fi"),
                 "value": value,
                 "display": format_field_value(row, value, lang=lang),
+                "display_en": format_field_value(row, value, lang="en"),
+                "display_fi": format_field_value(row, value, lang="fi"),
                 "source": source,
                 "format": row.format,
                 "fidelity_rule": row.fidelity_rule,

@@ -10,9 +10,11 @@ from pathlib import Path
 from typing import Any
 
 from payloq_schemas.behaviour_expectations import expectation_lines
+from payloq_schemas.cash_runway import months_of_cash_left
 from payloq_schemas.constants import (
     FORBIDDEN_TEXT_WORDS,
     HISTORY_LATE_NEG_WEEK,
+    LATER_CRITICAL_RUNWAY_MONTHS,
     MONEY_TOLERANCE_EUR,
     PROJECTION_EARLY_NEG_WEEK,
     PROJECTION_HISTORY_SCALE_RATIO,
@@ -875,26 +877,33 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
     elif sid == "cash_turning_critical_later":
         later = expectation_lines("cash_turning_critical_later", "en")
         neg_hist = [p.week for p in hist if p.balance < 0]
-        if not neg_hist:
+        if neg_hist or cash_end <= 0:
+            first = min(neg_hist) if neg_hist else len(hist)
             result.add(
-                "behaviour_later_critical",
-                later[0] + ", and it stays above zero.",
+                "behaviour_later_critical_now",
+                later[0] + f", and it is already below zero in history week {first}.",
+                rule_id="VR-20",
+                numbers={"first_negative_week": first},
+            )
+        month_cash = [m.balance_sheet.assets.cash for m in months]
+        runway = months_of_cash_left(
+            month_cash, one_off_outflows=[m.one_off_outflow_eur or 0.0 for m in months]
+        )
+        if runway is None and cash_end > 0:
+            result.add(
+                "behaviour_later_critical_not_falling",
+                later[1] + ", and cash is not falling.",
                 rule_id="VR-20",
             )
-        else:
-            first = min(neg_hist)
-            # Flow-based cash: seeded cost-share splits move the crossing by a few weeks.
-            if abs(first - 20) > 4:
-                result.add(
-                    "behaviour_later_critical_timing",
-                    (
-                        f"Cash in the history first goes below zero in week {first}. "
-                        + later[1]
-                    ),
-                    rule_id="VR-20",
-                    numbers={"first_negative_week": first},
-                )
-        # Near-term open-invoice projection must stay solvent (crisis is history week ~20).
+        elif runway is not None and not (
+            LATER_CRITICAL_RUNWAY_MONTHS[0] <= runway <= LATER_CRITICAL_RUNWAY_MONTHS[1]
+        ):
+            result.add(
+                "behaviour_later_critical_timing",
+                later[1] + f". At the recent pace it lasts {runway:.1f} months.",
+                rule_id="VR-20",
+                numbers={"months_of_cash_left": runway},
+            )
         early_neg_proj = [w.week for w in proj if w.projected_balance < 0 and w.week <= 4]
         if early_neg_proj:
             result.add(

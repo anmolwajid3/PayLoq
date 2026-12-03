@@ -19,8 +19,8 @@ PRESETS = (
     ("cash_turning_critical_later", "Kassa kriittiseksi myöhemmin", "Cash turning critical later"),
     (
         "invoices_out_of_balance",
-        "TEST_ONLY_BROKEN laskut ≠ saamiset",
-        "TEST_ONLY_BROKEN invoices out of balance",
+        "Laskut eivät täsmää taseeseen (testitapaus)",
+        "Invoices out of balance (test case)",
     ),
 )
 

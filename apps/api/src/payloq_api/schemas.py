@@ -192,6 +192,9 @@ class OllamaModelsResponse(BaseModel):
         default_factory=list,
         description="Default PL-52 Generate compare tags (Mac Task B winners).",
     )
+    default_model: str | None = Field(
+        default=None, description="Configured Ollama model (PAYLOQ_OLLAMA_MODEL)."
+    )
 
 
 class ValidationIssueOut(BaseModel):
@@ -234,6 +237,14 @@ class RunOut(BaseModel):
     progress: Optional[RunProgressOut] = Field(
         default=None,
         description="Live percent/stage from progress.json while status is running.",
+    )
+    chat_recommended_model: str | None = Field(
+        default=None,
+        description="Benchmark recommendation the chat answers with (run detail only).",
+    )
+    chat_default_model: str | None = Field(
+        default=None,
+        description="Configured model the chat offers as a visible override when no benchmark exists.",
     )
 
 

@@ -7,12 +7,12 @@ import json
 from pathlib import Path
 
 import pytest
-
 from payloq_generator.answer_key import build_answer_key
 from payloq_generator.engine import generate_pack, load_input, write_pack
 from payloq_generator.params_clamp import clamp_parameters
 from payloq_generator.pipeline import run_generation
 from payloq_llm.adapters import input_from_text
+from payloq_schemas.cash_runway import months_of_cash_left
 from payloq_schemas.models import ParametersFromLanguageModel
 from payloq_validate.checks import validate_pack
 
@@ -74,12 +74,14 @@ def test_cash_critical_week_near_3() -> None:
     assert neg and min(neg) <= 4
 
 
-def test_cash_turning_critical_later_history_week_20() -> None:
+def test_cash_turning_critical_later_positive_now_and_falling() -> None:
     inp = load_input(SCENARIOS / "cash_turning_critical_later" / "input.json")
     pack = generate_pack(inp, seed=42)
-    neg = [p.week for p in pack.cash_and_invoices.balance_history if p.balance < 0]
-    assert neg, "expected negative cash in history"
-    assert abs(min(neg) - 20) <= 2
+    assert all(p.balance > 0 for p in pack.cash_and_invoices.balance_history)
+    cash = [m.balance_sheet.assets.cash for m in pack.monthly_reports.months]
+    assert cash[-1] < cash[0]
+    runway = months_of_cash_left(cash)
+    assert runway is not None and 3 <= runway <= 8, runway
 
 
 def test_invoices_out_of_balance_vr05(tmp_path: Path) -> None:

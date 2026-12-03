@@ -11,7 +11,7 @@ const PAGE_SIZE = 10;
 
 function ClampText({ text, lang }: { text: string; lang: "fi" | "en" }) {
   const [open, setOpen] = useState(false);
-  const long = text.trim().length > 160;
+  const long = text.trim().length > 320;
   return (
     <div>
       <p className={long && !open ? "desc-clamp" : "desc-full"}>{text}</p>
@@ -27,6 +27,12 @@ function ClampText({ text, lang }: { text: string; lang: "fi" | "en" }) {
 function behaviourText(s: Scenario, lang: "fi" | "en") {
   if (lang === "fi") return s.behaviour_fi || s.description_fi;
   return s.behaviour_en || s.description_en;
+}
+
+/** The scenario's own plain description; the rule-based behaviour text is the fallback. */
+function descriptionText(s: Scenario, lang: "fi" | "en") {
+  if (lang === "fi") return s.description_fi || s.behaviour_fi;
+  return s.description_en || s.behaviour_en;
 }
 
 function exportScenarioPdf(s: Scenario, lang: "fi" | "en") {
@@ -52,6 +58,8 @@ function exportScenarioPdf(s: Scenario, lang: "fi" | "en") {
   write("PayLoq", true, 16);
   write(title, true, 13);
   write(`slug: ${s.slug}${s.is_preset ? " · preset" : ""}`, false, 9);
+  write(t("description", lang), true, 11);
+  write(descriptionText(s, lang), false, 9);
   write(t("behaviour", lang), true, 11);
   if (s.behaviour_profile) write(`behaviour: ${s.behaviour_profile}`, false, 9);
   write(behaviourText(s, lang), false, 9);
@@ -157,7 +165,6 @@ export function ScenariosPage() {
         <div>
           <h1>{t("scenarios", lang)}</h1>
           <p className="muted">{t("scenariosHint", lang)}</p>
-          <p className="muted">{t("behaviourHint", lang)}</p>
         </div>
         <Link className="btn btn-primary" to="/generate">
           {t("generate", lang)}
@@ -197,14 +204,14 @@ export function ScenariosPage() {
                 <th>{t("scenario", lang)}</th>
                 <th>Slug</th>
                 <th>{t("type", lang)}</th>
-                <th>{t("behaviour", lang)}</th>
+                <th>{t("description", lang)}</th>
                 <th>{t("actions", lang)}</th>
               </tr>
             </thead>
             <tbody>
               {pageRows.map((s) => {
                 const title = lang === "fi" ? s.title_fi : s.title_en;
-                const desc = behaviourText(s, lang);
+                const desc = descriptionText(s, lang);
                 const cached = latestRun[s.slug];
                 const pin =
                   bestModel[s.slug] || cached?.comparison?.recommended_model || "";

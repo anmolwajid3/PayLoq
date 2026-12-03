@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
@@ -12,6 +12,7 @@ from payloq_api.auth import get_current_user
 from payloq_api.db import get_session
 from payloq_api.models import Scenario, User
 from payloq_api.schemas import ScenarioCreate, ScenarioOut
+from payloq_api.services.scenario_outcome import scenario_outcome
 from payloq_generator.behaviour_text import describe_behaviour
 from payloq_schemas.models import GeneratorInput
 
@@ -66,6 +67,23 @@ def get_scenario(
     if row is None:
         raise HTTPException(status_code=404, detail="Scenario not found")
     return _out(row)
+
+
+@router.get("/{slug}/outcome")
+def get_scenario_outcome(
+    slug: str,
+    _: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+    seed: int = 42,
+) -> dict[str, Any]:
+    """How the scenario behaves: the generator's output for its parameters, not saved."""
+    row = session.exec(select(Scenario).where(Scenario.slug == slug)).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Scenario not found")
+    try:
+        return scenario_outcome(row.input_json or {}, seed=seed)
+    except Exception as exc:  # a custom row may hold parameters that cannot run
+        raise HTTPException(status_code=422, detail=f"Scenario cannot be generated: {exc}") from exc
 
 
 @router.post("", response_model=ScenarioOut, status_code=status.HTTP_201_CREATED)

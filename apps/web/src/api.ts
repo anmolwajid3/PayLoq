@@ -60,6 +60,8 @@ export type Run = {
       label_fi?: string;
       value: unknown;
       display: string;
+      display_en?: string;
+      display_fi?: string;
       source?: string | null;
       format?: string;
     }[];
@@ -87,6 +89,8 @@ export type Run = {
   artifacts: string[];
   comparison?: ModelComparison | null;
   progress?: RunProgress | null;
+  chat_recommended_model?: string | null;
+  chat_default_model?: string | null;
 };
 
 export type RunProgress = {
@@ -289,6 +293,53 @@ export async function getScenario(slug: string) {
   return request<Scenario>(`/api/scenarios/${encodeURIComponent(slug)}`);
 }
 
+export type ScenarioOutcome = {
+  seed: number;
+  profile: string;
+  as_of: string | null;
+  checks_ok: boolean;
+  deliberately_broken: boolean;
+  problems: string[];
+  expectations: { en: string; fi: string; met: boolean }[];
+  months: { month: string; revenue: number; net_result: number; cash: number }[];
+  balance_history: { week: number; date: string; balance: number }[];
+  projection: { week: number; week_end: string; projected_balance: number }[];
+  starting_cash_eur: number | null;
+  ending_cash_eur: number;
+  target_cash_at_end_eur: number;
+  ending_vs_target_eur: number;
+  net_result_total_eur: number;
+  lowest_month: { month: string; cash: number };
+  lowest_projection: { week: number; week_end: string; balance: number } | null;
+  first_negative_projection: { week: number; week_end: string; balance: number } | null;
+  months_of_cash_left: number | null;
+  dso_start_days: number;
+  dso_end_days: number | null;
+  invoices: {
+    sales_count: number;
+    purchase_count: number;
+    overdue_count: number;
+    overdue_eur: number;
+    sales_eur: number;
+    purchases_eur: number;
+  };
+  field_summary: {
+    input_name: string;
+    label_en?: string;
+    label_fi?: string;
+    label: string;
+    value: unknown;
+    display: string;
+    display_en?: string;
+    display_fi?: string;
+    source?: string | null;
+  }[];
+};
+
+export async function getScenarioOutcome(slug: string) {
+  return request<ScenarioOutcome>(`/api/scenarios/${encodeURIComponent(slug)}/outcome`);
+}
+
 export type RunListQuery = {
   scenario?: string;
   status?: string;
@@ -398,6 +449,7 @@ export type OllamaModelsResponse = {
   error: string | null;
   recommended: string[];
   compare_shortlist?: string[];
+  default_model?: string | null;
 };
 
 export async function listLlmModels() {

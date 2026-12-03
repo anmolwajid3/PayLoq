@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 import re
 from datetime import date, timedelta
 from pathlib import Path
@@ -180,6 +181,20 @@ def _collect_one_off_events(params) -> list[OneOffCashEvent]:
     return events
 
 
+def _dso_for_month(params, i: int, n: int) -> float:
+    """DSO for month ``i`` (0-based). Moves evenly to ``days_sales_outstanding_end`` if set."""
+    start = float(params.days_sales_outstanding)
+    end = getattr(params, "days_sales_outstanding_end", None)
+    if end is None or n <= 1:
+        return start
+    return start + (float(end) - start) * i / (n - 1)
+
+
+def _final_dso(params) -> float:
+    end = getattr(params, "days_sales_outstanding_end", None)
+    return float(end) if end is not None else float(params.days_sales_outstanding)
+
+
 def _events_for_month(events: list[OneOffCashEvent], month_index_1based: int) -> list[OneOffCashEvent]:
     return [e for e in events if e.month_index == month_index_1based]
 
@@ -326,7 +341,7 @@ def generate_pack(
         as_of=as_of,
         receivables=receivables,
         payables=payables,
-        dso=params.days_sales_outstanding,
+        dso=_final_dso(params),
         dpo=params.days_payables_outstanding,
         profile=profile,
         language=inp.options.language,
@@ -553,7 +568,7 @@ def _generate_months(
         net_result = _r(profit_before_tax - income_tax)
 
         # Working capital levels from DSO / DPO / inventory rule.
-        receivables = _r(revenue * (params.days_sales_outstanding / 30.0) * vat)
+        receivables = _r(revenue * (_dso_for_month(params, i, n) / 30.0) * vat)
         payables = _r(materials_and_services * (params.days_payables_outstanding / 30.0) * vat)
         inventory = _r(materials * 0.40)
 
@@ -695,9 +710,14 @@ def _history_from_month_cash(
     return out
 
 
-def _split_amounts(total: float, n: int, seed: int) -> list[float]:
-    """Split total into n positive parts that sum exactly to total."""
-    weights = [0.7 + ((seed * (i + 3) * 17) % 100) / 100.0 for i in range(n)]
+def _split_amounts(total: float, n: int, seed: int | str) -> list[float]:
+    """Split total into n positive parts that sum exactly to total.
+
+    Sizes are drawn from a seeded log-normal spread, so a few invoices are large
+    and most are smaller, as in a real ledger. Same seed, same split.
+    """
+    rng = random.Random(f"split:{seed}")
+    weights = [rng.lognormvariate(0.0, 0.6) for _ in range(n)]
     s = sum(weights)
     raw = [total * w / s for w in weights]
     rounded = [_r(x) for x in raw]
@@ -744,23 +764,34 @@ def _generate_invoices(
     seed: int,
     texts: InvoiceDescriptiveTexts,
 ) -> list[OpenInvoice]:
-    # FR-A-23: 15–25 invoices total, split sales/purchases
-    total_n = 15 + (seed % 11)  # 15..25
-    n_sales = max(7, total_n // 2)
+    # FR-A-23: 15–25 invoices total, split sales/purchases. The draw depends on the
+    # seed and on the company's own figures, so two scenarios do not share one ledger.
+    rng = random.Random(f"invoices:{seed}:{profile}:{round(receivables)}:{round(payables)}")
+    total_n = rng.randint(15, 25)
+    n_sales = min(total_n - 5, max(7, round(total_n * rng.uniform(0.45, 0.6))))
     n_purch = total_n - n_sales
-    sales_amts = _split_amounts(receivables, n_sales, seed)
-    purch_amts = _split_amounts(payables, n_purch, seed + 9)
+    sales_amts = _split_amounts(receivables, n_sales, f"{seed}:{profile}:sales")
+    purch_amts = _split_amounts(payables, n_purch, f"{seed}:{profile}:purchases")
+    # Slower payers leave more sales invoices overdue: one, plus one per 15 days of
+    # DSO above 30 days, at most a quarter of the sales invoices.
+    n_over = max(1, min(n_sales // 4, 1 + int(max(0.0, float(dso) - 30.0) // 15)))
 
-    sales_cp = texts.sales_counterparties or SALES_COUNTERPARTIES_FI
-    purch_cp = texts.purchase_counterparties or PURCHASE_COUNTERPARTIES_FI
-    sales_desc = texts.sales_descriptions or SALES_DESCRIPTIONS_FI
-    purch_desc = texts.purchase_descriptions or PURCHASE_DESCRIPTIONS_FI
+    def _shuffled(items) -> list[str]:
+        items = list(items)
+        return rng.sample(items, len(items))
+
+    sales_cp = _shuffled(texts.sales_counterparties or SALES_COUNTERPARTIES_FI)
+    purch_cp = _shuffled(texts.purchase_counterparties or PURCHASE_COUNTERPARTIES_FI)
+    sales_desc = _shuffled(texts.sales_descriptions or SALES_DESCRIPTIONS_FI)
+    purch_desc = _shuffled(texts.purchase_descriptions or PURCHASE_DESCRIPTIONS_FI)
+    sales_id0 = 2600 + rng.randint(0, 40) * 10
+    purch_id0 = sales_id0 + 500 + rng.randint(0, 40) * 10
 
     # Projection horizon for due staggering (keep weekly moves near history scale).
     # Start open (non-overdue) dues at week 2 so week-1 is not overdue+open piled up.
     sales_last_w = min(8, max(4, int(math.ceil(float(dso) / 7.0))))
     purch_last_w = min(8, max(4, int(math.ceil(float(dpo) / 7.0))))
-    sales_weeks = _spread_weeks(max(0, n_sales - 1), 2, sales_last_w)
+    sales_weeks = _spread_weeks(max(0, n_sales - n_over), 2, sales_last_w)
     purch_weeks = _spread_weeks(n_purch, 2, purch_last_w)
 
     invoices: list[OpenInvoice] = []
@@ -787,32 +818,38 @@ def _generate_invoices(
         elif profile == "cash_turning_critical_later":
             # Near-term projection must stay solvent (crisis lives in history ~week 20).
             # Stagger collections across weeks 1–8 so purchases never cliff first.
-            if i == 0:
-                issue = as_of - timedelta(days=int(dso) + 3)
-                due = as_of - timedelta(days=2)
+            if i < n_over:
+                late = rng.randint(2, 6 + int(max(0.0, float(dso) - 30.0)))
+                issue = as_of - timedelta(days=int(dso) + late)
+                due = as_of - timedelta(days=late)
                 status = "overdue"
             else:
-                w = sales_weeks[i - 1] if i - 1 < len(sales_weeks) else sales_last_w
+                k = i - n_over
+                w = sales_weeks[k] if k < len(sales_weeks) else sales_last_w
                 due = _due_in_projection_week(as_of, w, day_in_week=2 + (i % 4))
                 issue = due - timedelta(days=max(14, int(dso) // 2))
                 status = "open"
         elif profile == "weak":
-            if i == 0:
-                issue = as_of - timedelta(days=int(dso) + 5)
-                due = as_of - timedelta(days=5)
+            if i < n_over:
+                late = rng.randint(3, 6 + int(max(0.0, float(dso) - 30.0)))
+                issue = as_of - timedelta(days=int(dso) + late)
+                due = as_of - timedelta(days=late)
                 status = "overdue"
             else:
-                w = sales_weeks[i - 1] if i - 1 < len(sales_weeks) else sales_last_w
+                k = i - n_over
+                w = sales_weeks[k] if k < len(sales_weeks) else sales_last_w
                 due = _due_in_projection_week(as_of, w, day_in_week=1 + (i % 5))
                 issue = due - timedelta(days=int(dso))
                 status = "open" if due >= as_of else "overdue"
         else:  # good / default — spread dues to avoid one 180k+ week
-            if i == 0:
-                issue = as_of - timedelta(days=int(dso) + 3)
-                due = as_of - timedelta(days=2)
+            if i < n_over:
+                late = rng.randint(2, 6 + int(max(0.0, float(dso) - 30.0)))
+                issue = as_of - timedelta(days=int(dso) + late)
+                due = as_of - timedelta(days=late)
                 status = "overdue"
             else:
-                w = sales_weeks[i - 1] if i - 1 < len(sales_weeks) else sales_last_w
+                k = i - n_over
+                w = sales_weeks[k] if k < len(sales_weeks) else sales_last_w
                 due = _due_in_projection_week(as_of, w, day_in_week=2 + (i % 4))
                 issue = due - timedelta(days=int(dso))
                 if issue > as_of:
@@ -822,7 +859,7 @@ def _generate_invoices(
         net, vat, gross = _vat_split(amt)
         invoices.append(
             OpenInvoice(
-                id=f"S-{2600 + i}",
+                id=f"S-{sales_id0 + i}",
                 type="sales",
                 counterparty=pick(list(sales_cp), i),
                 description=pick(list(sales_desc), i),
@@ -866,7 +903,7 @@ def _generate_invoices(
         net, vat, gross = _vat_split(amt)
         invoices.append(
             OpenInvoice(
-                id=f"P-{2650 + i}",
+                id=f"P-{purch_id0 + i}",
                 type="purchase",
                 counterparty=pick(list(purch_cp), i),
                 description=pick(list(purch_desc), i),

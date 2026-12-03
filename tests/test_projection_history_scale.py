@@ -5,10 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from payloq_generator.answer_key import build_answer_key
 from payloq_generator.engine import generate_pack, load_input
-from payloq_schemas.constants import PROJECTION_HISTORY_SCALE_RATIO
+from payloq_schemas.cash_runway import months_of_cash_left
+from payloq_schemas.constants import LATER_CRITICAL_RUNWAY_MONTHS, PROJECTION_HISTORY_SCALE_RATIO
 from payloq_validate.checks import validate_pack
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,20 +57,22 @@ def test_good_projection_history_scale_under_threshold(seed: int) -> None:
 
 
 def test_cash_turning_critical_later_timing_aligned() -> None:
-    """History crisis ~week 20; near-term projection must stay non-negative."""
+    """Cash positive now and falling; near-term projection must stay non-negative."""
     inp = load_input(SCENARIOS / "cash_turning_critical_later" / "input.json")
     pack = generate_pack(inp, seed=42)
     hist = pack.cash_and_invoices.balance_history
     proj = pack.cash_and_invoices.projection_from_open_invoices
 
     neg_hist = [p.week for p in hist if p.balance < 0]
-    assert neg_hist, "expected negative cash in history"
-    assert abs(min(neg_hist) - 20) <= 2
+    assert not neg_hist, f"cash should still be positive, negative weeks {neg_hist}"
+    month_cash = [m.balance_sheet.assets.cash for m in pack.monthly_reports.months]
+    runway = months_of_cash_left(month_cash)
+    low, high = LATER_CRITICAL_RUNWAY_MONTHS
+    assert runway is not None and low <= runway <= high, runway
 
     early_neg_proj = [w.week for w in proj if w.projected_balance < 0 and w.week <= 4]
     assert not early_neg_proj, (
-        f"projection should not crash early while history crisis is week "
-        f"{min(neg_hist)}; got early neg weeks {early_neg_proj}"
+        f"projection should not go below zero early; got early neg weeks {early_neg_proj}"
     )
 
     max_hist = _max_hist_move(pack)
@@ -129,7 +131,10 @@ def test_early_proj_vs_late_hist_timing_is_blocking() -> None:
     """Early projection negativity vs late history crisis is a VR-08 error."""
     inp = load_input(SCENARIOS / "cash_turning_critical_later" / "input.json")
     pack = generate_pack(inp, seed=42)
-    # Force an early projection cliff while keeping history week-20 crisis.
+    # Force a late history crisis (week 20 on) and an early projection cliff.
+    for point in pack.cash_and_invoices.balance_history:
+        if point.week >= 20:
+            point.balance = -1_000.0 * point.week
     proj = pack.cash_and_invoices.projection_from_open_invoices
     assert proj[0].projected_balance >= 0
     proj[2].projected_balance = -25_000.0

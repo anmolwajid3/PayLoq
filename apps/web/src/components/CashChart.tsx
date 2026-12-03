@@ -5,6 +5,7 @@ import {
   Legend,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -43,7 +44,7 @@ export function BalanceHistoryChart({
           <YAxis tick={{ fill: "#a7c4bf", fontSize: 12 }} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
           <Tooltip contentStyle={tooltipStyle} formatter={(v) => fmtEur(Number(v), lang)} />
           <Area
-            type="monotone"
+            type="linear"
             dataKey="balance"
             stroke="#d4a017"
             fill="url(#cashFill)"
@@ -65,11 +66,13 @@ export function ProjectionChart({
     week: number;
     week_end: string;
     projected_balance: number;
-    sales_inflow: number;
-    purchase_outflow: number;
+    sales_inflow?: number;
+    purchase_outflow?: number;
   }[];
   lang?: Lang;
 }) {
+  const hasFlows = data.some((d) => d.sales_inflow != null || d.purchase_outflow != null);
+  const goesNegative = data.some((d) => d.projected_balance < 0);
   const rows = data.map((d) => ({
     ...d,
     label: `W${d.week}`,
@@ -83,8 +86,9 @@ export function ProjectionChart({
           <YAxis tick={{ fill: "#a7c4bf", fontSize: 12 }} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
           <Tooltip contentStyle={tooltipStyle} formatter={(v) => fmtEur(Number(v), lang)} />
           <Legend />
+          {goesNegative && <ReferenceLine y={0} stroke="#e07060" strokeDasharray="3 3" />}
           <Line
-            type="monotone"
+            type="linear"
             dataKey="projected_balance"
             stroke="#3dbf8f"
             strokeWidth={2.5}
@@ -92,23 +96,71 @@ export function ProjectionChart({
             name={t("projectedBalance", lang)}
             animationDuration={900}
           />
+          {hasFlows && (
+            <Line
+              type="linear"
+              dataKey="sales_inflow"
+              stroke="#f0d78a"
+              strokeWidth={1.5}
+              strokeDasharray="4 4"
+              name={t("salesInflow", lang)}
+              animationDuration={1100}
+            />
+          )}
+          {hasFlows && (
+            <Line
+              type="linear"
+              dataKey="purchase_outflow"
+              stroke="#e07060"
+              strokeWidth={1.5}
+              strokeDasharray="4 4"
+              name={t("purchaseOutflow", lang)}
+              animationDuration={1100}
+            />
+          )}
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Month-end cash with the zero line and, when given, the stated target end cash. */
+export function MonthCashChart({
+  data,
+  target,
+  lang = "fi",
+}: {
+  data: { month: string; cash: number }[];
+  target?: number | null;
+  lang?: Lang;
+}) {
+  const goesNegative = data.some((d) => d.cash < 0);
+  return (
+    <div className="chart-wrap">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={data}>
+          <CartesianGrid stroke="rgba(232,242,239,0.08)" vertical={false} />
+          <XAxis dataKey="month" tick={{ fill: "#a7c4bf", fontSize: 12 }} minTickGap={16} />
+          <YAxis tick={{ fill: "#a7c4bf", fontSize: 12 }} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
+          <Tooltip contentStyle={tooltipStyle} formatter={(v) => fmtEur(Number(v), lang)} />
+          <Legend />
+          {goesNegative && <ReferenceLine y={0} stroke="#e07060" strokeDasharray="3 3" />}
+          {target != null && (
+            <ReferenceLine
+              y={target}
+              stroke="#a7c4bf"
+              strokeDasharray="6 4"
+              label={{ value: t("targetEndCash", lang), fill: "#a7c4bf", fontSize: 11, position: "insideTopRight" }}
+            />
+          )}
           <Line
-            type="monotone"
-            dataKey="sales_inflow"
-            stroke="#f0d78a"
-            strokeWidth={1.5}
-            strokeDasharray="4 4"
-            name={t("salesInflow", lang)}
-            animationDuration={1100}
-          />
-          <Line
-            type="monotone"
-            dataKey="purchase_outflow"
-            stroke="#e07060"
-            strokeWidth={1.5}
-            strokeDasharray="4 4"
-            name={t("purchaseOutflow", lang)}
-            animationDuration={1100}
+            type="linear"
+            dataKey="cash"
+            stroke="#d4a017"
+            strokeWidth={2.5}
+            dot={{ r: 3 }}
+            name={t("monthEndCash", lang)}
+            animationDuration={900}
           />
         </LineChart>
       </ResponsiveContainer>

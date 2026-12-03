@@ -9,9 +9,10 @@ import { formatLlmLabel } from "../lib/llmLabel";
 type Props = {
   runId: number;
   lang: Lang;
-  llmAdapter: string;
-  llmModel: string | null;
+  /** Benchmark recommendation (pack comparison, scenario pin or scorecard leader). */
   recommendedModel?: string | null;
+  /** Configured model, offered as a visible override when there is no recommendation. */
+  defaultModel?: string | null;
 };
 
 type HistoryItem = {
@@ -198,11 +199,18 @@ function toHistoryItem(
   };
 }
 
-/** Persistent sticky Virtual Accountant sidebar bound to the run's generate-time model. */
-export function ChatDemo({ runId, lang, llmAdapter, llmModel, recommendedModel }: Props) {
+/**
+ * Virtual Accountant sidebar. It answers with the benchmark recommendation. Without
+ * one, the configured model is pre-filled as a visible override the user can change
+ * (E-14: no silent fallback, and the model in use is always shown).
+ */
+export function ChatDemo({ runId, lang, recommendedModel, defaultModel }: Props) {
   const [suggestions, setSuggestions] = useState<ChatPreset[]>([]);
   const [custom, setCustom] = useState("");
-  const [overrideModel, setOverrideModel] = useState("");
+  const [overrideModel, setOverrideModel] = useState(() =>
+    recommendedModel ? "" : (defaultModel ?? ""),
+  );
+  const [installed, setInstalled] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory(runId));
@@ -214,6 +222,21 @@ export function ChatDemo({ runId, lang, llmAdapter, llmModel, recommendedModel }
   useEffect(() => {
     setHistory(loadHistory(runId));
   }, [runId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listLlmModels()
+      .then((res) => {
+        if (!cancelled) setInstalled(res.models.map((m) => m.name).filter(Boolean));
+      })
+      .catch(() => {
+        if (!cancelled) setInstalled([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -314,7 +337,7 @@ export function ChatDemo({ runId, lang, llmAdapter, llmModel, recommendedModel }
     ? formatLlmLabel("ollama", override)
     : recommendedModel
       ? formatLlmLabel("ollama", recommendedModel)
-      : formatLlmLabel(llmAdapter, llmModel) || "—";
+      : "—";
   const canAsk = Boolean(override || recommendedModel);
 
   return (
@@ -431,20 +454,33 @@ export function ChatDemo({ runId, lang, llmAdapter, llmModel, recommendedModel }
           })}
         </div>
 
-        {!recommendedModel && !override && (
-          <p className="muted">{t("chatNoRecommendation", lang)}</p>
+        {!recommendedModel && (
+          <p className="muted">
+            {override ? t("chatNoRecommendationPick", lang) : t("chatNoRecommendation", lang)}
+          </p>
         )}
         <label className="chat-custom-label">
-          {t("chatOverride", lang)}
+          {recommendedModel ? t("chatOverride", lang) : t("chatPickModel", lang)}
           <div className="chat-input-row">
             <input
               type="text"
+              list={`chat-models-${runId}`}
               value={overrideModel}
               onChange={(e) => setOverrideModel(e.target.value)}
               placeholder={recommendedModel || (lang === "fi" ? "mallin nimi" : "model name")}
-              aria-label={t("chatOverride", lang)}
+              aria-label={recommendedModel ? t("chatOverride", lang) : t("chatPickModel", lang)}
             />
+            {recommendedModel && override && (
+              <button className="btn btn-ghost btn-small" type="button" onClick={() => setOverrideModel("")}>
+                {t("chatUseRecommendation", lang)}
+              </button>
+            )}
           </div>
+          <datalist id={`chat-models-${runId}`}>
+            {installed.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
         </label>
         <label className="chat-custom-label">
           {t("customQuestion", lang)}

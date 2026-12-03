@@ -43,22 +43,22 @@ _EXPECTATIONS: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "cash_turning_critical_later": (
         (
-            "Cash is expected to go below zero in the later weeks of the history",
-            "Kassan odotetaan painuvan nollan alle historian myöhemmillä viikoilla",
-        ),
-        (
-            "For this case, that usually happens around week 20.",
-            "Tässä tapauksessa näin käy historiassa yleensä viikon 20 tienoilla.",
+            "Cash is expected to stay above zero for now, through the whole cash history",
+            "Kassan odotetaan pysyvän toistaiseksi nollan yläpuolella koko kassahistorian ajan",
         ),
         (
             (
-                "This case is expected to stay above zero in those early weeks, "
-                "with the shortfall showing up later in the history."
+                "Cash is expected to fall month after month, so that at the recent pace "
+                "it runs out in about three to eight months"
             ),
             (
-                "Tämän tapauksen odotetaan pysyvän nollan yläpuolella ennusteen alkaviikoilla, "
-                "ja vaje näkyy myöhemmin historiassa."
+                "Kassan odotetaan pienenevän kuukausi kuukaudelta niin, että viime kuukausien "
+                "tahdilla se loppuu noin kolmen–kahdeksan kuukauden kuluttua"
             ),
+        ),
+        (
+            "The near-term forecast is expected to stay above zero in its first four weeks.",
+            "Lähiajan ennusteen odotetaan pysyvän nollan yläpuolella neljänä ensimmäisenä viikkona.",
         ),
     ),
     "invoices_out_of_balance": (

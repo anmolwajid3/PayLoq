@@ -29,6 +29,7 @@ from payloq_api.schemas import (
     RunProgressOut,
 )
 from payloq_api.services.chat import (
+    benchmark_recommendation,
     chat_on_run,
     demo_presets_payload,
     resolve_run_chat_llm,
@@ -204,11 +205,15 @@ def get_run(
     run_id: int,
     _: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> RunOut:
     run = session.get(GenerationRun, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
-    return _run_out(run)
+    out = _run_out(run)
+    out.chat_recommended_model = benchmark_recommendation(run, settings.artifact_dir)
+    out.chat_default_model = settings.ollama_model or None
+    return out
 
 
 @router.delete("/runs/{run_id}")
@@ -335,6 +340,7 @@ def llm_models(
         error=payload.get("error"),
         recommended=list(UI_SUGGESTED_OLLAMA_TAGS),
         compare_shortlist=list(DEFAULT_COMPARE_MODELS),
+        default_model=settings.ollama_model or None,
     )
 
 

@@ -37,7 +37,7 @@ afterEach(() => {
   cleanup();
 });
 
-it("shows generator behaviour text instead of the stored blurb", async () => {
+it("shows the scenario's own description, and a subtitle that lists every ready scenario", async () => {
   vi.mocked(api.listScenarios).mockResolvedValue([row]);
   render(
     <MemoryRouter>
@@ -45,8 +45,8 @@ it("shows generator behaviour text instead of the stored blurb", async () => {
     </MemoryRouter>,
   );
   expect(
-    await screen.findByText("This healthy case is expected to make a profit across the months."),
+    await screen.findByText("A small machine shop with a healthy cash position and steady growth."),
   ).toBeTruthy();
-  expect(screen.queryByText(/machine shop/i)).toBeNull();
   expect(screen.queryByText(/konepaja/i)).toBeNull();
+  expect(screen.getByText(/cash turning critical later/i)).toBeTruthy();
 });

@@ -41,6 +41,8 @@ WEEKLY_HISTORY_MOM_TOLERANCE_EUR: float = 1.0
 # Early projection negativity vs late history crisis (VR-08 timing).
 PROJECTION_EARLY_NEG_WEEK: int = 4
 HISTORY_LATE_NEG_WEEK: int = 18
+# "Cash turning critical later": months of cash left at the recent pace (VR-20).
+LATER_CRITICAL_RUNWAY_MONTHS: tuple[float, float] = (3.0, 8.0)
 
 # Month-1 revenue noise band (work order C): |noise| ≤ this fraction of base revenue.
 REVENUE_NOISE_BAND_FRACTION: float = 0.02

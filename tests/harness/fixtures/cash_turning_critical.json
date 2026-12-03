@@ -42,8 +42,8 @@
       "decimals": 1
     },
     "starting_cash_eur": {
-      "min": 61000,
-      "max": 61000,
+      "min": 88000,
+      "max": 96000,
       "step": 1000
     },
     "covenant_min_cash_eur": {

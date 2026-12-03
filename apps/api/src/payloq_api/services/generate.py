@@ -73,9 +73,15 @@ def _pack_summary(
 
 
 def _list_artifacts(out_dir: Path) -> list[str]:
+    """Files offered for download. The pack writes the workbook twice (``scenario.xlsx``
+    and ``scenario_<label>.xlsx``); list only the named copy so it is offered once."""
     if not out_dir.exists():
         return []
-    return sorted(p.name for p in out_dir.iterdir() if p.is_file())
+    names = sorted(p.name for p in out_dir.iterdir() if p.is_file())
+    named = [n for n in names if n.startswith("scenario_") and n.endswith(".xlsx")]
+    if named and "scenario.xlsx" in names:
+        names.remove("scenario.xlsx")
+    return names
 
 
 def create_preset_run(

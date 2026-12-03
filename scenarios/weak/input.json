@@ -5,8 +5,8 @@
     "scenario": "weak"
   },
   "scenario_description": {
-    "fi": "Pieni konepaja, liikevaihto laskee ja kulut pysyvät ennallaan, tulos on tappiollinen ja kassa hupenee.",
-    "en": "A small machine shop whose revenue is falling while costs stay the same; the result is a loss and cash is shrinking."
+    "fi": "Pieni konepaja, jonka liikevaihto laskee mutta kulut eivät jousta. Tulos on tappiollinen, ja kassa pienenee koko vuoden, myös toisen kuukauden konehankinnan takia.",
+    "en": "A small machine shop whose sales are falling while its costs do not follow them down. The result is a loss, and cash shrinks through the year, also because of a machine purchase in month two."
   },
   "options": {
     "industry": "metal workshop (machine shop)",
@@ -30,10 +30,10 @@
     "days_payables_outstanding": 36,
     "target_cash_at_end_eur": 85000,
     "special_investment_eur": 70000,
-    "notes": "Personnel and other costs are partly fixed.",
+    "notes": "Personnel and other costs are partly fixed. Starting cash set so cash ends at the target.",
     "partly_fixed_costs": true,
-    "starting_cash_eur": 265000.0,
-    "covenant_min_cash_eur": 85000,
+    "starting_cash_eur": 209000.0,
+    "covenant_min_cash_eur": 50000,
     "field_sources": {
       "monthly_revenue_start_eur": "stated",
       "monthly_revenue_growth": "stated",

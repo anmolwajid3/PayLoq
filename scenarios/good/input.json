@@ -5,8 +5,8 @@
     "scenario": "good"
   },
   "scenario_description": {
-    "fi": "Pieni konepaja, hyvä kassatilanne ja tasainen kasvu.",
-    "en": "A small machine shop with a healthy cash position and steady growth."
+    "fi": "Pieni konepaja, jonka liikevaihto kasvaa tasaisesti ja tulos on voitollinen. Kassa kasvaa koko vuoden ja pysyy selvästi pankin vähimmäistason yläpuolella.",
+    "en": "A small machine shop with steady sales growth and a profit. Cash grows through the year and stays well above the bank minimum."
   },
   "options": {
     "industry": "metal workshop (machine shop)",
@@ -30,10 +30,10 @@
     "days_payables_outstanding": 31,
     "target_cash_at_end_eur": 330000,
     "special_investment_eur": 0,
-    "notes": "Healthy growth; costs scale with revenue.",
+    "notes": "Healthy growth; costs scale with revenue. Starting cash set so cash ends at the target.",
     "partly_fixed_costs": false,
-    "starting_cash_eur": 270000.0,
-    "covenant_min_cash_eur": 330000,
+    "starting_cash_eur": 228000.0,
+    "covenant_min_cash_eur": 150000,
     "field_sources": {
       "monthly_revenue_start_eur": "stated",
       "monthly_revenue_growth": "stated",

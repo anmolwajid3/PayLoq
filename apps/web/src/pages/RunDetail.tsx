@@ -105,7 +105,9 @@ export function RunDetailPage() {
   const showFromText = Boolean(fromText) && !fromTextDupesDescription;
   const showDescription = Boolean(descFi || descEn);
 
-  const llmLabel = run ? formatLlmLabel(run.llm_adapter, run.llm_model) : "";
+  // Ready-made presets are built by code from stored parameters; no model is called.
+  const llmLabel =
+    run && run.source !== "preset" ? formatLlmLabel(run.llm_adapter, run.llm_model) : "";
 
   return (
     <div className={run?.status === "ok" ? "run-layout" : undefined}>
@@ -121,7 +123,7 @@ export function RunDetailPage() {
                 <h1>Run #{run.id}</h1>
                 <p>
                   {run.source}
-                  {llmLabel ? ` · LLM ${llmLabel}` : ""}
+                  {llmLabel ? ` · LLM ${llmLabel}` : ` · ${t("noModelUsed", lang)}`}
                   {run.llm_fallback_note ? ` (${run.llm_fallback_note})` : ""}
                 </p>
               </div>
@@ -584,9 +586,10 @@ export function RunDetailPage() {
         <ChatDemo
           runId={run.id}
           lang={lang}
-          llmAdapter={run.llm_adapter}
-          llmModel={run.llm_model}
-          recommendedModel={run.comparison?.recommended_model ?? null}
+          recommendedModel={
+            run.chat_recommended_model ?? run.comparison?.recommended_model ?? null
+          }
+          defaultModel={run.chat_default_model ?? null}
         />
       )}
     </div>

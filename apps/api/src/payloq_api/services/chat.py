@@ -54,6 +54,27 @@ def benchmark_recommendation(
     pinned = pin_for(artifact_dir, scenario)
     if pinned and not is_judge_model(pinned):
         return pinned
+    return _scorecard_leader(artifact_dir)
+
+
+def _scorecard_leader(artifact_dir: Path) -> str | None:
+    """Top-ranked model on the stored scorecard board, when a race has been run."""
+    from payloq_benchmark.ranking import select_top_ranked
+
+    from payloq_api.services.scorecards import load_rows
+
+    rows, _error = load_rows(artifact_dir)
+    if not rows:
+        return None
+    try:
+        ranked = select_top_ranked(rows)
+    except Exception:  # noqa: BLE001 - a malformed board means no recommendation
+        return None
+    for row in ranked:
+        name = str(row.get("model") or "").strip()
+        usable = name and name.lower() not in {"none", "null", "stub"}
+        if usable and not is_judge_model(name) and name != JUDGE_NAME:
+            return name
     return None
 
 

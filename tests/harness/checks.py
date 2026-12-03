@@ -10,6 +10,9 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from payloq_schemas.cash_runway import months_of_cash_left
+from payloq_schemas.constants import LATER_CRITICAL_RUNWAY_MONTHS
+
 from harness.scenarios import SEEDS, Case, build_case
 
 FILES: tuple[str, ...] = (
@@ -199,17 +202,22 @@ def _cash_shape(case: Case, data: dict[str, Any]) -> list[Failure]:
             ]
         return []
     if case.cash_shape == "critical_later":
-        early = [p for p in history if int(p["week"]) <= 16 and float(p["balance"]) < 0]
-        later = [p for p in history if int(p["week"]) >= 20 and float(p["balance"]) < 0]
-        if early or not later:
+        negative = [p for p in history if float(p["balance"]) < 0]
+        month_cash = [float(m["balance_sheet"]["assets"]["cash"]) for m in data["monthly_reports.json"]["months"]]
+        outflows = [
+            float(m.get("one_off_outflow_eur") or 0.0)
+            for m in data["monthly_reports.json"]["months"]
+        ]
+        runway = months_of_cash_left(month_cash, one_off_outflows=outflows)
+        low, high = LATER_CRITICAL_RUNWAY_MONTHS
+        if negative or runway is None or not (low <= runway <= high):
             return [
                 _fail(
                     "status",
-                    "cash stays non-negative through history week 16 and is negative by week 20+",
-                    "early negative weeks "
-                    + ",".join(str(p["week"]) for p in early)
-                    + "; later negative weeks "
-                    + ",".join(str(p["week"]) for p in later),
+                    f"cash stays above zero in the history and lasts {low:.0f}-{high:.0f} months at the recent pace",
+                    "negative weeks "
+                    + (",".join(str(p["week"]) for p in negative) or "none")
+                    + f"; months of cash left {runway}",
                     "cash_and_invoices.json",
                 )
             ]

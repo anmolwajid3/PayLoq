@@ -143,6 +143,13 @@ class ParametersFromLanguageModel(BaseModel):
     days_payables_outstanding: float = Field(
         gt=0, description="DPO in days (alias: dpo_days)."
     )
+    # Optional: DSO in the last month. Customers paying later and later is a DSO that
+    # rises month by month; code moves it in even steps from the start value.
+    days_sales_outstanding_end: float | None = Field(
+        default=None,
+        gt=0,
+        description="DSO in the last month, when payment times drift. None keeps DSO flat.",
+    )
     target_cash_at_end_eur: float = Field(
         description="Ending / covenant cash target EUR (alias: covenant_min_cash_eur).",
     )

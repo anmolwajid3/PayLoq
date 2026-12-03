@@ -5,8 +5,8 @@
     "scenario": "invoices_out_of_balance"
   },
   "scenario_description": {
-    "fi": "Yrityksen laskulista ei täsmää taseen saamisiin.",
-    "en": "The company's invoice list does not match its balance sheet."
+    "fi": "Testitapaus: muuten tavallisen yrityksen avoimet myyntilaskut eivät täsmää taseen myyntisaamisiin. Tarkistuksen kuuluu huomata ero ja hylätä aineisto.",
+    "en": "Test case: an otherwise ordinary company whose open sales invoices do not add up to the receivables on its balance sheet. The checks are meant to catch the difference and fail the data."
   },
   "options": {
     "industry": "metal workshop (machine shop)",
@@ -30,9 +30,9 @@
     "days_payables_outstanding": 30,
     "target_cash_at_end_eur": 120000,
     "special_investment_eur": 0,
-    "notes": "TEST_ONLY_BROKEN base params; generator then breaks VR-05 on purpose.",
+    "notes": "TEST_ONLY_BROKEN base params; generator then breaks VR-05 on purpose. Starting cash set so cash ends at the target.",
     "partly_fixed_costs": false,
-    "starting_cash_eur": 200000.0,
+    "starting_cash_eur": 113000.0,
     "covenant_min_cash_eur": 120000,
     "field_sources": {
       "monthly_revenue_start_eur": "stated",

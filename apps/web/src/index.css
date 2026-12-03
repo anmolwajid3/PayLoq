@@ -1682,3 +1682,122 @@ textarea {
     align-items: stretch;
   }
 }
+
+/* Scenario detail: how the scenario behaves */
+.scenario-lead {
+  max-width: 70ch;
+  font-size: 1.05rem;
+  line-height: 1.55;
+  margin: 0.4rem 0 0.5rem;
+}
+
+.scenario-other-lang summary {
+  cursor: pointer;
+  color: var(--ink-muted);
+  font-size: 0.9rem;
+}
+
+.scenario-other-lang p {
+  max-width: 70ch;
+  color: var(--ink-muted);
+}
+
+.scenario-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.outcome-status {
+  display: inline-block;
+  padding: 0.35rem 0.7rem;
+  border-left: 3px solid var(--line);
+  background: rgba(0, 0, 0, 0.15);
+  font-weight: 600;
+  margin: 0 0 0.75rem;
+}
+
+.outcome-status-ok {
+  border-left-color: var(--ok);
+}
+
+.outcome-status-info {
+  border-left-color: var(--accent);
+}
+
+.outcome-status-bad {
+  border-left-color: var(--danger);
+}
+
+.outcome-problems {
+  color: var(--danger);
+  margin-top: 0;
+}
+
+.outcome-subhead {
+  margin: 1rem 0 0.4rem;
+  font-size: 0.95rem;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.expectation-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.75rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.expectation-list li {
+  display: flex;
+  gap: 0.55rem;
+  align-items: baseline;
+  max-width: 80ch;
+}
+
+.expectation-met > span:first-child {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.expectation-missed > span:first-child {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.outcome-cards {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+
+.outcome-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1rem;
+}
+
+.outcome-note {
+  font-size: 0.85rem;
+  margin-top: 0.75rem;
+}
+
+.raw-input > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .scenario-detail .section-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .scenario-actions {
+    align-items: stretch;
+  }
+
+  .outcome-charts {
+    grid-template-columns: 1fr;
+  }
+}
