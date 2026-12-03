@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Annotated, Any
 
@@ -23,6 +24,17 @@ from payloq_llm.defaults import (
 )
 
 router = APIRouter(prefix="/company-data", tags=["company-data"])
+# uvicorn prints this logger, so a withheld answer can be read with `docker compose logs api`.
+_log = logging.getLogger("uvicorn.error")
+
+
+def _log_rejected(kind: str, answer: str, problems: list[str]) -> None:
+    _log.warning(
+        "%s answer withheld: %s\n--- answer ---\n%s\n--- end ---",
+        kind,
+        "; ".join(problems),
+        answer,
+    )
 
 
 class CompanySessionOut(BaseModel):
@@ -143,13 +155,15 @@ def _retry_question(question: str, problems: list[str], language: str) -> str:
         return (
             f"{question}\n\nEdellinen vastaus hylättiin, koska:\n{reasons}\n"
             "Kirjoita raportti uudelleen. Kopioi jokainen summa täsmälleen sellaisena "
-            "kuin se on luvuissa (esimerkiksi kassa 330 000, ei 3 300 000). "
+            "kuin se on luvuissa, samoin numeroin ja samassa suuruusluokassa. "
+            "Älä pyöristä summia äläkä keksi raja-arvoja. "
             "Jätä pois luku, jota ei löydy luvuista."
         )
     return (
         f"{question}\n\nThe previous answer was rejected because:\n{reasons}\n"
         "Write the report again. Copy every amount exactly as it is in the figures "
-        "(for example cash 330 000, not 3 300 000). Leave out any number that is "
+        "with the same digits and the same magnitude. Do not round amounts or make up "
+        "thresholds. Leave out any number that is "
         "not in the figures."
     )
 
@@ -163,6 +177,7 @@ def _checked_report(adapter: Any, question: str, shown: dict[str, Any], language
             _reject_monthly_only(answer, shown)
             return require_displayable_answer(answer, shown)
         except AnswerRejected as exc:
+            _log_rejected(f"Situation report (try {attempt + 1})", answer, exc.problems)
             if attempt >= _REPORT_RETRIES:
                 raise
             ask = _retry_question(question, exc.problems, language)
@@ -192,6 +207,7 @@ def _figures_for_llm(sess: su.CompanySession) -> dict[str, Any]:
         # so the cash file is still passed in full.
         trimmed = _with_cash(
             {
+                "key_figures": summary.get("key_figures") or {},
                 "filenames": list(sess.filenames),
                 "has_monthly_reports": bool(
                     summary.get("has_monthly_reports") or summary.get("monthly_reports")
@@ -208,6 +224,7 @@ def _figures_for_llm(sess: su.CompanySession) -> dict[str, Any]:
         if not isinstance(history, list):
             history = []
         compact = {
+            "key_figures": summary.get("key_figures") or {},
             "filenames": list(sess.filenames),
             "cash_and_invoices": cash,
             "balance_history": history,
@@ -347,8 +364,12 @@ def chat_company_data(
         )
         shown = figures_for_answer(figures, body.question)
         answer = adapter.interpret_figures(body.question, shown)
-        _reject_monthly_only(answer, shown)
-        answer = require_displayable_answer(answer, shown)
+        try:
+            _reject_monthly_only(answer, shown)
+            answer = require_displayable_answer(answer, shown)
+        except AnswerRejected as exc:
+            _log_rejected("Chat", answer, exc.problems)
+            raise
     except ModelUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AnswerRejected as exc:

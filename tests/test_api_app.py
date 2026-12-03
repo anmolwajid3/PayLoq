@@ -711,6 +711,7 @@ def test_situation_report_retries_a_rejected_answer(client: TestClient, monkeypa
     assert fixed.json()["answer"] == "Kassa on 330 000 €."
     assert len(asked) == 2
     assert "3300000.00" in asked[1]
+    assert "same magnitude" in asked[1] or "suuruusluokassa" in asked[1]
 
     asked.clear()
     monkeypatch.setattr(

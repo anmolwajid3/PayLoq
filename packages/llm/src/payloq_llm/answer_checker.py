@@ -33,6 +33,17 @@ _DATE_WORDS = re.compile(
     rf"(?:,?\s*(?:19|20)\d{{2}}\b)?",
     re.IGNORECASE,
 )
+# An invoice or document id such as S-2600 or P-2650 is a name, not an amount.
+_DOC_ID = re.compile(r"\b[A-Za-z]{1,4}-\d+\b")
+# "over 20 000", "noin 330 000": a round threshold or estimate, not a figure.
+_HEDGE_BEFORE = re.compile(
+    r"(?:over|above|under|below|about|around|approximately|approx\.?|roughly|nearly|"
+    r"almost|more than|less than|at least|at most|up to|exceeding|"
+    r"yli|alle|noin|lähes|melkein|vähintään|enintään|n\.)"
+    r"[\s\u00a0]*(?:EUR|€)?[\s\u00a0]*$",
+    re.IGNORECASE,
+)
+_HEDGE_TOLERANCE = 0.10
 # A share written as a percent: "36 %", "36%", "36 prosenttia", "36 percent".
 _PERCENT_AFTER = re.compile(r"\s*(?:%|prosent|percent|per cent)", re.IGNORECASE)
 _PERCENT_TOLERANCE = 0.5  # half a percentage point, the same rounding as an amount
@@ -143,6 +154,7 @@ def _mask_dates_years_and_weeks(text: str) -> str:
     masked = text
     if len(_BULLET.findall(text)) >= 2:
         masked = _BULLET.sub(lambda m: " " * len(m.group(0)), text)
+    masked = _DOC_ID.sub(blank, masked)
     masked = _DATE.sub(blank, masked)
     masked = _DATE_DMY.sub(blank, masked)
     masked = _DATE_WORDS.sub(blank, masked)
@@ -176,17 +188,24 @@ def iter_numbers(value: Any) -> list[float]:
     return found
 
 
-def _amounts_outside_dates(text: str) -> list[tuple[float, bool]]:
-    """Each amount and whether a percent sign or word follows it."""
+def _amounts_with_context(text: str) -> list[tuple[float, bool, bool]]:
+    """Each amount, whether a percent follows it, and whether a hedge word precedes it."""
     masked = _mask_dates_years_and_weeks(_normalize_signs(text or ""))
-    found: list[tuple[float, bool]] = []
+    found: list[tuple[float, bool, bool]] = []
     for match in _NUMBER.finditer(masked):
         value = _parse_number(match.group(0))
         if value is None:
             continue
         is_percent = _PERCENT_AFTER.match(masked, match.end()) is not None
-        found.append((value, is_percent))
+        before = masked[max(0, match.start() - 40) : match.start()]
+        hedged = _HEDGE_BEFORE.search(before) is not None
+        found.append((value, is_percent, hedged))
     return found
+
+
+def _amounts_outside_dates(text: str) -> list[tuple[float, bool]]:
+    """Each amount and whether a percent sign or word follows it."""
+    return [(value, is_percent) for value, is_percent, _ in _amounts_with_context(text)]
 
 
 def numbers_outside_dates(text: str) -> list[float]:
@@ -286,6 +305,23 @@ def percent_in_figures(value: float, figures: dict[str, Any]) -> bool:
     return any(
         abs(value - figure * 100) <= _PERCENT_TOLERANCE for figure in iter_numbers(figures)
     )
+
+
+def _is_round(value: float) -> bool:
+    """At most two significant digits: 20 000, 330 000, 1 500."""
+    number = abs(value)
+    if number < 1000 or number != int(number):
+        return False
+    digits = len(str(int(number)))
+    return int(number) % (10 ** (digits - 2)) == 0
+
+
+def hedged_round_in_figures(value: float, figures: dict[str, Any]) -> bool:
+    """"Over 20 000" passes when an amount in the figures is within 10 % of it."""
+    if not _is_round(value):
+        return False
+    limit = abs(value) * _HEDGE_TOLERANCE
+    return any(abs(abs(figure) - abs(value)) <= limit for figure in iter_numbers(figures))
 
 
 def number_in_figures(value: float, figures: dict[str, Any]) -> bool:
@@ -563,8 +599,29 @@ def _lowest_value(rows: list[dict[str, Any]]) -> float | None:
     return min(float(row["balance"]) for row in rows)
 
 
+def _monthly_cash_min(figures: dict[str, Any]) -> float | None:
+    """Lowest month-end cash in the monthly reports, when they are in the figures."""
+    reports = figures.get("monthly_reports")
+    months = reports.get("months") if isinstance(reports, dict) else None
+    values: list[float] = []
+    for month in months if isinstance(months, list) else []:
+        if not isinstance(month, dict):
+            continue
+        sheet = month.get("balance_sheet")
+        assets = sheet.get("assets") if isinstance(sheet, dict) else None
+        cash = _as_float(assets.get("cash")) if isinstance(assets, dict) else None
+        if cash is not None:
+            values.append(cash)
+    return min(values) if values else None
+
+
 def lowest_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
-    """Lowest history balance is ``balance_history`` only. Projection uses its own list."""
+    """Lowest history balance is ``balance_history`` only. Projection uses its own list.
+
+    The lowest month-end cash in the monthly reports is also a correct answer to
+    "lowest cash", since it is a figure from a different table.
+    """
+    monthly_min = _monthly_cash_min(figures)
     history = _normalized_rows(figures.get("balance_history") or [])
     projection = _normalized_rows(figures.get("projection_from_open_invoices") or [])
     history_min = _lowest_value(history)
@@ -594,6 +651,12 @@ def lowest_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
             continue
         if any(within_rounding(amount, expected) for amount in amounts):
             continue
+        if (
+            monthly_min is not None
+            and not _sentence_uses_projection(sentence)
+            and any(within_rounding(amount, monthly_min) for amount in amounts)
+        ):
+            continue
         # A heading or "the lowest was on May 9" has no amount of its own; the
         # amount may be on the next line. It must still be somewhere in the answer.
         if not amounts and any(within_rounding(amount, expected) for amount in everywhere):
@@ -609,8 +672,10 @@ def ungrounded_number_problems(answer: str, figures: dict[str, Any]) -> list[str
     Derived values use the same rounding tolerance as a figure.
     """
     problems: list[str] = []
-    for number, is_percent in _amounts_outside_dates(answer or ""):
+    for number, is_percent, hedged in _amounts_with_context(answer or ""):
         if is_percent and percent_in_figures(number, figures):
+            continue
+        if hedged and hedged_round_in_figures(number, figures):
             continue
         if not number_in_figures(number, figures):
             problems.append(

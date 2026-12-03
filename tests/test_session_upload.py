@@ -50,6 +50,39 @@ def test_parse_xlsx_and_json_pack_like():
         ttl_s=120,
     )
     assert "scenario.xlsx" in sess.filenames
-    assert sess.figures["summary"]["open_invoices"] == 2
+    assert sess.figures["summary"]["open_invoice_count"] == 2
+    assert "open_invoices" not in sess.figures["summary"]
     assert sess.figures["summary"]["balance_history_points"] == 3
     su.clear_session("xlsx-user")
+
+
+def test_key_figures_give_totals_and_the_projection_shape() -> None:
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    cash = json.loads((root / "scenarios" / "good" / "cash_and_invoices.json").read_text())
+    key = su.key_cash_figures(cash)
+    sales = [i["amount_incl_vat"] for i in cash["open_invoices"] if i["type"] == "sales"]
+    buys = [i["amount_incl_vat"] for i in cash["open_invoices"] if i["type"] == "purchase"]
+    assert key["open_sales_invoices_total_eur"] == sum(sales)
+    assert key["open_purchase_invoices_total_eur"] == sum(buys)
+    assert key["open_sales_invoices_count"] == len(sales)
+    lowest = min(cash["balance_history"], key=lambda r: r["balance"])
+    assert key["cash_balance_lowest"] == {"date": lowest["date"], "eur": lowest["balance"]}
+    assert key["projection_goes_negative"] is False
+    assert su.key_cash_figures(None) == {}
+
+
+def test_pack_files_are_recognised_by_contents_as_well_as_name() -> None:
+    cash = {"balance_history": [{"date": "2026-01-03", "balance": 10}], "open_invoices": []}
+    assert su.pack_part_for("cash_and_invoices.json", cash) == "cash_and_invoices"
+    assert su.pack_part_for("30b948c5-cash_and_invoices.json", cash) == "cash_and_invoices"
+    assert su.pack_part_for("good_cash.json", cash) == "cash_and_invoices"
+    assert su.pack_part_for("x.json", {"meta": {"dataset": "monthly_reports"}}) == "monthly_reports"
+    assert su.pack_part_for("report.json", {"months": []}) == "monthly_reports"
+    assert su.pack_part_for("params.json", {"parameters_from_language_model": {}}) == "input"
+    assert su.pack_part_for("other.json", {"rows": []}) is None
+
+    sess = su.upsert_uploads("renamed", [("good_cash.json", json.dumps(cash).encode())], ttl_s=60)
+    assert sess.figures["summary"]["key_figures"]["cash_balance_latest"]["eur"] == 10
+    su.clear_session("renamed")

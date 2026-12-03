@@ -8,6 +8,7 @@ import json
 import threading
 import time
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -115,6 +116,110 @@ def parse_upload(filename: str, data: bytes) -> dict[str, Any]:
     raise ValueError(f"Unsupported file type: {filename} (use .xlsx, .csv, or .json)")
 
 
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _whole(value: float) -> int | float:
+    return int(value) if float(value).is_integer() else round(value, 2)
+
+
+def key_cash_figures(cash: Any) -> dict[str, Any]:
+    """Totals and extremes worked out by code, so the model does not add them up.
+
+    Small models misread a bare count as an amount and invent totals; these
+    named values give them the real ones (and make them grounded figures).
+    """
+    if not isinstance(cash, dict):
+        return {}
+    out: dict[str, Any] = {}
+    meta = cash.get("meta") if isinstance(cash.get("meta"), dict) else {}
+    invoices = [row for row in cash.get("open_invoices") or [] if isinstance(row, dict)]
+    for kind, label in (("sales", "open_sales_invoices"), ("purchase", "open_purchase_invoices")):
+        rows = [row for row in invoices if row.get("type") == kind]
+        amounts = [a for a in (_number(row.get("amount_incl_vat")) for row in rows) if a is not None]
+        if not rows:
+            continue
+        out[f"{label}_count"] = len(rows)
+        if amounts:
+            out[f"{label}_total_eur"] = _whole(sum(amounts))
+            largest = max(rows, key=lambda row: _number(row.get("amount_incl_vat")) or 0.0)
+            out[f"largest_{label[:-1]}"] = {
+                "id": largest.get("id"),
+                "counterparty": largest.get("counterparty"),
+                "due_date": largest.get("due_date"),
+                "amount_eur": largest.get("amount_incl_vat"),
+            }
+    history = [
+        row
+        for row in cash.get("balance_history") or []
+        if isinstance(row, dict) and _number(row.get("balance")) is not None
+    ]
+    if history:
+        low = min(history, key=lambda row: float(row["balance"]))
+        high = max(history, key=lambda row: float(row["balance"]))
+        out["cash_balance_latest"] = {"date": history[-1].get("date"), "eur": history[-1]["balance"]}
+        out["cash_balance_lowest"] = {"date": low.get("date"), "eur": low["balance"]}
+        out["cash_balance_highest"] = {"date": high.get("date"), "eur": high["balance"]}
+    projection = [
+        row
+        for row in cash.get("projection_from_open_invoices") or []
+        if isinstance(row, dict) and _number(row.get("projected_balance")) is not None
+    ]
+    if projection:
+        balances = [float(row["projected_balance"]) for row in projection]
+        low = min(projection, key=lambda row: float(row["projected_balance"]))
+        rising = all(later >= earlier for earlier, later in pairwise(balances))
+        falling = all(later <= earlier for earlier, later in pairwise(balances))
+        out["projection_lowest"] = {
+            "week": low.get("week"),
+            "week_end": low.get("week_end"),
+            "eur": low["projected_balance"],
+        }
+        out["projection_final"] = {
+            "week": projection[-1].get("week"),
+            "week_end": projection[-1].get("week_end"),
+            "eur": projection[-1]["projected_balance"],
+        }
+        out["projection_goes_negative"] = any(value < 0 for value in balances)
+        out["projection_direction"] = (
+            "never falls" if rising else "never rises" if falling else "rises and falls"
+        )
+    if meta.get("note"):
+        out["projection_note"] = meta["note"]
+    return out
+
+
+_PACK_PARTS = ("cash_and_invoices", "monthly_reports", "input", "answer_key")
+
+
+def pack_part_for(name: str, data: Any) -> str | None:
+    """Which work-order file this is, by name first and by its contents second.
+
+    A renamed or prefixed file ("good_cash.json", "1a2b-cash_and_invoices.json")
+    is still recognised, and so is the content's ``meta.dataset``.
+    """
+    if not isinstance(data, dict):
+        return None
+    stem = name.rsplit(".", 1)[0].lower()
+    for part in _PACK_PARTS:
+        if stem == part or stem.endswith((f"-{part}", f"_{part}")):
+            return part
+    meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+    dataset = str(meta.get("dataset") or "").lower()
+    if dataset in _PACK_PARTS:
+        return dataset
+    if isinstance(data.get("balance_history"), list) or isinstance(data.get("open_invoices"), list):
+        return "cash_and_invoices"
+    if isinstance(data.get("months"), list):
+        return "monthly_reports"
+    if isinstance(data.get("parameters_from_language_model"), dict):
+        return "input"
+    return None
+
+
 def _merge_figures(parsed_files: list[dict[str, Any]]) -> dict[str, Any]:
     """Build a chat-ready figures dict from uploaded pieces (code-owned summary)."""
     figures: dict[str, Any] = {
@@ -130,10 +235,10 @@ def _merge_figures(parsed_files: list[dict[str, Any]]) -> dict[str, Any]:
             figures["tables"][src] = {"csv": p.get("rows") or []}
         elif p["kind"] == "json":
             data = p.get("data")
-            key = src.replace(".json", "")
             if isinstance(data, dict):
-                # Recognise work-order pack fragments by filename.
-                if key in ("cash_and_invoices", "monthly_reports", "input", "answer_key"):
+                # Recognise work-order pack fragments by name or by contents.
+                key = pack_part_for(src, data)
+                if key is not None and key not in figures["pack_like"]:
                     figures["pack_like"][key] = data
                 else:
                     figures["tables"][src] = data
@@ -156,9 +261,14 @@ def _merge_figures(parsed_files: list[dict[str, Any]]) -> dict[str, Any]:
         cash = figures["pack_like"].get("cash_and_invoices") or {}
         monthly = figures["pack_like"].get("monthly_reports") or {}
         figures["summary"] = {
+            # First, so the model reads the code-made totals before the raw tables.
+            "key_figures": key_cash_figures(cash),
             "has_cash_and_invoices": bool(cash),
             "has_monthly_reports": bool(monthly),
-            "open_invoices": len((cash.get("open_invoices") or [])) if isinstance(cash, dict) else 0,
+            # A count, named as one: "open_invoices": 20 was read as €20,000.
+            "open_invoice_count": len((cash.get("open_invoices") or []))
+            if isinstance(cash, dict)
+            else 0,
             "balance_history_points": len((cash.get("balance_history") or []))
             if isinstance(cash, dict)
             else 0,

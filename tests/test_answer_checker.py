@@ -446,3 +446,32 @@ def test_list_bullets_and_line_breaks_are_not_minus_signs() -> None:
     assert numbers_outside_dates("- 287 739 €\n* 330 000 €") == [287739.0, 330000.0]
     assert numbers_outside_dates("Change: -11 678 €") == [-11678.0]
     assert numbers_outside_dates("Muutos 1 234,56- €") == [-1234.56]
+
+
+def test_invoice_ids_are_not_amounts() -> None:
+    assert numbers_outside_dates("Invoices P-2650 and S-2602 (50 207 €).") == [50207.0]
+
+
+def test_hedged_round_numbers_near_a_figure_pass() -> None:
+    figures = {"open_invoices": [{"amount_incl_vat": 20436}, {"amount_incl_vat": 20045}]}
+    assert ungrounded_number_problems("Two invoices are over €20,000.", figures) == []
+    assert ungrounded_number_problems("Kaksi laskua on yli 20 000 €.", figures) == []
+    # Not hedged, not round, or not near any figure: still rejected.
+    assert ungrounded_number_problems("One invoice is €20,000.", figures)
+    assert ungrounded_number_problems("Two invoices are over €20,100.", figures)
+    assert ungrounded_number_problems("Cash is about €900,000.", figures)
+
+
+def test_lowest_month_end_cash_from_monthly_reports_passes() -> None:
+    figures = {
+        "balance_history": [{"date": "2026-05-09", "balance": 287739}],
+        "monthly_reports": {
+            "months": [
+                {"month": "2025-12", "balance_sheet": {"assets": {"cash": 267442}}},
+                {"month": "2026-10", "balance_sheet": {"assets": {"cash": 330000}}},
+            ]
+        },
+    }
+    assert lowest_balance_problems("The lowest cash was €267,442 in December 2025.", figures) == []
+    assert lowest_balance_problems("The lowest cash was €287,739 on May 9, 2026.", figures) == []
+    assert lowest_balance_problems("The lowest cash was €330,000.", figures)
