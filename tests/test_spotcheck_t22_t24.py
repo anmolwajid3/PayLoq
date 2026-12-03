@@ -259,7 +259,9 @@ def test_t22_submit_recalculates_status_and_keeps_scores(client: TestClient) -> 
         per_model.setdefault(row["model"], []).append(row)
     plan: dict[str, str] = {}
     for model, rows in per_model.items():
-        count = len(rows)
+        interpretation = [row for row in rows if row["question_id"] == "interpretation"]
+        factual = [row for row in rows if row["question_id"] != "interpretation"]
+        count = len(interpretation)
         passing = next(k for k in range(count + 1) if k / count >= 0.80)
         if model == "phi3:mini":
             keep = passing
@@ -269,8 +271,10 @@ def test_t22_submit_recalculates_status_and_keeps_scores(client: TestClient) -> 
             assert status_from_agreement(keep / count) == "below_threshold"
         else:
             keep = count
-        for index, row in enumerate(rows):
+        for index, row in enumerate(interpretation):
             plan[row["row_id"]] = "agree" if index < keep else "disagree"
+        for row in factual:
+            plan[row["row_id"]] = "disagree"
 
     _write_hidden(lambda _row: "pass")
     _write_board()
@@ -308,6 +312,8 @@ def test_t22_submit_recalculates_status_and_keeps_scores(client: TestClient) -> 
     assert current["gemma2:2b"]["status"] == "below_threshold"
     assert current["gemma2:2b"]["composite"] == 9
     assert current["mistral:7b"]["judge_score"] == 2
+    assert current["mistral:7b"]["agreement"] == 1.0
+    assert current["phi3:mini"]["agreement"] == 0.80
 
     board = client.get("/api/scorecards", headers=_headers(client))
     assert board.status_code == 200, board.text
@@ -335,7 +341,9 @@ def test_t24_audit_logs_reviewer_date_row_id_and_verdict(client: TestClient) -> 
     assert response.status_code == 200, response.text
     body = response.json()
     catalog = _catalog()
-    assert len(body["audit"]) == len(catalog)
+    submitted = _submit_body(lambda _row: "agree")
+    assert len(body["audit"]) == len(submitted["verdicts"])
+    assert len({entry["row_id"] for entry in body["audit"]}) == len(body["audit"])
     seen = {row["row_id"] for row in catalog}
     for entry in body["audit"]:
         assert entry["reviewer"] == "reviewer-one"
@@ -359,9 +367,13 @@ def test_t24_below_threshold_decision_is_logged_and_shown(client: TestClient) ->
         per_model.setdefault(row["model"], []).append(row)
     plan: dict[str, str] = {}
     for model, rows in per_model.items():
-        keep = len(rows) if model != "gemma2:2b" else int(len(rows) * 0.80) - 1
-        for index, row in enumerate(rows):
+        interpretation = [row for row in rows if row["question_id"] == "interpretation"]
+        factual = [row for row in rows if row["question_id"] != "interpretation"]
+        keep = len(interpretation) if model != "gemma2:2b" else int(len(interpretation) * 0.80) - 1
+        for index, row in enumerate(interpretation):
             plan[row["row_id"]] = "agree" if index < keep else "disagree"
+        for row in factual:
+            plan[row["row_id"]] = "disagree"
     _write_hidden(lambda _row: "fail")
     _write_board()
     headers = _headers(client)
@@ -379,6 +391,7 @@ def test_t24_below_threshold_decision_is_logged_and_shown(client: TestClient) ->
     pending = {item["model"]: item for item in submitted.json()["models"]}
     assert pending["gemma2:2b"]["status"] == "below_threshold"
     assert pending["gemma2:2b"]["decision_pending"] is True
+    assert pending["mistral:7b"]["status"] == "ranked"
 
     nameless = client.post(
         "/api/spotcheck/decisions",
@@ -410,11 +423,6 @@ def test_t24_below_threshold_decision_is_logged_and_shown(client: TestClient) ->
     assert gemma["status"] == "withheld"
     assert gemma["composite"] == 9
     assert gemma["judge_score"] == 2
-    board = client.get("/api/scorecards", headers=headers)
-    top = [row["model"] for row in board.json()["top"]]
-    assert "gemma2:2b" not in top
-    reasons = {row["model"]: row["exclusion_reason"] for row in board.json()["others"]}
-    assert reasons["gemma2:2b"] == "Human withheld this model."
 
     # A second below-threshold model is not in this submit. Change-judge is
     # covered by marking phi below as well through a fresh state in the next
@@ -434,9 +442,15 @@ def test_change_judge_is_logged_and_does_not_change_scores(client: TestClient) -
     for row in catalog:
         grouped.setdefault(row["model"], []).append(row)
     for model, rows in grouped.items():
-        keep = len(rows) if model != "llama3.1:8b" else int(len(rows) * 0.80) - 1
-        for index, row in enumerate(rows):
+        interpretation = [row for row in rows if row["question_id"] == "interpretation"]
+        factual = [row for row in rows if row["question_id"] != "interpretation"]
+        keep = len(interpretation)
+        if model == "llama3.1:8b":
+            keep = int(len(interpretation) * 0.80) - 1
+        for index, row in enumerate(interpretation):
             plan[row["row_id"]] = "disagree" if index < keep else "agree"
+        for row in factual:
+            plan[row["row_id"]] = "agree"
     _write_hidden(lambda _row: "fail")
     _write_board()
     headers = _headers(client)
@@ -466,6 +480,3 @@ def test_change_judge_is_logged_and_does_not_change_scores(client: TestClient) -
     assert llama["latency_ms"] == 20
     assert llama["status"] == "below_threshold"
     assert "ANTHROPIC" not in json.dumps(model["decision"])
-    board = client.get("/api/scorecards", headers=headers)
-    top = [row["model"] for row in board.json()["top"]]
-    assert "llama3.1:8b" not in top

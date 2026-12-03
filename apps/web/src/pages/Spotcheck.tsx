@@ -1,13 +1,35 @@
 import { useEffect, useMemo, useState } from "react";
 import * as api from "../api";
-import type { SpotcheckRow, SpotcheckSheet, SpotcheckVerdict } from "../api";
+import type { SpotcheckFailure, SpotcheckRow, SpotcheckSheet, SpotcheckVerdict } from "../api";
 import { useAuth } from "../auth";
 import { JudgePanel } from "../components/JudgePanel";
 import { t } from "../i18n";
 
-function showAnswer(text: string, lang: "fi" | "en"): string {
-  const trimmed = text.trim();
-  return trimmed ? trimmed : t("answerNotStored", lang);
+function formatSeeds(seeds: number[], lang: "fi" | "en"): string {
+  if (seeds.length <= 1) return seeds.join(", ");
+  const head = seeds.slice(0, -1).join(", ");
+  const tail = String(seeds[seeds.length - 1]);
+  return lang === "fi" ? `${head} ja ${tail}` : `${head}, and ${tail}`;
+}
+
+function fill(template: string, values: Record<string, string>): string {
+  return Object.entries(values).reduce((text, [key, value]) => text.replaceAll(`{${key}}`, value), template);
+}
+
+function failureLabel(item: SpotcheckFailure, lang: "fi" | "en"): string {
+  if (item.reason === "timed_out") return t("failureTimedOut", lang);
+  if (item.reason === "wrong_language") return t("failureWrongLanguage", lang);
+  return item.reason;
+}
+
+function figureLabel(row: SpotcheckRow, lang: "fi" | "en"): string {
+  return (row.figures ?? [])
+    .map((figure) => {
+      const label = lang === "fi" ? figure.label_fi : figure.label_en;
+      const value = figure.value == null ? "—" : String(figure.value);
+      return `${label}: ${value}`;
+    })
+    .join("; ");
 }
 
 function percent(value: number): string {
@@ -65,10 +87,24 @@ export function SpotcheckPage() {
     };
   }, []);
 
-  const fixed = useMemo(() => sheet?.rows.filter((row) => row.set === "fixed") ?? [], [sheet]);
-  const random = useMemo(() => sheet?.rows.filter((row) => row.set === "random") ?? [], [sheet]);
+  const interpretation = useMemo(
+    () => sheet?.rows.filter((row) => row.question_id === "interpretation" && row.model_answer.trim()) ?? [],
+    [sheet],
+  );
+  const factual = useMemo(
+    () => sheet?.rows.filter((row) => row.question_id !== "interpretation" && row.model_answer.trim()) ?? [],
+    [sheet],
+  );
+  const visibleFailures = useMemo(
+    () => (sheet?.automatic_failures ?? []).filter((item) => item.reason !== "empty"),
+    [sheet],
+  );
   const nameOk = reviewer.trim().length > 0;
-  const complete = sheet != null && sheet.rows.every((row) => verdicts[row.row_id]);
+  const reviewRows = useMemo(
+    () => sheet?.rows.filter((row) => row.model_answer.trim()) ?? [],
+    [sheet],
+  );
+  const complete = reviewRows.length > 0 && reviewRows.every((row) => verdicts[row.row_id]);
   const localStatus =
     sheet?.submitted || sheet?.review_status === "complete"
       ? "complete"
@@ -87,7 +123,7 @@ export function SpotcheckPage() {
 
   async function onSubmit() {
     if (!sheet || !nameOk || !complete) return;
-    const filled = sheet.rows.map((row) => {
+    const filled = reviewRows.map((row) => {
       const verdict = verdicts[row.row_id];
       if (!verdict) return null;
       const note = (notes[row.row_id] || "").trim();
@@ -135,7 +171,36 @@ export function SpotcheckPage() {
       {sheet && (
         <>
           <p>{reviewLabel(localStatus, lang)}</p>
-          <p>{t("agreementAdvisory", lang)}</p>
+          <p>
+            {fill(t("agreementAdvisory", lang), {
+              count: String(sheet.min_interpretation_reviews ?? 10),
+            })}
+          </p>
+          <p>
+            {fill(t("workingMinimum", lang), {
+              count: String(sheet.min_interpretation_reviews ?? 10),
+            })}
+          </p>
+          {(sheet.empty_count ?? 0) > 0 && (
+            <p>
+              {fill(t("emptyAnswers", lang), { count: String(sheet.empty_count) })}
+            </p>
+          )}
+          <p>
+            {fill(t("sampleRules", lang), {
+              seeds: formatSeeds(sheet.fixed_seeds, lang),
+              count: String(sheet.random_per_model),
+              seed: String(sheet.random_seed),
+            })}
+          </p>
+          <h2>{t("rubricTitle", lang)}</h2>
+          <ul>
+            <li>{t("rubricFactual", lang)}</li>
+            <li>{t("rubricUnderstandable", lang)}</li>
+            <li>{t("rubricInvented", lang)}</li>
+            <li>{t("rubricFinnish", lang)}</li>
+            <li>{t("rubricAgree", lang)}</li>
+          </ul>
           <p>{sheet.judge_toggle.enabled ? t("liveJudgingOn", lang) : t("liveJudgingOff", lang)}</p>
           <JudgePanel
             lang={lang}
@@ -198,11 +263,19 @@ export function SpotcheckPage() {
                     {t("agreementLabel", lang)} {percent(model.agreement)}
                   </>
                 )}
+                {" — "}
+                {fill(t("interpretationReviewCount", lang), {
+                  count: String(model.interpretation_reviews ?? 0),
+                })}
               </p>
               {model.decision_pending && (
                 <>
                   <p>{t("belowPending", lang)}</p>
-                  <p>{t("agreementAdvisory", lang)}</p>
+                  <p>
+                    {fill(t("agreementAdvisory", lang), {
+                      count: String(sheet.min_interpretation_reviews ?? 10),
+                    })}
+                  </p>
                   <div className="spotcheck-actions">
                     <button
                       type="button"
@@ -234,9 +307,25 @@ export function SpotcheckPage() {
             </div>
           ))}
 
+          {visibleFailures.length > 0 && (
+            <>
+              <h2>{t("automaticFailures", lang)}</h2>
+              <ul>
+                {visibleFailures.map((item) => (
+                  <li key={item.row_id}>
+                    <span className="model-tag">{item.model}</span>
+                    {" — "}
+                    {failureLabel(item, lang)}
+                    {item.marker ? ` (${item.marker})` : ""}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
           <RowTable
-            title={t("fixedSet", lang).replace("{seeds}", sheet.fixed_seeds.join(", "))}
-            rows={fixed}
+            title={t("interpretationList", lang)}
+            rows={interpretation}
             verdicts={verdicts}
             reveal={sheet.submitted}
             notes={notes}
@@ -245,10 +334,8 @@ export function SpotcheckPage() {
             onNote={(rowId, value) => setNotes((current) => ({ ...current, [rowId]: value }))}
           />
           <RowTable
-            title={t("randomSet", lang)
-              .replace("{count}", String(sheet.random_per_model))
-              .replace("{seed}", String(sheet.random_seed))}
-            rows={random}
+            title={t("factualList", lang)}
+            rows={factual}
             verdicts={verdicts}
             reveal={sheet.submitted}
             notes={notes}
@@ -372,7 +459,16 @@ function RowTable({
                 <td>{row.scenario_id}</td>
                 <td>{row.seed}</td>
                 <td>{row.question}</td>
-                <td>{showAnswer(row.model_answer, lang)}</td>
+                <td>
+                  {row.model_answer}
+                  {row.figures && row.figures.length > 0 && <div>{figureLabel(row, lang)}</div>}
+                  {row.figures_missing && <div>{t("figuresMissing", lang)}</div>}
+                  {row.field_names && row.field_names.length > 0 && (
+                    <div>
+                      {fill(t("fieldNameFlag", lang), { names: row.field_names.join(", ") })}
+                    </div>
+                  )}
+                </td>
                 <td>
                   <select
                     aria-label={`${t("colVerdict", lang)} ${row.row_id}`}

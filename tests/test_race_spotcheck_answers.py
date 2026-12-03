@@ -117,14 +117,25 @@ def test_answer_overlays_keep_text_and_drop_scores() -> None:
             "interpretation_answer": "  cash rose  ",
             "interpretation_score": 0.25,
             "judge_score": 0.9,
+            "timeout": True,
+            "language": "fi",
+            "figures": {"cash_end": 100, "allowed_facts": ["skip me"], "scenario_id": "good"},
             "probe_answers": {"cash_end": "100", "revenue_last": "   "},
         },
     )
     overlays = answer_overlays_for_runs(model="mistral:7b", seed=2, runs=[run])
-    assert overlays == {
-        "fixed|mistral:7b|good|2|interpretation": {"model_answer": "cash rose"},
-        "random|mistral:7b|good|2|cash_end": {"model_answer": "100"},
+    assert set(overlays) == {
+        "fixed|mistral:7b|good|2|interpretation",
+        "random|mistral:7b|good|2|cash_end",
     }
+    fixed = overlays["fixed|mistral:7b|good|2|interpretation"]
+    assert fixed["model_answer"] == "cash rose"
+    assert fixed["timeout"] is True
+    assert fixed["language"] == "fi"
+    assert fixed["figures"] == {"cash_end": 100}
+    assert "interpretation_score" not in fixed
+    assert "judge_score" not in fixed
+    assert overlays["random|mistral:7b|good|2|cash_end"]["model_answer"] == "100"
 
 
 def test_board_composite_can_exist_while_answers_are_empty(tmp_path: Path) -> None:
@@ -149,10 +160,9 @@ def test_board_composite_can_exist_while_answers_are_empty(tmp_path: Path) -> No
         encoding="utf-8",
     )
     sheet = spotcheck_payload(tmp_path, REPO)
-    assert sheet["rows"]
-    assert all(row["model_answer"] == "" for row in sheet["rows"])
-    assert any(row["set"] == "fixed" for row in sheet["rows"])
-    assert any(row["set"] == "random" for row in sheet["rows"])
+    assert sheet["rows"] == []
+    assert sheet["empty_count"] > 0
+    assert sheet["automatic_failures"] == []
     assert not hidden_path(tmp_path).exists()
     cards = _cards(scorecard_payload(tmp_path))
     assert cards["mistral:7b"]["composite"] == 0.55

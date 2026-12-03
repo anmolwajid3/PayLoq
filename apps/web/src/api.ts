@@ -597,9 +597,24 @@ export type SpotcheckDecision = {
   model: string;
 };
 
+export type SpotcheckFigure = {
+  label_en: string;
+  label_fi: string;
+  value: number | null;
+};
+
+export type SpotcheckFailure = {
+  row_id: string;
+  model: string;
+  scenario_id: string;
+  reason: string;
+  marker?: string | null;
+};
+
 export type SpotcheckRow = {
   row_id: string;
   set: "fixed" | "random" | string;
+  review_list?: "interpretation" | "factual" | string;
   model: string;
   scenario_id: string;
   seed: number;
@@ -612,6 +627,9 @@ export type SpotcheckRow = {
   judge_score?: number | null;
   auto_score?: number | null;
   judge_note?: string | null;
+  field_names?: string[];
+  figures?: SpotcheckFigure[];
+  figures_missing?: boolean;
 };
 
 export type SpotcheckModel = {
@@ -620,6 +638,7 @@ export type SpotcheckModel = {
   agreement?: number | null;
   decision_pending: boolean;
   decision?: SpotcheckDecision | null;
+  interpretation_reviews?: number;
 };
 
 export type SpotcheckAudit = {
@@ -637,6 +656,9 @@ export type SpotcheckSheet = {
   fixed_seeds: number[];
   random_per_model: number;
   agreement_threshold: number;
+  min_interpretation_reviews?: number;
+  empty_count?: number;
+  automatic_failures?: SpotcheckFailure[];
   ready_made_scenarios: string[];
   judge: ScorecardBoard["judge"];
   judge_toggle: ScorecardBoard["judge_toggle"];
