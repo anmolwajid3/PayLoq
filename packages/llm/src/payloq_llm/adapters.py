@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 import urllib.error
@@ -561,6 +562,32 @@ class StubLlmAdapter(LlmAdapter):
         self._record(latency_ms=(time.perf_counter() - t0) * 1000, tokens_out=8)
         return out
 
+# Ollama keeps only the last num_ctx tokens of a prompt and drops the rest
+# without an error. Its default (2048 or 4096 tokens) cuts the rules and the
+# monthly reports off a figures prompt, and the model then invents numbers.
+_OLLAMA_MIN_CTX = 4096
+_OLLAMA_CTX_STEP = 2048
+_OLLAMA_REPLY_TOKENS = 1536
+# JSON full of digits and Finnish text runs close to 2.5 characters per token.
+_CHARS_PER_TOKEN = 2.5
+
+
+def ollama_num_ctx(*texts: str | None) -> int:
+    """A context window that holds the whole prompt and the reply.
+
+    ``PAYLOQ_OLLAMA_MAX_CTX`` caps it (default 32768, what qwen2.5 supports).
+    """
+    try:
+        cap = int(os.environ.get("PAYLOQ_OLLAMA_MAX_CTX", "32768"))
+    except ValueError:
+        cap = 32768
+    cap = max(_OLLAMA_MIN_CTX, cap)
+    chars = sum(len(text or "") for text in texts)
+    needed = int(chars / _CHARS_PER_TOKEN) + _OLLAMA_REPLY_TOKENS
+    rounded = -(-needed // _OLLAMA_CTX_STEP) * _OLLAMA_CTX_STEP
+    return max(_OLLAMA_MIN_CTX, min(cap, rounded))
+
+
 class OllamaAdapter(LlmAdapter):
     """Local Ollama HTTP client. Falls back only when callers wrap with FallbackAdapter."""
 
@@ -710,7 +737,10 @@ class OllamaAdapter(LlmAdapter):
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": content})
-        options: dict[str, Any] = {"temperature": 0}
+        options: dict[str, Any] = {
+            "temperature": 0,
+            "num_ctx": ollama_num_ctx(system, content),
+        }
         if seed is not None:
             options["seed"] = int(seed)
         payload: dict[str, Any] = {

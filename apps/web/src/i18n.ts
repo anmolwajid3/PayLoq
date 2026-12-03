@@ -219,6 +219,33 @@ const dict = {
   showFigures: { fi: "Näytä luvut (koodi)", en: "Show figures (code)" },
   hideFigures: { fi: "Piilota luvut", en: "Hide figures" },
   answer: { fi: "Vastaus", en: "Answer" },
+  you: { fi: "Sinä", en: "You" },
+  companyAsk: { fi: "Kysy luvuista", en: "Ask about the figures" },
+  companyAskPlaceholder: {
+    fi: "Esim. Mikä oli kassan alin saldo ja milloin?",
+    en: "E.g. What was the lowest cash balance, and when?",
+  },
+  companyChatEmpty: {
+    fi: "Ei kysymyksiä vielä. Kysy jotain ladatuista luvuista.",
+    en: "No questions yet. Ask something about the uploaded figures.",
+  },
+  thinking: { fi: "Malli vastaa…", en: "The model is answering…" },
+  reportWriting: { fi: "Raporttia kirjoitetaan…", en: "Writing the report…" },
+  reportEmpty: {
+    fi: "Luo tilanneraportti ladatuista luvuista.",
+    en: "Create a situation report from the uploaded figures.",
+  },
+  reportRegenerate: { fi: "Luo uudelleen", en: "Regenerate" },
+  reportCreate: { fi: "Luo raportti", en: "Create report" },
+  answerWithheldTitle: { fi: "Vastausta ei näytetty", en: "The answer was not shown" },
+  answerWithheldBody: {
+    fi: "Mallin vastauksessa oli lukuja, jotka eivät täsmää ladattuihin lukuihin. Kokeile uudelleen tai muotoile kysymys toisin.",
+    en: "The model's answer had numbers that do not match the uploaded figures. Try again, or rephrase the question.",
+  },
+  showDetails: { fi: "Näytä tiedot", en: "Show details" },
+  dismiss: { fi: "Sulje", en: "Dismiss" },
+  tryAgain: { fi: "Yritä uudelleen", en: "Try again" },
+  sessionFiles: { fi: "Tiedostot", en: "Files" },
   tabView: { fi: "Näkymä", en: "View" },
   tabJson: { fi: "Raaka JSON", en: "Raw JSON" },
   visualView: {

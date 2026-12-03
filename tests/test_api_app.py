@@ -721,3 +721,42 @@ def test_situation_report_retries_a_rejected_answer(client: TestClient, monkeypa
     assert "3300000.00" in failed.text
     assert len(asked) == 3
     su.clear_session("payloq")
+
+
+def test_ollama_context_fits_the_whole_prompt() -> None:
+    from payloq_llm.adapters import ollama_num_ctx
+
+    assert ollama_num_ctx("short") == 4096
+    big = ollama_num_ctx("x" * 17_000, "system rules " * 50)
+    assert big >= 17_000 / 2.5 + 1536
+    assert big % 2048 == 0
+    assert ollama_num_ctx("x" * 10_000_000) == 32768
+
+
+def test_situation_report_is_not_copied_into_the_chat(client: TestClient, monkeypatch):
+    from payloq_api.services import session_upload as su
+
+    su.clear_session("payloq")
+    headers = _headers(client)
+    root = Path(__file__).resolve().parents[1]
+    cash = (root / "scenarios" / "good" / "cash_and_invoices.json").read_bytes()
+    client.post(
+        "/api/company-data/upload",
+        headers=headers,
+        files=[("files", ("cash_and_invoices.json", cash, "application/json"))],
+    )
+
+    class Fixed:
+        def interpret_figures(self, question: str, figures: dict) -> str:
+            return "Kassa on 330 000 €."
+
+    monkeypatch.setattr("payloq_api.routers.company_data.get_adapter", lambda *_a, **_k: Fixed())
+    res = client.post(
+        "/api/company-data/situation-report",
+        headers=headers,
+        json={"language": "fi", "ollama_model": "qwen2.5:7b"},
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["session"]["situation_report"] == "Kassa on 330 000 €."
+    assert res.json()["session"]["chat"] == []
+    su.clear_session("payloq")

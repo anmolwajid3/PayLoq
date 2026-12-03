@@ -316,8 +316,7 @@ def situation_report(
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Report failed: {exc}") from exc
 
-    su.append_chat(user.username, "user", question)
-    su.append_chat(user.username, "assistant", answer)
+    # The report has its own place on the page and in the PDF; it is not a chat turn.
     sess = su.set_report(user.username, answer, model=model)
     return CompanyChatResponse(
         answer=answer,

@@ -4,6 +4,13 @@ import type { CompanySession } from "../api";
 import { CompanyDataPage } from "./CompanyData";
 
 vi.mock("../api", () => ({
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.status = status;
+    }
+  },
   getCompanySession: vi.fn(),
   uploadCompanyFiles: vi.fn(),
   discardCompanySession: vi.fn(),
@@ -58,7 +65,8 @@ it("clears the uploaded file list and the file picker on discard", async () => {
   expect(input.files?.length).toBe(1);
   fireEvent.submit(input.closest("form") as HTMLFormElement);
   expect(await screen.findByRole("heading", { name: "Active session" })).toBeTruthy();
-  expect(screen.getByText(/Expires in: 60 min · cash_and_invoices\.json/)).toBeTruthy();
+  expect(screen.getByText(/Expires in: 60 min/)).toBeTruthy();
+  expect(screen.getByText("cash_and_invoices.json")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Discard session" }));
   await waitFor(() => {
@@ -68,4 +76,28 @@ it("clears the uploaded file list and the file picker on discard", async () => {
     expect(picker().value).toBe("");
   });
   expect(api.discardCompanySession).toHaveBeenCalledOnce();
+});
+
+it("renders the report as formatted text and explains a withheld answer", async () => {
+  const report = "### Report\n\n**Cash:** 330,000\n- Lowest 287,739\n  - Week 1: 384,908";
+  vi.mocked(api.getCompanySession).mockResolvedValue({
+    ...SESSION,
+    situation_report: report,
+  });
+  vi.mocked(api.companyChat).mockRejectedValue(
+    new api.ApiError(422, "653254.00 is not in the figures; 653254.00 is not in the figures"),
+  );
+  render(<CompanyDataPage />);
+  expect(await screen.findByRole("heading", { name: "Report" })).toBeTruthy();
+  expect(screen.queryByText(/###/)).toBeNull();
+  expect(screen.getByText("Cash:").tagName).toBe("STRONG");
+  expect(screen.getByText("Week 1: 384,908").tagName).toBe("LI");
+
+  const box = screen.getByLabelText("Ask about the figures");
+  fireEvent.change(box, { target: { value: "What was revenue?" } });
+  fireEvent.submit(box.closest("form") as HTMLFormElement);
+  expect(await screen.findByText("The answer was not shown")).toBeTruthy();
+  expect(screen.getByText("What was revenue?")).toBeTruthy();
+  expect(screen.getByText("Show details (1)")).toBeTruthy();
+  expect(screen.queryByText(/653254/)?.closest("details")).toBeTruthy();
 });
