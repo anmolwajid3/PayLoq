@@ -5,6 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from payloq_schemas.cash_runway import (
+    RUNWAY_WINDOW_MONTHS,
+    average_monthly_cash_fall,
+    months_of_cash_left,
+)
 from payloq_schemas.models import ScenarioPack
 
 from payloq_llm.adapters import FallbackAdapter, LlmAdapter, get_adapter
@@ -142,6 +147,13 @@ def build_chat_figures(pack: ScenarioPack) -> dict[str, Any]:
     )
 
     params = pack.input.parameters_from_language_model
+    month_cash = [m.balance_sheet.assets.cash for m in months]
+    one_offs = [m.one_off_outflow_eur or 0.0 for m in months]
+    monthly_fall = average_monthly_cash_fall(month_cash, one_off_outflows=one_offs)
+    covenant = getattr(params, "covenant_min_cash_eur", None)
+    months_to_covenant = None
+    if covenant is not None and monthly_fall > 0 and cash_end > covenant:
+        months_to_covenant = round((cash_end - float(covenant)) / monthly_fall, 1)
     return {
         "scenario_id": pack.input.options.scenario_id or pack.input.meta.scenario,
         "currency": "EUR",
@@ -184,6 +196,17 @@ def build_chat_figures(pack: ScenarioPack) -> dict[str, Any]:
         "special_investment_eur": params.special_investment_eur,
         "target_cash_at_end_eur": params.target_cash_at_end_eur,
         "target_cash_label": "Target cash (reference only)",
+        "covenant_min_cash_eur": covenant,
+        "covenant_label": "Bank covenant minimum cash (reference only)",
+        "cash_below_covenant_now": (
+            None if covenant is None else bool(cash_end < float(covenant))
+        ),
+        "runway_window_months": min(RUNWAY_WINDOW_MONTHS, max(len(months) - 1, 0)),
+        "average_monthly_cash_fall_recent": round(monthly_fall, 2),
+        "months_of_cash_left_at_recent_pace": months_of_cash_left(
+            month_cash, one_off_outflows=one_offs
+        ),
+        "months_until_covenant_at_recent_pace": months_to_covenant,
         "first_negative_projection_week": first_neg,
         "first_negative_projection_week_end": first_neg_date,
         "first_negative_projection_balance": first_neg_balance,
@@ -220,6 +243,11 @@ def build_chat_figures(pack: ScenarioPack) -> dict[str, Any]:
             "If cash dropped, cite balance_history_change / mom_cash_change / largest_weekly_cash_drops / special_investment_eur.",
             "If asked when cash goes negative, cite first_negative_date and first_negative_balance "
             "(or first_negative_projection_week + week_end + balance). If null, say it does not go negative.",
+            (
+                "Target cash and the bank covenant are reference thresholds, not balances. "
+                "For how long cash lasts, or when it reaches the covenant, use the recent-pace "
+                "figures (months, not a date); they assume the recent monthly fall continues."
+            ),
         ],
     }
 

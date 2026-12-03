@@ -424,6 +424,9 @@ def chat_run(
                 "language": body.language,
                 "status": "withheld" if http.status_code == 422 else "failed",
                 "answer": None,
+                # The model's text that failed the checks. Kept for review only;
+                # it is never returned as an answer (E-12).
+                "withheld_draft": exc.answer if isinstance(exc, AnswerRejected) else None,
                 "reason": str(http.detail),
                 "llm_model": model_name,
             },

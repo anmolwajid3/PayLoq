@@ -5,8 +5,8 @@
     "scenario": "cash_turning_critical_later"
   },
   "scenario_description": {
-    "fi": "Myynti on vakaa ja tulos lähellä nollaa, mutta asiakkaat maksavat laskunsa yhä myöhemmin. Rahaa sitoutuu maksamattomiin laskuihin, ja kassa pienenee joka kuukausi. Kassa on vielä plussalla, mutta viime kuukausien tahdilla se loppuu noin viidessä kuukaudessa.",
-    "en": "Sales are steady and the result is close to zero, but customers pay their invoices later and later. Money gets tied up in unpaid invoices, and cash falls every month. Cash is still positive, but at the recent pace it runs out in about five months."
+    "fi": "Myynti on melko vakaa ja tulos lähellä nollaa, mutta asiakkaat maksavat laskunsa yhä myöhemmin. Rahaa sitoutuu maksamattomiin laskuihin, ja kassa pienenee lähes joka kuukausi. Kassa on vielä plussalla, mutta viime kuukausien tahdilla se loppuu noin viidessä kuukaudessa.",
+    "en": "Sales are fairly steady and the result is close to zero, but customers pay their invoices later and later. Money gets tied up in unpaid invoices, and cash falls almost every month. Cash is still positive, but at the recent pace it runs out in about five months."
   },
   "options": {
     "industry": "metal workshop (machine shop)",
@@ -30,7 +30,7 @@
     "days_payables_outstanding": 30,
     "target_cash_at_end_eur": 35000,
     "special_investment_eur": 0,
-    "notes": "Payment times drift from 40 to 66 days; cash falls every month and runs out in about five months at the recent pace.",
+    "notes": "Payment times drift from 40 to 66 days; cash falls almost every month and runs out in about five months at the recent pace.",
     "partly_fixed_costs": false,
     "starting_cash_eur": 115000.0,
     "covenant_min_cash_eur": 20000,

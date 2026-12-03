@@ -77,6 +77,16 @@ _PERIOD_COUNT = re.compile(
     r"\b(\d{1,2})(?=[ \t\u00a0]+(?:weeks?|months?|viikko\w*|viikon|kuukau\w*)\b)",
     re.IGNORECASE,
 )
+# "8-week forecast", "12-month", "30-päiväinen": a length of time joined to its unit.
+_PERIOD_COMPOUND = re.compile(
+    r"(?<![\d.,])\d{1,3}(?=[-\u2010\u2011](?:weeks?|weekly|months?|monthly|days?|years?|"
+    r"viik\w*|kuuk\w*|päiv\w*|vuo\w*)\b)",
+    re.IGNORECASE,
+)
+# "weeks 1-8", "kuukaudet 3–6": a range of small counts, not a minus sign.
+_SMALL_RANGE = re.compile(
+    r"(?<![\d.,\-])(\d{1,3})-(\d{1,3})(?![\d]|[.,]\d|[ \u00a0\u202f]\d{3}(?!\d))"
+)
 _LOWEST_WORD = re.compile(r"\b(lowest|alin|pienin|matalin)\b", re.IGNORECASE)
 _HISTORY_WORD = re.compile(r"\b(history|historia|kassahistoria)\b", re.IGNORECASE)
 _PROJECTION_WORD = re.compile(
@@ -102,8 +112,11 @@ WITHHELD_ANSWER = (
 class AnswerRejected(Exception):
     """The answer failed E-09, E-10, or E-11 and must not be shown."""
 
-    def __init__(self, problems: list[str]):
+    def __init__(self, problems: list[str], answer: str | None = None):
         self.problems = list(problems)
+        # The model's text, kept for the run's question log; it is never displayed
+        # as an answer.
+        self.answer = answer
         super().__init__("; ".join(self.problems))
 
 
@@ -181,6 +194,12 @@ def _mask_dates_years_and_weeks(text: str) -> str:
         start = match.start(1) - match.start(0)
         return match.group(0)[:start] + (" " * len(number)) + match.group(0)[start + len(number) :]
 
+    def blank_range(match: re.Match[str]) -> str:
+        low, high = int(match.group(1)), int(match.group(2))
+        return " " * len(match.group(0)) if low < high else match.group(0)
+
+    masked = _SMALL_RANGE.sub(blank_range, masked)
+    masked = _PERIOD_COMPOUND.sub(blank, masked)
     masked = _WEEK_LABEL.sub(blank_week, masked)
     masked = _PERIOD_COUNT.sub(lambda m: " " * len(m.group(0)), masked)
     return _YEAR.sub(blank, masked)
@@ -451,10 +470,29 @@ def select_week_table(figures: dict[str, Any], question: str) -> list[dict[str, 
     return _normalized_rows(rows)
 
 
+# Figures that are thresholds or user-given values, never a balance on a date.
+REFERENCE_KEYS = ("target_cash_at_end_eur", "covenant_min_cash_eur", "numbers_in_question")
+
+
+def reference_amounts(figures: dict[str, Any]) -> list[float]:
+    """Reference amounts: target cash, the bank covenant, and numbers the user wrote."""
+    out: list[float] = []
+    for key in REFERENCE_KEYS:
+        out.extend(iter_numbers(figures.get(key)))
+    return out
+
+
 def figures_for_answer(figures: dict[str, Any], question: str) -> dict[str, Any]:
-    """Copy of the figures whose ``week_table`` is the single table for this question."""
+    """Copy of the figures whose ``week_table`` is the single table for this question.
+
+    Amounts written in the question ("below the 20 000 covenant") are added as
+    ``numbers_in_question``, so repeating them in the answer is not an invented figure.
+    """
     out = dict(figures)
     out["week_table"] = select_week_table(figures, question)
+    asked = [value for value, _pct in _amounts_outside_dates(question or "")]
+    if asked:
+        out["numbers_in_question"] = asked
     return out
 
 
@@ -563,6 +601,7 @@ def date_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
     if not isinstance(legacy, list):
         legacy = []
     status = week_table_status(figures)
+    references = reference_amounts(figures)
     problems: list[str] = []
     for sentence in _SENTENCE.split(answer or ""):
         if not sentence.strip() or not _BALANCE_WORD.search(sentence):
@@ -622,6 +661,10 @@ def date_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
                 )
         for amount in amounts:
             if not usable:
+                continue
+            # "35 375 on 2026-10-31, above the 20 000 covenant": a reference figure
+            # in the same sentence is not a claim about that date's balance.
+            if any(within_rounding(amount, ref) for ref in references):
                 continue
             if not any(within_rounding(amount, by_date[date]) for date in usable):
                 problems.append(f"{amount:.2f} is not the balance of the date in that sentence.")
@@ -765,7 +808,7 @@ def check_answer(answer: str, figures: dict[str, Any]) -> list[str]:
 def require_displayable_answer(answer: str, figures: dict[str, Any]) -> str:
     problems = check_answer(answer, figures)
     if problems:
-        raise AnswerRejected(problems)
+        raise AnswerRejected(problems, answer)
     return answer
 
 

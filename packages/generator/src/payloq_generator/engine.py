@@ -780,10 +780,28 @@ def _generate_invoices(
         items = list(items)
         return rng.sample(items, len(items))
 
+    def _paired(names, descriptions) -> tuple[list[str], list[str]]:
+        # The lists are written in pairs (supplier i sells description i), so one
+        # shuffle is applied to both and a supplier keeps its own description.
+        names, descriptions = list(names), list(descriptions)
+        order = rng.sample(range(len(names)), len(names)) if names else []
+        return (
+            [names[j] for j in order],
+            [descriptions[j % len(descriptions)] for j in order] if descriptions else [],
+        )
+
     sales_cp = _shuffled(texts.sales_counterparties or SALES_COUNTERPARTIES_FI)
-    purch_cp = _shuffled(texts.purchase_counterparties or PURCHASE_COUNTERPARTIES_FI)
     sales_desc = _shuffled(texts.sales_descriptions or SALES_DESCRIPTIONS_FI)
-    purch_desc = _shuffled(texts.purchase_descriptions or PURCHASE_DESCRIPTIONS_FI)
+    purch_cp, purch_desc = _paired(
+        texts.purchase_counterparties or PURCHASE_COUNTERPARTIES_FI,
+        texts.purchase_descriptions or PURCHASE_DESCRIPTIONS_FI,
+    )
+
+    def _issued_by_as_of(issue: date, due: date, i: int) -> date:
+        """An open invoice exists on the as-of date, so it was issued on or before it."""
+        if issue <= as_of:
+            return issue
+        return min(as_of - timedelta(days=1 + i % 7), due)
     sales_id0 = 2600 + rng.randint(0, 40) * 10
     purch_id0 = sales_id0 + 500 + rng.randint(0, 40) * 10
 
@@ -856,6 +874,7 @@ def _generate_invoices(
                     issue = as_of - timedelta(days=1 + (i % 5))
                 status = "open" if due >= as_of else "overdue"
 
+        issue = _issued_by_as_of(issue, due, i)
         net, vat, gross = _vat_split(amt)
         invoices.append(
             OpenInvoice(
@@ -900,6 +919,7 @@ def _generate_invoices(
                 issue = as_of - timedelta(days=2 + (i % 4))
             status = "open" if due >= as_of else "overdue"
 
+        issue = _issued_by_as_of(issue, due, i)
         net, vat, gross = _vat_split(amt)
         invoices.append(
             OpenInvoice(

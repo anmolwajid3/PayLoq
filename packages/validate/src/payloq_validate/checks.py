@@ -519,6 +519,10 @@ def _check_cash(
 
 
 def _check_invoices(cash: CashAndInvoices, result: ValidationResult) -> None:
+    try:
+        as_of = date.fromisoformat(cash.meta.as_of) if cash.meta.as_of else None
+    except ValueError:
+        as_of = None
     for inv in cash.open_invoices:
         # VR-12
         if not (inv.counterparty or "").strip():
@@ -539,6 +543,16 @@ def _check_invoices(cash: CashAndInvoices, result: ValidationResult) -> None:
                 rule_id="VR-09",
             )
             continue
+        if as_of is not None and issue > as_of:
+            result.add(
+                "issued_after_as_of",
+                (
+                    f"Invoice {inv.id} is issued on {inv.issue_date}, after the data date "
+                    f"{cash.meta.as_of}. An open invoice must already exist on that date."
+                ),
+                rule_id="VR-09",
+                numbers={"invoice_id": inv.id, "issue": inv.issue_date, "as_of": cash.meta.as_of},
+            )
         if due < issue:
             result.add(
                 "due_before_issue",

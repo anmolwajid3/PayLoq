@@ -498,6 +498,8 @@ export type ChatLogEntry = {
   language?: string;
   status: "answered" | "withheld" | "failed";
   answer: string | null;
+  /** Model text that failed the checks; for review only, never an answer. */
+  withheld_draft?: string | null;
   reason: string | null;
   llm_adapter?: string | null;
   llm_model?: string | null;

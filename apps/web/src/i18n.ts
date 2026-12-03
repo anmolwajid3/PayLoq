@@ -617,6 +617,7 @@ const dict = {
   validationNotes: { fi: "Huomiot", en: "Notes" },
   severityInfo: { fi: "huomio", en: "note" },
   chatQuestionsCount: { fi: "kysymystä", en: "questions" },
+  chatQuestionOne: { fi: "kysymys", en: "question" },
   chatWiden: { fi: "Laajenna", en: "Widen" },
   chatNarrow: { fi: "Kavenna", en: "Narrow" },
   chatStatusAnswered: { fi: "vastattu", en: "answered" },
@@ -627,6 +628,14 @@ const dict = {
   chatClearConfirm: {
     fi: "Poistetaanko kaikki tämän ajon kysymykset? Ne poistuvat myös PDF:stä.",
     en: "Delete every question on this run? They are removed from the PDF as well.",
+  },
+  chatWithheldDraft: {
+    fi: "Näytä pidätetty luonnos (ei tarkistettu vastaus)",
+    en: "Show the withheld draft (not a checked answer)",
+  },
+  chatWithheldDraftNote: {
+    fi: "Mallin teksti, joka ei läpäissyt tarkistusta. Älä käytä sitä vastauksena.",
+    en: "The model's text that failed the checks. Do not rely on it as an answer.",
   },
   chatHistoryLoadFailed: {
     fi: "Kysymyshistoriaa ei voitu ladata.",

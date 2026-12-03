@@ -228,6 +228,13 @@ function ChatTurn({
         ) : (
           <p className="chat-reason">{entry.reason || "—"}</p>
         )}
+        {entry.status === "withheld" && entry.withheld_draft && (
+          <details className="chat-draft">
+            <summary>{t("chatWithheldDraft", lang)}</summary>
+            <p className="chat-draft-note">{t("chatWithheldDraftNote", lang)}</p>
+            <p className="chat-draft-text">{entry.withheld_draft}</p>
+          </details>
+        )}
         {entry.fallback_note && <p className="muted chat-fallback">{entry.fallback_note}</p>}
         {sparks.length > 0 && (
           <div className="chat-sparks" aria-label={t("figureSparks", lang)}>
@@ -429,7 +436,7 @@ export function ChatDemo({
           <h3>
             {t("chatTitle", lang)}
             <span className="chat-count" aria-live="polite">
-              {askedCount} {t("chatQuestionsCount", lang)}
+              {askedCount} {t(askedCount === 1 ? "chatQuestionOne" : "chatQuestionsCount", lang)}
             </span>
           </h3>
           <p className="run-chat-model">

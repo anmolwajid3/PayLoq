@@ -867,3 +867,32 @@ def test_excel_tabs_are_listed_for_the_run_pdf(client: TestClient):
 
     missing = client.get(f"/api/runs/{run['id']}/artifacts/input.json/sheets", headers=headers)
     assert missing.status_code == 404
+
+
+def test_withheld_question_keeps_the_draft_for_review(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    from payloq_llm.answer_checker import AnswerRejected
+
+    headers = _headers(client)
+    run = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={"scenario_slug": "weak", "seed": 5, "write_xlsx": False, "compare": False},
+    ).json()
+
+    def rejected(*_args, **_kwargs):
+        raise AnswerRejected(["1.00 is not in the figures."], "Cash is 1 EUR.")
+
+    monkeypatch.setattr("payloq_api.routers.runs.chat_on_run", rejected)
+    res = client.post(
+        f"/api/runs/{run['id']}/chat",
+        headers=headers,
+        json={"question": "What is cash?", "language": "en", "llm": "stub"},
+    )
+    assert res.status_code == 422
+    assert "Cash is 1 EUR." not in res.text
+    item = client.get(f"/api/runs/{run['id']}/chat/history", headers=headers).json()["items"][-1]
+    assert item["status"] == "withheld"
+    assert item["answer"] is None
+    assert item["withheld_draft"] == "Cash is 1 EUR."
