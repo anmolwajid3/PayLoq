@@ -10,9 +10,23 @@ from payloq_schemas.field_map import load_field_map
 from payloq_schemas.models import ParametersFromLanguageModel, ScenarioPack
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-_NUMBER = re.compile(
-    r"-?\d{1,3}(?:[ \u00a0]\d{3})+(?:[.,]\d+)?|-?\d+(?:[.,]\d+)?"
+_DATE_DMY = re.compile(r"\b\d{1,2}[./]\d{1,2}[./]\d{4}\b")
+_YEAR = re.compile(r"(?<![\d.,])(?:19|20)\d{2}(?![\d.]|,\d)")
+_WEEK_LABEL = re.compile(
+    r"\b(?:weeks?|viikot|viikko(?:na|lla|n|a|on)?)\s*[:#-]?\s*(\d{1,2})\b",
+    re.IGNORECASE,
 )
+# Thousands groups before a single decimal, so 1,300,000 stays one value.
+_NUMBER = re.compile(
+    r"[-+]?(?:"
+    r"\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?"
+    r"|\d{1,3}(?:\.\d{3})+(?:,\d+)?"
+    r"|\d{1,3}(?:,\d{3})+(?:\.\d+)?"
+    r"|\d+[.,]\d+"
+    r"|\d+"
+    r")"
+)
+_INCOMPLETE_WEEK_TABLE = "The week table is incomplete."
 _BALANCE_WORD = re.compile(r"\b(balances?|saldo)\b", re.IGNORECASE)
 _CHANGE_WORD = re.compile(
     r"\b(change|changed|delta|fell|fallen|dropped|drop|moved|move|"
@@ -35,11 +49,65 @@ class AnswerRejected(Exception):
 
 
 def _parse_number(raw: str) -> float | None:
-    cleaned = raw.replace("\u00a0", " ").replace(" ", "").replace(",", ".")
+    """One value for a comma decimal and a point decimal.
+
+    ``1,5`` and ``1.5`` match. ``1.234,56`` and ``1,234.56`` match.
+    ``210.000`` and ``1,300,000`` are grouped thousands.
+    """
+    if raw is None:
+        return None
+    token = (
+        str(raw)
+        .strip()
+        .replace("\u00a0", "")
+        .replace("\u202f", "")
+        .replace(" ", "")
+    )
+    if not token:
+        return None
+    sign = 1.0
+    if token[0] in "+-":
+        sign = -1.0 if token[0] == "-" else 1.0
+        token = token[1:]
+    if not token or re.fullmatch(r"\d+(?:[.,]\d+)*", token) is None:
+        return None
+    if "," in token and "." in token:
+        if token.rfind(",") > token.rfind("."):
+            token = token.replace(".", "").replace(",", ".")
+        else:
+            token = token.replace(",", "")
+    elif "," in token:
+        parts = token.split(",")
+        if len(parts) > 1 and all(len(part) == 3 for part in parts[1:]):
+            token = "".join(parts)
+        else:
+            token = token.replace(",", ".")
+    elif token.count(".") > 1 or (
+        token.count(".") == 1
+        and len(token.split(".")[1]) == 3
+        and token.split(".")[0] not in {"", "0"}
+    ):
+        parts = token.split(".")
+        if all(len(part) == 3 for part in parts[1:]):
+            token = "".join(parts)
     try:
-        return float(cleaned)
+        return sign * float(token)
     except ValueError:
         return None
+
+
+def _mask_dates_years_and_weeks(text: str) -> str:
+    """Drop date digits, a bare year, and a week number written as a week."""
+    masked = _DATE.sub(" ", text)
+    masked = _DATE_DMY.sub(" ", masked)
+
+    def blank_week(match: re.Match[str]) -> str:
+        number = match.group(1)
+        start = match.start(1) - match.start(0)
+        return match.group(0)[:start] + (" " * len(number)) + match.group(0)[start + len(number) :]
+
+    masked = _WEEK_LABEL.sub(blank_week, masked)
+    return _YEAR.sub(" ", masked)
 
 
 def iter_numbers(value: Any) -> list[float]:
@@ -61,8 +129,12 @@ def iter_numbers(value: Any) -> list[float]:
 
 
 def numbers_outside_dates(text: str) -> list[float]:
-    """Numbers in the answer, ignoring the digits inside an ISO date."""
-    masked = _DATE.sub(" ", text or "")
+    """Amounts in the answer.
+
+    ISO dates and day.month.year dates are ignored. A bare year and a week
+    number next to week or viikko are ignored. A thousands group is one value.
+    """
+    masked = _mask_dates_years_and_weeks(text or "")
     found: list[float] = []
     for match in _NUMBER.finditer(masked):
         value = _parse_number(match.group(0))
@@ -166,23 +238,63 @@ def attach_week_tables(summary: dict[str, Any], pack: ScenarioPack) -> dict[str,
     return out
 
 
+def _row_balance(row: Any) -> float | None:
+    if not isinstance(row, dict):
+        return None
+    if row.get("date") is None or not str(row.get("date")).strip():
+        return None
+    if "balance" not in row or row.get("balance") is None:
+        return None
+    try:
+        return float(row["balance"])
+    except (TypeError, ValueError):
+        return None
+
+
+def week_table_status(figures: dict[str, Any]) -> str:
+    """``missing``, ``incomplete``, or ``complete`` for the answer's week table.
+
+    A row is complete when it has a date and a numeric balance. Any other row
+    makes the table incomplete. An empty or absent table is missing.
+    """
+    table = figures.get("week_table") if isinstance(figures, dict) else None
+    if not isinstance(table, list) or not table:
+        return "missing"
+    if all(_row_balance(row) is not None for row in table):
+        return "complete"
+    return "incomplete"
+
+
+def _note_incomplete(problems: list[str]) -> None:
+    if _INCOMPLETE_WEEK_TABLE not in problems:
+        problems.append(_INCOMPLETE_WEEK_TABLE)
+
+
+def _date_row_is_incomplete(table: list[Any], date: str) -> bool:
+    for row in table:
+        if isinstance(row, dict) and str(row.get("date")) == date:
+            return _row_balance(row) is None
+    return False
+
+
 def date_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
     """E-09: every date stated with a balance is that row of the one week table."""
     table = figures.get("week_table") or []
+    if not isinstance(table, list):
+        table = []
     by_date: dict[str, float] = {}
     weeks: set[float] = set()
     for row in table:
-        if not isinstance(row, dict) or "date" not in row:
+        balance = _row_balance(row)
+        if balance is None or not isinstance(row, dict):
             continue
-        try:
-            by_date[str(row["date"])] = float(row["balance"])
-        except (TypeError, ValueError):
-            continue
+        by_date[str(row["date"])] = balance
         if row.get("week") is not None:
             try:
                 weeks.add(float(row["week"]))
             except (TypeError, ValueError):
                 pass
+    status = week_table_status(figures)
     problems: list[str] = []
     for sentence in _SENTENCE.split(answer or ""):
         if not sentence.strip() or not _BALANCE_WORD.search(sentence):
@@ -201,19 +313,29 @@ def date_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
         if not dates:
             continue
         if not by_date:
-            problems.append("The answer gives a date and a balance, but there is no week table.")
+            if status == "incomplete":
+                _note_incomplete(problems)
+            else:
+                problems.append("The answer gives a date and a balance, but there is no week table.")
             continue
+        usable: list[str] = []
         for date in dates:
             if date not in by_date:
-                problems.append(f"{date} is not a date in the week table.")
+                if _date_row_is_incomplete(table, date):
+                    _note_incomplete(problems)
+                else:
+                    problems.append(f"{date} is not a date in the week table.")
                 continue
+            usable.append(date)
             expected = by_date[date]
             if not amounts or not any(within_rounding(amount, expected) for amount in amounts):
                 problems.append(
                     f"{date} is not paired with its week-table balance of {expected:.2f}."
                 )
         for amount in amounts:
-            if not any(date in by_date and within_rounding(amount, by_date[date]) for date in dates):
+            if not usable:
+                continue
+            if not any(within_rounding(amount, by_date[date]) for date in usable):
                 problems.append(f"{amount:.2f} is not the balance of the date in that sentence.")
     return problems
 
