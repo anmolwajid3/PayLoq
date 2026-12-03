@@ -24,13 +24,12 @@ def _figures(case: Case):
 
 
 def _absent_number(figures: dict) -> float:
-    from payloq_llm.answer_checker import iter_numbers
-
-    present = iter_numbers(figures)
     candidate = 1_000_000.0
-    while any(within_rounding(candidate, number) for number in present):
+    for _ in range(10_000):
+        if ungrounded_number_problems(f"{candidate:.2f}", figures):
+            return candidate
         candidate += 1_000_000.0
-    return candidate
+    raise AssertionError("no number was outside the figures and their derived values")
 
 
 def check_e08(case: Case, check_id: str) -> None:

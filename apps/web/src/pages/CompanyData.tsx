@@ -11,6 +11,7 @@ export function CompanyDataPage() {
   const [busy, setBusy] = useState(false);
   const [question, setQuestion] = useState("");
   const [files, setFiles] = useState<FileList | null>(null);
+  const [pickerKey, setPickerKey] = useState(0);
 
   const refresh = useCallback(() => {
     api
@@ -79,6 +80,8 @@ export function CompanyDataPage() {
     try {
       await api.discardCompanySession();
       setSession(null);
+      setFiles(null);
+      setPickerKey((key) => key + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error");
     } finally {
@@ -106,6 +109,7 @@ export function CompanyDataPage() {
         <label>
           {t("uploadFiles", lang)}
           <input
+            key={pickerKey}
             type="file"
             multiple
             accept=".xlsx,.xlsm,.csv,.json"

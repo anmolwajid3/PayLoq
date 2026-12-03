@@ -321,3 +321,39 @@ def test_weak_fixture_lowest_balances() -> None:
         figures,
     )
     assert swapped == ["The lowest projection balance is 99025.00."]
+
+
+def test_good_cash_change_accepts_the_history_diff() -> None:
+    """330000 − 287739 = 42261. That derived change is allowed. A negation is not."""
+    figures = _cash_figures("good")
+    history = figures["balance_history"]
+    assert history[-1]["balance"] - history[0]["balance"] == 42261
+    assert numbers_outside_dates("42,261") == [42261.0]
+    assert numbers_outside_dates("+42261") == [42261.0]
+    assert numbers_outside_dates("-330000") == [-330000.0]
+    assert numbers_outside_dates("39922") == [39922.0]
+    assert check_answer("42,261", figures) == []
+    assert check_answer("+42261", figures) == []
+    assert check_answer("Cash changed by 42,261 EUR.", figures) == []
+    assert check_answer("Cash changed by 42261.4 EUR.", figures) == []
+    negative = check_answer("-330000", figures)
+    assert negative
+    assert any("-330000.00" in item for item in negative)
+    wrong = check_answer("39922", figures)
+    assert wrong
+    assert any("39922.00" in item for item in wrong)
+    assert check_answer("Cash changed by 42261.6 EUR.", figures)
+
+
+def test_derived_sum_min_and_max_use_the_rounding_tolerance() -> None:
+    figures = {
+        "balance_history": [
+            {"date": "2020-01-01", "balance": 10.0},
+            {"date": "2020-01-08", "balance": 25.0},
+        ]
+    }
+    assert check_answer("Cash changed by 15 EUR.", figures) == []
+    assert check_answer("The balances sum to 35 EUR.", figures) == []
+    assert check_answer("The lowest balance was 10.00 EUR.", figures) == []
+    assert check_answer("The highest balance was 25.00 EUR.", figures) == []
+    assert ungrounded_number_problems("Cash changed by -10 EUR.", figures)

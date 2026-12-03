@@ -590,3 +590,86 @@ def test_scenario_behaviour_comes_from_generator(client: TestClient):
         detail = client.get(f"/api/scenarios/{row['slug']}", headers=headers)
         assert detail.status_code == 200, detail.text
         assert detail.json()["behaviour_en"] == row["behaviour_en"]
+
+
+def test_four_uploads_pass_balance_history_for_every_question(client: TestClient, monkeypatch):
+    """cash_and_invoices.json stays on the prompt beside monthly reports and input."""
+    import json
+
+    from payloq_api.services import session_upload as su
+    from payloq_llm.prompts import interpretation_prompt
+
+    su.clear_session("payloq")
+    headers = _headers(client)
+    root = Path(__file__).resolve().parents[1]
+    cash = (root / "scenarios" / "good" / "cash_and_invoices.json").read_bytes()
+    source = (root / "scenarios" / "good" / "input.json").read_bytes()
+    monthly = json.dumps(
+        {"months": [{"month": f"2026-{index:02d}", "blob": "m" * 800} for index in range(1, 41)]}
+    ).encode()
+    uploaded = client.post(
+        "/api/company-data/upload",
+        headers=headers,
+        files=[
+            ("files", ("cash_and_invoices.json", cash, "application/json")),
+            ("files", ("monthly_reports.json", monthly, "application/json")),
+            ("files", ("input.json", source, "application/json")),
+            ("files", ("answer_key.json", b'{"questions":[]}', "application/json")),
+        ],
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    names = uploaded.json()["filenames"]
+    assert names == [
+        "cash_and_invoices.json",
+        "monthly_reports.json",
+        "input.json",
+        "answer_key.json",
+    ]
+
+    captured: list[tuple[str, dict]] = []
+
+    class Recorder:
+        def interpret_figures(self, question: str, figures: dict) -> str:
+            captured.append((question, figures))
+            if len(captured) == 1:
+                return "Only monthly reports are available."
+            row = figures["balance_history"][0]
+            return f"On {row['date']} the balance was {float(row['balance']):.2f} EUR."
+
+    monkeypatch.setattr("payloq_api.routers.company_data.get_adapter", lambda *_a, **_k: Recorder())
+
+    question = "Which week had the largest drop?"
+    refused = client.post(
+        "/api/company-data/chat",
+        headers=headers,
+        json={"question": question, "language": "en", "ollama_model": "qwen2.5:7b"},
+    )
+    assert refused.status_code == 422, refused.text
+    assert "only monthly" in refused.text.lower()
+    assert captured[0][0] == question
+    history = captured[0][1]["balance_history"]
+    assert any(row.get("balance") == 287739 for row in history)
+    assert captured[0][1].get("monthly_reports") is not None
+    assert "input" in captured[0][1]
+    prompt = interpretation_prompt(question, captured[0][1])
+    assert "do not answer that only monthly reports are available" in prompt.lower()
+
+    accepted = client.post(
+        "/api/company-data/chat",
+        headers=headers,
+        json={"question": question, "language": "en", "ollama_model": "qwen2.5:7b"},
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert "only monthly" not in accepted.json()["answer"].lower()
+    assert captured[1][1]["balance_history"]
+
+    monthly_question = "What do the monthly reports show?"
+    again = client.post(
+        "/api/company-data/chat",
+        headers=headers,
+        json={"question": monthly_question, "language": "en", "ollama_model": "qwen2.5:7b"},
+    )
+    assert again.status_code == 200, again.text
+    assert captured[2][0] == monthly_question
+    assert any(row.get("balance") == 287739 for row in captured[2][1]["balance_history"])
+    su.clear_session("payloq")

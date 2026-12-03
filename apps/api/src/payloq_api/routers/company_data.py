@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -58,15 +59,131 @@ class CompanyChatResponse(BaseModel):
     session: CompanySessionOut
 
 
+_PROMPT_CHAR_LIMIT = 24_000
+_MONTHLY_ONLY = re.compile(
+    r"only monthly|monthly reports only|only the monthly|only have monthly|just monthly|"
+    r"vain kuukausi",
+    re.IGNORECASE,
+)
+
+
+def _json_len(payload: dict[str, Any]) -> int:
+    return len(json.dumps(payload, ensure_ascii=False, default=str))
+
+
+def _cash_document(figs: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any] | None:
+    cash = summary.get("cash_and_invoices")
+    if isinstance(cash, dict) and cash:
+        return cash
+    pack = figs.get("pack_like")
+    if isinstance(pack, dict):
+        nested = pack.get("cash_and_invoices")
+        if isinstance(nested, dict) and nested:
+            return nested
+    return None
+
+
+def _with_cash(payload: dict[str, Any], cash: dict[str, Any] | None) -> dict[str, Any]:
+    """Keep the cash file on the prompt for every question.
+
+    ``balance_history`` is also copied to the top so a week question can see
+    it when monthly reports and input are in the same upload.
+    """
+    if not cash:
+        return payload
+    out = dict(payload)
+    out["cash_and_invoices"] = cash
+    history = cash.get("balance_history")
+    if isinstance(history, list) and history:
+        out["balance_history"] = history
+    projection = cash.get("projection_from_open_invoices")
+    if isinstance(projection, list) and projection:
+        out["projection_from_open_invoices"] = projection
+    return out
+
+
+def _has_balance_history(figures: dict[str, Any]) -> bool:
+    history = figures.get("balance_history")
+    if isinstance(history, list) and history:
+        return True
+    cash = figures.get("cash_and_invoices")
+    if isinstance(cash, dict):
+        nested = cash.get("balance_history")
+        if isinstance(nested, list) and nested:
+            return True
+    return False
+
+
+def _claims_monthly_only(answer: str) -> bool:
+    text = re.sub(r"\bnot only monthly\b", "", (answer or "").lower())
+    return _MONTHLY_ONLY.search(text) is not None
+
+
+def _reject_monthly_only(answer: str, figures: dict[str, Any]) -> None:
+    if _has_balance_history(figures) and _claims_monthly_only(answer):
+        raise AnswerRejected(
+            [
+                (
+                    "Weekly cash history is included. "
+                    "Do not say that only monthly reports are available."
+                )
+            ]
+        )
+
+
+def _monthly_stub(monthly: Any) -> dict[str, Any]:
+    months = monthly.get("months") if isinstance(monthly, dict) else None
+    count = len(months) if isinstance(months, list) else 0
+    return {"month_count": count}
+
+
 def _figures_for_llm(sess: su.CompanySession) -> dict[str, Any]:
-    figs = sess.figures or {}
-    summary = figs.get("summary") or figs.get("peek") or figs
-    # Cap size for prompt safety
-    raw = json.dumps(summary, ensure_ascii=False, default=str)
-    if len(raw) > 24_000:
-        raw = raw[:24_000] + "…"
-        return {"truncated_summary": raw, "filenames": sess.filenames}
-    return summary if isinstance(summary, dict) else {"summary": summary}
+    figs = sess.figures if isinstance(sess.figures, dict) else {}
+    summary = figs.get("summary") if isinstance(figs.get("summary"), dict) else None
+    if summary is None:
+        peek = figs.get("peek")
+        summary = peek if isinstance(peek, dict) else figs
+    if not isinstance(summary, dict):
+        summary = {"summary": summary}
+    cash = _cash_document(figs, summary)
+    payload = _with_cash(summary, cash)
+    if _json_len(payload) <= _PROMPT_CHAR_LIMIT:
+        return payload
+    if cash is not None:
+        # Monthly reports and input stay named, but they are shortened first
+        # so the cash file is still passed in full.
+        trimmed = _with_cash(
+            {
+                "filenames": list(sess.filenames),
+                "has_monthly_reports": bool(
+                    summary.get("has_monthly_reports") or summary.get("monthly_reports")
+                ),
+                "has_input": summary.get("input") is not None,
+                "monthly_reports": _monthly_stub(summary.get("monthly_reports")),
+                "input": {"kept": False},
+            },
+            cash,
+        )
+        if _json_len(trimmed) <= _PROMPT_CHAR_LIMIT:
+            return trimmed
+        history = cash.get("balance_history")
+        if not isinstance(history, list):
+            history = []
+        compact = {
+            "filenames": list(sess.filenames),
+            "cash_and_invoices": cash,
+            "balance_history": history,
+        }
+        if _json_len(compact) <= _PROMPT_CHAR_LIMIT:
+            return compact
+        return {"filenames": list(sess.filenames), "balance_history": history}
+    raw = json.dumps(payload, ensure_ascii=False, default=str)
+    if len(raw) > _PROMPT_CHAR_LIMIT:
+        return {
+            "truncated_summary": raw[:_PROMPT_CHAR_LIMIT] + "…",
+            "filenames": list(sess.filenames),
+        }
+    return payload
 
 
 @router.get("/session", response_model=CompanySessionOut)
@@ -151,7 +268,9 @@ def situation_report(
             timeout_s=settings.ollama_timeout,
         )
         shown = figures_for_answer(figures, question)
-        answer = require_displayable_answer(adapter.interpret_figures(question, shown), shown)
+        answer = adapter.interpret_figures(question, shown)
+        _reject_monthly_only(answer, shown)
+        answer = require_displayable_answer(answer, shown)
     except ModelUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AnswerRejected as exc:
@@ -190,9 +309,9 @@ def chat_company_data(
             timeout_s=settings.ollama_timeout,
         )
         shown = figures_for_answer(figures, body.question)
-        answer = require_displayable_answer(
-            adapter.interpret_figures(body.question, shown), shown
-        )
+        answer = adapter.interpret_figures(body.question, shown)
+        _reject_monthly_only(answer, shown)
+        answer = require_displayable_answer(answer, shown)
     except ModelUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AnswerRejected as exc:
