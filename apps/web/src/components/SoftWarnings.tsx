@@ -54,7 +54,10 @@ export function ValidationPanel({
   lang: Lang;
 }) {
   const errors = issues.filter((i) => i.severity === "error");
-  const warnings = issues.filter((i) => i.severity !== "error");
+  const warnings = issues.filter((i) => i.severity === "warning");
+  // Notes explain expected behaviour (e.g. a profitable business that still runs out
+  // of cash); they are neither problems nor checks to fix.
+  const notes = issues.filter((i) => i.severity !== "error" && i.severity !== "warning");
 
   return (
     <div className="panel">
@@ -80,6 +83,18 @@ export function ValidationPanel({
             <div key={`${issue.code}-${issue.message}`} className="issue warning">
               <span className="issue-tag warn">{t("severityWarning", lang)}</span>
               {issue.code}: {issue.message}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {notes.length > 0 && (
+        <div className="issue-group">
+          <h4>{t("validationNotes", lang)}</h4>
+          {notes.map((issue) => (
+            <div key={`${issue.code}-${issue.message}`} className="issue note">
+              <span className="issue-tag note">{t("severityInfo", lang)}</span>
+              {issue.message}
             </div>
           ))}
         </div>

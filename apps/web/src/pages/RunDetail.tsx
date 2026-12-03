@@ -29,6 +29,7 @@ export function RunDetailPage() {
   const [jsonName, setJsonName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [chatWide, setChatWide] = useState(false);
   const [expandedAnswer, setExpandedAnswer] = useState<string | null>(null);
 
   useEffect(() => {
@@ -82,7 +83,7 @@ export function RunDetailPage() {
     setError(null);
     try {
       const { exportRunPdf } = await import("../lib/exportRunPdf");
-      exportRunPdf(run, lang);
+      await exportRunPdf(run, lang);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error");
     } finally {
@@ -110,7 +111,11 @@ export function RunDetailPage() {
     run && run.source !== "preset" ? formatLlmLabel(run.llm_adapter, run.llm_model) : "";
 
   return (
-    <div className={run?.status === "ok" ? "run-layout" : undefined}>
+    <div
+      className={
+        run?.status === "ok" ? `run-layout${chatWide ? " run-layout-chat-wide" : ""}` : undefined
+      }
+    >
       <div className="run-main">
         <p>
           <Link to="/runs">← {t("back", lang)}</Link>
@@ -590,6 +595,8 @@ export function RunDetailPage() {
             run.chat_recommended_model ?? run.comparison?.recommended_model ?? null
           }
           defaultModel={run.chat_default_model ?? null}
+          wide={chatWide}
+          onToggleWide={() => setChatWide((w) => !w)}
         />
       )}
     </div>

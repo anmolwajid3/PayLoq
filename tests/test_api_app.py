@@ -804,3 +804,66 @@ def test_run_detail_names_the_chat_model_and_lists_one_workbook(client: TestClie
     assert detail["chat_default_model"] == get_settings().ollama_model
     # No race has been run in this store, so there is no benchmark recommendation.
     assert detail["chat_recommended_model"] is None
+
+
+def test_every_chat_question_is_kept_with_the_run(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    from payloq_llm.answer_model import ModelUnavailable
+
+    headers = _headers(client)
+    run = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={"scenario_slug": "weak", "seed": 5, "write_xlsx": False, "compare": False},
+    ).json()
+    run_id = run["id"]
+    assert client.get(f"/api/runs/{run_id}/chat/history", headers=headers).json() == {"items": []}
+
+    ok = client.post(
+        f"/api/runs/{run_id}/chat",
+        headers=headers,
+        json={"preset": "cash_negative", "language": "en", "llm": "stub"},
+    )
+    assert ok.status_code == 200, ok.text
+
+    def boom(*_args, **_kwargs):
+        raise ModelUnavailable("No model is available.")
+
+    monkeypatch.setattr("payloq_api.routers.runs.resolve_run_chat_llm", boom)
+    failed = client.post(
+        f"/api/runs/{run_id}/chat",
+        headers=headers,
+        json={"question": "What is the ending cash?", "language": "en"},
+    )
+    assert failed.status_code == 503
+
+    items = client.get(f"/api/runs/{run_id}/chat/history", headers=headers).json()["items"]
+    assert [i["status"] for i in items] == ["answered", "failed"]
+    assert items[0]["answer"] and items[0]["question"]
+    assert items[1]["question"] == "What is the ending cash?"
+    assert items[1]["reason"] == "No model is available."
+
+    detail = client.get(f"/api/runs/{run_id}", headers=headers).json()
+    assert "chat_history.json" in detail["artifacts"]
+
+    assert client.delete(f"/api/runs/{run_id}/chat/history", headers=headers).status_code == 200
+    assert client.get(f"/api/runs/{run_id}/chat/history", headers=headers).json() == {"items": []}
+
+
+def test_excel_tabs_are_listed_for_the_run_pdf(client: TestClient):
+    headers = _headers(client)
+    run = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={"scenario_slug": "weak", "seed": 5, "write_xlsx": True, "compare": False},
+    ).json()
+    xlsx = next(name for name in run["artifacts"] if name.endswith(".xlsx"))
+    res = client.get(f"/api/runs/{run['id']}/artifacts/{xlsx}/sheets", headers=headers)
+    assert res.status_code == 200, res.text
+    sheets = res.json()["sheets"]
+    assert len(sheets) > 1
+    for sheet in sheets:
+        assert sheet["name"] and sheet["header"]
+        assert sheet["rows"] >= 0 and sheet["columns"] >= len(sheet["header"]) > 0
+
+    missing = client.get(f"/api/runs/{run['id']}/artifacts/input.json/sheets", headers=headers)
+    assert missing.status_code == 404

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 from dataclasses import dataclass, field
@@ -454,24 +455,29 @@ def _check_cash(
     # VR-08 related: log when projection week moves diverge from history scale.
     # Work order D: projection_history_scale is a WARNING (non-blocking); ratio is logged.
     if len(cash.balance_history) >= 2 and cash.projection_from_open_invoices:
+        # Like with like: how much the balance moves in one forecast week, against how
+        # much cash moved in the history. The weekly history is drawn between month-end
+        # cash (E-01), so its own weekly steps are a twelfth-of-a-year average; the
+        # month-to-month change is the history's real step size.
         hist_deltas = [
             abs(cash.balance_history[i].balance - cash.balance_history[i - 1].balance)
             for i in range(1, len(cash.balance_history))
         ]
-        proj_deltas = [
-            abs(w.sales_inflow) + abs(w.purchase_outflow)
-            for w in cash.projection_from_open_invoices
-        ]
-        max_hist = max(hist_deltas) if hist_deltas else 0.0
+        month_cash = [m.balance_sheet.assets.cash for m in monthly.months]
+        month_deltas = [abs(b - a) for a, b in itertools.pairwise(month_cash)]
+        balances = [last_cash] + [w.projected_balance for w in cash.projection_from_open_invoices]
+        proj_deltas = [abs(b - a) for a, b in itertools.pairwise(balances)]
+        max_hist = max(hist_deltas + month_deltas) if (hist_deltas or month_deltas) else 0.0
         max_proj = max(proj_deltas) if proj_deltas else 0.0
         if max_hist > 1.0 and max_proj > PROJECTION_HISTORY_SCALE_RATIO * max_hist:
             ratio = max_proj / max_hist
             result.add(
                 "projection_history_scale",
                 (
-                    f"The largest week-to-week cash change in the forecast is {max_proj:,.0f} EUR, "
-                    f"which is {ratio:.0f} times the largest week-to-week change in the cash history "
-                    f"({max_hist:,.0f} EUR). The forecast and the history are not on the same scale."
+                    f"In one forecast week cash moves by up to {max_proj:,.0f} EUR. "
+                    f"That is {ratio:.0f} times the largest change in the cash history "
+                    f"({max_hist:,.0f} EUR in a month). The forecast and the history are not "
+                    "on the same scale."
                 ),
                 severity="warning",
                 rule_id="VR-08",
@@ -871,7 +877,7 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
                     "The business is profitable overall, and cash still goes below zero. "
                     "That can happen when supplier bills are paid before customers pay."
                 ),
-                severity="warning",
+                severity="info",
                 rule_id="VR-22",
             )
     elif sid == "cash_turning_critical_later":

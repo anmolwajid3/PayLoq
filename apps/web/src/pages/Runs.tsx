@@ -100,7 +100,7 @@ export function RunsPage() {
     setError(null);
     try {
       const { exportRunPdf } = await import("../lib/exportRunPdf");
-      exportRunPdf(run, lang);
+      await exportRunPdf(run, lang);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error");
     } finally {

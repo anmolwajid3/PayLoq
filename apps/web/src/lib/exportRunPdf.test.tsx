@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import type { Run } from "../api";
+import { buildRunPdf, markdownToPlain, pdfSafe } from "./exportRunPdf";
+
+function pdfText(doc: ReturnType<typeof buildRunPdf>): string {
+  // Uncompressed text operators: (text) Tj
+  return String(doc.output()).replace(/\\\(/g, "(").replace(/\\\)/g, ")");
+}
+
+const run = {
+  id: 7,
+  scenario_id: null,
+  source: "preset",
+  llm_adapter: "ollama",
+  llm_model: "qwen2.5:0.5b",
+  llm_fallback_note: null,
+  seed: 42,
+  status: "ok",
+  error_message: null,
+  artifact_dir: null,
+  validation_ok: true,
+  validation_json: {
+    ok: true,
+    issues: [{ code: "profitable_with_negative_cash", message: "Profit but cash below zero.", severity: "info" }],
+  },
+  pack_summary: {
+    scenario: "cash_critical",
+    months: 2,
+    last_cash: 1000,
+    projection: [
+      { week: 1, week_end: "2026-11-07", sales_inflow: 10, purchase_outflow: 0, projected_balance: 500 },
+      { week: 2, week_end: "2026-11-14", sales_inflow: 0, purchase_outflow: 900, projected_balance: -400 },
+    ],
+  },
+  from_text: null,
+  created_at: "2026-12-03T10:00:00Z",
+  artifacts: ["input.json", "monthly_reports.json", "run_log.json"],
+} as unknown as Run;
+
+describe("run PDF", () => {
+  it("maps characters the PDF fonts cannot draw", () => {
+    expect(pdfSafe("−94 528 € → ok ★")).toBe("-94 528 € -> ok *");
+    expect(pdfSafe("Kassa äö")).toBe("Kassa äö");
+  });
+
+  it("turns markdown answers into plain text", () => {
+    expect(markdownToPlain("### Why\n**Cash** fell.\n- one\n* two")).toBe("Why\nCash fell.\n• one\n• two");
+  });
+
+  it("lists every question with its status, and the data files", () => {
+    const doc = buildRunPdf(run, "en", {
+      chat: [
+        { id: "1", at: "2026-12-03T10:01:00Z", question: "Why did cash drop?", status: "answered", answer: "Because of the **machine**.", reason: null, llm_adapter: "ollama", llm_model: "m1" },
+        { id: "2", at: "2026-12-03T10:02:00Z", question: "Next year?", status: "withheld", answer: null, reason: "Figures not in the pack." },
+      ],
+      monthly: {
+        months: [
+          { month: "2026-09", income_statement: { revenue: 100, net_result: -5 }, balance_sheet: { assets: { cash: 50 } } },
+          { month: "2026-10", income_statement: { revenue: 110, net_result: 4 }, balance_sheet: { assets: { cash: 60 } } },
+        ],
+      },
+      input: { meta: { scenario: "cash_critical" } },
+    });
+    const text = pdfText(doc);
+    expect(text).toContain("Q1");
+    expect(text).toContain("Why did cash drop?");
+    expect(text).toContain("Because of the machine.");
+    expect(text).toContain("Next year?");
+    expect(text).toContain("Figures not in the pack.");
+    expect(text).toContain("ANSWER WITHHELD");
+    expect(text).toContain("monthly_reports.json");
+    expect(text).toContain("input.json");
+    expect(text).toContain("no language model");
+    expect(text).not.toContain("qwen2.5:0.5b");
+    expect(text).toContain("note");
+    expect(text).toContain("run_log.json");
+  });
+
+  it("says when no question has been asked", () => {
+    expect(pdfText(buildRunPdf(run, "en", { chat: [] }))).toContain("No questions have been asked");
+  });
+});

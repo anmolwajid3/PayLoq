@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import FileResponse
+from payloq_llm.adapters import list_ollama_models
+from payloq_llm.answer_checker import AnswerRejected
+from payloq_llm.answer_model import ModelUnavailable, public_llm_fields
+from payloq_llm.defaults import DEFAULT_COMPARE_MODELS, UI_SUGGESTED_OLLAMA_TAGS
 from sqlalchemy import String, cast, or_
 from sqlmodel import Session, col, select
 
@@ -36,6 +40,7 @@ from payloq_api.services.chat import (
     result_to_dict,
     suggestions_for_run,
 )
+from payloq_api.services.chat_log import append_chat_entry, clear_chat_log, load_chat_log
 from payloq_api.services.generate import (
     artifacts_for_run,
     create_from_text_run,
@@ -47,10 +52,6 @@ from payloq_api.services.generate import (
 )
 from payloq_api.services.model_compare import load_comparison
 from payloq_api.services.progress import load_progress
-from payloq_llm.adapters import list_ollama_models
-from payloq_llm.answer_checker import AnswerRejected
-from payloq_llm.answer_model import ModelUnavailable, public_llm_fields
-from payloq_llm.defaults import DEFAULT_COMPARE_MODELS, UI_SUGGESTED_OLLAMA_TAGS
 
 router = APIRouter(tags=["runs"])
 
@@ -392,6 +393,8 @@ def chat_run(
         raise HTTPException(status_code=400, detail="Run has no usable artifacts")
     if not body.question and not body.preset:
         raise HTTPException(status_code=400, detail="Provide question or preset")
+    asked = (body.question or "").strip() or _preset_question(body.preset, body.language)
+    model_name = (body.ollama_model or "").strip() or None
     try:
         choice = resolve_run_chat_llm(
             run,
@@ -399,6 +402,7 @@ def chat_run(
             llm_override=body.llm,
             ollama_model_override=body.ollama_model,
         )
+        model_name = choice.model
         result = chat_on_run(
             run,
             settings,
@@ -410,23 +414,129 @@ def chat_run(
             ollama_host=body.ollama_host,
             no_fallback_stub=body.no_fallback_stub,
         )
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ModelUnavailable as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except AnswerRejected as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except RuntimeError as exc:
+    except Exception as exc:  # every failure is logged, then mapped below
+        http = _chat_http_error(exc)
+        append_chat_entry(
+            run.artifact_dir,
+            {
+                "question": asked,
+                "preset": body.preset,
+                "language": body.language,
+                "status": "withheld" if http.status_code == 422 else "failed",
+                "answer": None,
+                "reason": str(http.detail),
+                "llm_model": model_name,
+            },
+        )
+        raise http from exc
+    payload = result_to_dict(result, llm_model=choice.model)
+    append_chat_entry(
+        run.artifact_dir,
+        {
+            "question": payload["question"] or asked,
+            "preset": payload.get("preset") or body.preset,
+            "language": body.language,
+            "status": "answered",
+            "answer": payload["answer"],
+            "reason": None,
+            "llm_adapter": payload["llm_adapter"],
+            "llm_model": payload["llm_model"],
+            "model_source": payload.get("model_source"),
+            "model_override": payload.get("model_override"),
+            "fallback_note": payload.get("fallback_note"),
+            "figures": payload.get("figures") or {},
+        },
+    )
+    return ChatResponse(**payload)
+
+
+def _preset_question(preset: str | None, language: str) -> str:
+    for row in demo_presets_payload(language):
+        if row.get("id") == preset:
+            return str(row.get("question") or preset)
+    return str(preset or "")
+
+
+def _chat_http_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, HTTPException):
+        return exc
+    if isinstance(exc, FileNotFoundError):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, ModelUnavailable):
+        return HTTPException(status_code=503, detail=str(exc))
+    if isinstance(exc, AnswerRejected):
+        return HTTPException(status_code=422, detail=str(exc))
+    if isinstance(exc, RuntimeError):
         text = str(exc).lower()
         if "unavailable" in text or "timed out" in text or "no model" in text:
-            raise HTTPException(status_code=503, detail="No model is available.") from exc
-        raise HTTPException(status_code=500, detail=f"Chat failed: {exc}") from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=f"Chat failed: {exc}") from exc
-    return ChatResponse(**result_to_dict(result, llm_model=choice.model))
+            return HTTPException(status_code=503, detail="No model is available.")
+        return HTTPException(status_code=500, detail=f"Chat failed: {exc}")
+    if isinstance(exc, ValueError):
+        return HTTPException(status_code=400, detail=str(exc))
+    return HTTPException(status_code=500, detail=f"Chat failed: {exc}")
 
+
+@router.get("/runs/{run_id}/chat/history")
+def chat_history(
+    run_id: int,
+    _: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> dict[str, Any]:
+    """Every question asked on this run, oldest first, answered or not."""
+    run = session.get(GenerationRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return {"items": load_chat_log(run.artifact_dir)}
+
+
+@router.delete("/runs/{run_id}/chat/history")
+def delete_chat_history(
+    run_id: int,
+    _: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> dict[str, bool]:
+    run = session.get(GenerationRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    clear_chat_log(run.artifact_dir)
+    return {"ok": True}
+
+
+@router.get("/runs/{run_id}/artifacts/{filename}/sheets")
+def artifact_sheets(
+    run_id: int,
+    filename: str,
+    _: Annotated[User, Depends(get_current_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> dict[str, Any]:
+    """Tabs of a run's Excel file (name, size, header row), for the run PDF."""
+    run = session.get(GenerationRun, run_id)
+    if run is None or not run.artifact_dir:
+        raise HTTPException(status_code=404, detail="Run or artifacts not found")
+    safe = Path(filename).name
+    path = Path(run.artifact_dir) / safe
+    if not safe.endswith(".xlsx") or not path.is_file():
+        raise HTTPException(status_code=404, detail="Excel artifact not found")
+    from openpyxl import load_workbook
+
+    wb = load_workbook(path, read_only=True, data_only=True)
+    try:
+        sheets = []
+        for ws in wb.worksheets:
+            rows = [r for r in ws.iter_rows(values_only=True) if any(v is not None for v in r)]
+            header = [str(v) for v in rows[0] if v is not None] if rows else []
+            width = max((sum(v is not None for v in r) for r in rows), default=0)
+            sheets.append(
+                {
+                    "name": ws.title,
+                    "rows": max(len(rows) - 1, 0),
+                    "columns": width,
+                    "header": header,
+                }
+            )
+    finally:
+        wb.close()
+    return {"filename": safe, "sheets": sheets}
 
 
 @router.get("/runs/{run_id}/artifacts/{filename}")

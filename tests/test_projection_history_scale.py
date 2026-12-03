@@ -16,17 +16,21 @@ SCENARIOS = ROOT / "scenarios"
 
 
 def _max_hist_move(pack) -> float:
+    """Largest history step: a weekly move, or a month-to-month change in month-end cash."""
     hist = pack.cash_and_invoices.balance_history
-    return max(
-        abs(hist[i].balance - hist[i - 1].balance) for i in range(1, len(hist))
-    )
+    weekly = [abs(hist[i].balance - hist[i - 1].balance) for i in range(1, len(hist))]
+    cash = [m.balance_sheet.assets.cash for m in pack.monthly_reports.months]
+    monthly = [abs(cash[i] - cash[i - 1]) for i in range(1, len(cash))]
+    return max(weekly + monthly)
 
 
 def _max_proj_move(pack) -> float:
-    return max(
-        abs(w.sales_inflow) + abs(w.purchase_outflow)
-        for w in pack.cash_and_invoices.projection_from_open_invoices
-    )
+    """Largest one-week change in the projected balance (from the as-of cash)."""
+    opening = pack.monthly_reports.months[-1].balance_sheet.assets.cash
+    balances = [opening] + [
+        w.projected_balance for w in pack.cash_and_invoices.projection_from_open_invoices
+    ]
+    return max(abs(balances[i] - balances[i - 1]) for i in range(1, len(balances)))
 
 
 @pytest.mark.parametrize("seed", [1, 7, 42, 99, 123])
@@ -48,9 +52,7 @@ def test_good_projection_history_scale_under_threshold(seed: int) -> None:
     key = build_answer_key(pack)
     result = validate_pack(pack, answer_key=key)
     scale_errs = [
-        i
-        for i in result.issues
-        if i.code == "projection_history_scale" and i.severity == "error"
+        i for i in result.issues if i.code == "projection_history_scale" and i.severity == "error"
     ]
     assert not scale_errs, scale_errs
     assert result.ok, [i for i in result.issues if i.severity == "error"]
@@ -100,18 +102,21 @@ def test_cash_turning_critical_later_timing_aligned() -> None:
     assert not hard, hard
 
 
+def _inflate_one_forecast_week(pack, factor: float = 10.0) -> None:
+    """Add a purchase cliff in week 3 that is ``factor`` times the largest history step."""
+    cliff = factor * _max_hist_move(pack)
+    proj = pack.cash_and_invoices.projection_from_open_invoices
+    proj[2].purchase_outflow = round(proj[2].purchase_outflow + cliff, 2)
+    for week in proj[2:]:
+        week.projected_balance = round(week.projected_balance - cliff, 2)
+
+
 def test_severe_scale_mismatch_is_warning_not_blocking() -> None:
     """Work order D: >5× scale mismatch is a warning; run stays non-blocking on scale alone."""
     inp = load_input(SCENARIOS / "good" / "input.json")
     pack = generate_pack(inp, seed=42)
-    # Flatten history around ending cash with tiny week moves (no end snap cliff).
-    hist = pack.cash_and_invoices.balance_history
-    end = pack.monthly_reports.months[-1].balance_sheet.assets.cash
-    n = len(hist)
-    for i, point in enumerate(hist):
-        # ~€40/week drift into exact end cash — dwarfed by open-invoice weeks.
-        point.balance = round(end - 40.0 * (n - 1 - i), 2)
-    assert abs(hist[-1].balance - end) < 0.02
+    # One forecast week far larger than anything the history moved.
+    _inflate_one_forecast_week(pack)
 
     result = validate_pack(pack)
     scale = [i for i in result.issues if i.code == "projection_history_scale"]
@@ -144,7 +149,5 @@ def test_early_proj_vs_late_hist_timing_is_blocking() -> None:
     timing = [i for i in result.issues if i.code == "projection_history_timing"]
     assert timing and timing[0].severity == "error"
     assert timing[0].rule_id == "VR-08"
-    early_beh = [
-        i for i in result.issues if i.code == "behaviour_later_critical_early_proj"
-    ]
+    early_beh = [i for i in result.issues if i.code == "behaviour_later_critical_early_proj"]
     assert early_beh and early_beh[0].severity == "error"

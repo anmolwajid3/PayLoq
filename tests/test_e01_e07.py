@@ -211,9 +211,20 @@ def test_e06_overdue_sales_are_a_separate_week_1_inflow() -> None:
 
 def test_e07_scale_warning_is_a_sentence() -> None:
     pack = _preset("cash_critical", seed=1)
+    # A forecast week ten times larger than any history step triggers the warning.
+    hist = pack.cash_and_invoices.balance_history
+    cash = [m.balance_sheet.assets.cash for m in pack.monthly_reports.months]
+    step = max(
+        [abs(hist[i].balance - hist[i - 1].balance) for i in range(1, len(hist))]
+        + [abs(cash[i] - cash[i - 1]) for i in range(1, len(cash))]
+    )
+    proj = pack.cash_and_invoices.projection_from_open_invoices
+    proj[1].purchase_outflow = round(proj[1].purchase_outflow + 10 * step, 2)
+    for week in proj[1:]:
+        week.projected_balance = round(week.projected_balance - 10 * step, 2)
     result = validate_pack(pack)
     scale = [issue for issue in result.issues if issue.code == "projection_history_scale"]
-    assert scale, "expected a scale warning once history follows month-end cash"
+    assert scale, "expected a scale warning for a forecast week far larger than the history"
     for issue in scale:
         assert issue.severity == "warning"
         assert not plain_language_problems(issue.message, code=issue.code)

@@ -1,599 +1,1300 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
-import type { Run } from "../api";
+import * as api from "../api";
+import type { ChatLogEntry, Run } from "../api";
 import type { Lang } from "../i18n";
 import { t } from "../i18n";
 import { fmtEur } from "./format";
 import { resolveFieldSummary } from "./fieldSummary";
 import { formatLlmLabel } from "./llmLabel";
 
-type Series = { label: string; values: number[]; color: [number, number, number] };
+type RGB = [number, number, number];
+type Series = { label: string; values: number[]; color: RGB };
 
 type PdfDoc = jsPDF & {
   lastAutoTable?: { finalY: number };
+};
+
+/** Data files of the run, loaded before the PDF is drawn. Missing files are skipped. */
+export type RunPdfData = {
+  chat?: ChatLogEntry[];
+  input?: Record<string, unknown> | null;
+  monthly?: MonthlyReports | null;
+  cash?: CashAndInvoices | null;
+  workbook?: { filename: string; sheets: api.WorkbookSheet[] } | null;
+};
+
+type MonthlyReports = {
+  months?: {
+    month: string;
+    income_statement?: Record<string, number | null>;
+    balance_sheet?: {
+      assets?: Record<string, number | null>;
+      equity_and_liabilities?: Record<string, number | null>;
+    };
+  }[];
+};
+
+type CashAndInvoices = {
+  meta?: { as_of?: string | null };
+  balance_history?: { week: number; date: string; balance: number }[];
+  open_invoices?: {
+    id: string;
+    type: string;
+    counterparty?: string;
+    description?: string;
+    issue_date?: string;
+    due_date?: string;
+    amount_incl_vat?: number;
+    status?: string;
+  }[];
+  projection_from_open_invoices?: {
+    week: number;
+    week_end: string;
+    sales_inflow: number;
+    purchase_outflow: number;
+    projected_balance: number;
+  }[];
 };
 
 const MARGIN = 14;
 const PAGE_W = 210;
 const CONTENT_W = PAGE_W - MARGIN * 2;
 
-function softMessage(
-  w: {
-    code: string;
-    message_fi?: string;
-    message_en?: string;
-    message?: string;
+const C = {
+  deep: [7, 31, 30] as RGB,
+  teal: [18, 63, 60] as RGB,
+  tealSoft: [228, 239, 236] as RGB,
+  gold: [212, 160, 23] as RGB,
+  goldSoft: [250, 243, 220] as RGB,
+  ink: [33, 41, 40] as RGB,
+  muted: [105, 120, 117] as RGB,
+  line: [214, 224, 221] as RGB,
+  ok: [36, 140, 100] as RGB,
+  okSoft: [226, 244, 236] as RGB,
+  danger: [178, 52, 40] as RGB,
+  dangerSoft: [251, 232, 229] as RGB,
+  inflow: [61, 170, 130] as RGB,
+  outflow: [214, 104, 88] as RGB,
+};
+
+/** Labels used only in the PDF. */
+const L = {
+  noModel: { fi: "ei kielimallia", en: "no language model" },
+  createdBy: { fi: "Lähde", en: "Source" },
+  seed: { fi: "siemen", en: "seed" },
+  checksPass: { fi: "Tarkistukset OK", en: "Checks pass" },
+  checksFail: { fi: "Tarkistuksissa virheitä", en: "Checks found errors" },
+  qa: { fi: "Virtuaalikirjanpitäjän kysymykset ja vastaukset", en: "Virtual accountant questions and answers" },
+  qaNone: {
+    fi: "Tässä ajossa ei ole vielä kysytty mitään.",
+    en: "No questions have been asked on this run yet.",
   },
-  lang: Lang,
-): string {
-  return (
-    (lang === "fi" ? w.message_fi : w.message_en) ||
-    w.message ||
-    w.message_en ||
-    w.message_fi ||
-    w.code
-  );
+  qaCount: { fi: "kysymystä", en: "questions" },
+  answered: { fi: "vastattu", en: "answered" },
+  withheld: { fi: "vastaus pidätetty", en: "answer withheld" },
+  failed: { fi: "epäonnistui", en: "failed" },
+  model: { fi: "Malli", en: "Model" },
+  override: { fi: "vaihdettu malli", en: "override" },
+  question: { fi: "Kysymys", en: "Question" },
+  reason: { fi: "Syy", en: "Reason" },
+  monthEndCash: { fi: "Kassa kuun lopussa", en: "Month-end cash" },
+  weeklyCash: { fi: "Kassa viikoittain (26 vk)", en: "Weekly cash (26 weeks)" },
+  forecastNote: {
+    fi: "Ennuste laskee vain avoimet laskut. Palkat ja muut toistuvat maksut eivät ole mukana.",
+    en: "The forecast counts open invoices only. Payroll and other recurring payments are not included.",
+  },
+  balance: { fi: "Ennustettu saldo", en: "Projected balance" },
+  inflow: { fi: "Myyntitulot", en: "Sales inflow" },
+  outflow: { fi: "Ostomenot", en: "Purchase outflow" },
+  dataFiles: { fi: "Liite: datatiedostot", en: "Appendix: data files" },
+  dataFilesLead: {
+    fi: "Ajon tiedostot sellaisinaan taulukoina. Samat tiedostot voi ladata ajon sivulta.",
+    en: "The run's files, shown as tables. The same files can be downloaded from the run page.",
+  },
+  incomeStatement: { fi: "Tuloslaskelma kuukausittain", en: "Income statement by month" },
+  balanceSheet: { fi: "Tase kuukausittain", en: "Balance sheet by month" },
+  balanceHistory: { fi: "Kassan historia viikoittain", en: "Cash balance history by week" },
+  openInvoices: { fi: "Avoimet laskut", en: "Open invoices" },
+  projection: { fi: "8 viikon ennuste avoimista laskuista", en: "8-week forecast from open invoices" },
+  rawJson: { fi: "Tiedosto sellaisenaan", en: "File as written" },
+  sheets: { fi: "Välilehdet", en: "Tabs" },
+  sheet: { fi: "Välilehti", en: "Tab" },
+  rows: { fi: "Rivejä", en: "Rows" },
+  cols: { fi: "Sarakkeita", en: "Columns" },
+  headers: { fi: "Otsikkorivi", en: "Header row" },
+  workbookNote: {
+    fi: "Excel-tiedostossa on samat luvut kuin yllä olevissa JSON-tiedostoissa, Excelissä käsiteltävässä muodossa.",
+    en: "The workbook holds the same figures as the JSON files above, laid out for Excel.",
+  },
+  otherFiles: { fi: "Muut tiedostot", en: "Other files" },
+  month: { fi: "Kuukausi", en: "Month" },
+  week: { fi: "Vk", en: "Wk" },
+  date: { fi: "Päivä", en: "Date" },
+  change: { fi: "Muutos", en: "Change" },
+  type: { fi: "Tyyppi", en: "Type" },
+  counterparty: { fi: "Vastapuoli", en: "Counterparty" },
+  issued: { fi: "Päivätty", en: "Issued" },
+  due: { fi: "Eräpäivä", en: "Due" },
+  amount: { fi: "Summa", en: "Amount" },
+  status: { fi: "Tila", en: "Status" },
+  sales: { fi: "myynti", en: "sales" },
+  purchase: { fi: "osto", en: "purchase" },
+  total: { fi: "Yhteensä", en: "Total" },
+  note: { fi: "huomio", en: "note" },
+  overdueSales: { fi: "Erääntyneet myynnit", en: "Overdue sales" },
+  targetRef: { fi: "Kassatavoite (viite)", en: "Target cash (reference)" },
+  firstNegative: { fi: "Ensimmäinen miinusviikko", en: "First negative week" },
+  none: { fi: "ei ennusteessa", en: "not in forecast" },
+  field: { fi: "Kenttä", en: "Field" },
+  value: { fi: "Arvo", en: "Value" },
+} as const;
+
+function l(key: keyof typeof L, lang: Lang): string {
+  return L[key][lang];
+}
+
+/** Line-item names from the monthly reports, in a reader's words. */
+const ITEM_LABELS: Record<string, { fi: string; en: string }> = {
+  revenue: { fi: "Liikevaihto", en: "Revenue" },
+  materials_and_services: { fi: "Aineet ja palvelut", en: "Materials & services" },
+  personnel_costs: { fi: "Henkilöstökulut", en: "Personnel" },
+  other_operating_costs: { fi: "Muut kulut", en: "Other costs" },
+  depreciation: { fi: "Poistot", en: "Depreciation" },
+  operating_profit: { fi: "Liikevoitto", en: "Operating profit" },
+  interest_expense: { fi: "Korot", en: "Interest" },
+  profit_before_tax: { fi: "Tulos ennen veroja", en: "Profit before tax" },
+  income_tax: { fi: "Verot", en: "Tax" },
+  net_result: { fi: "Nettotulos", en: "Net result" },
+  fixed_assets: { fi: "Pysyvät vastaavat", en: "Fixed assets" },
+  inventory: { fi: "Vaihto-omaisuus", en: "Inventory" },
+  receivables: { fi: "Myyntisaamiset", en: "Receivables" },
+  cash: { fi: "Kassa", en: "Cash" },
+  total_assets: { fi: "Vastaavaa yht.", en: "Total assets" },
+  equity: { fi: "Oma pääoma", en: "Equity" },
+  loans: { fi: "Lainat", en: "Loans" },
+  payables: { fi: "Ostovelat", en: "Payables" },
+  other_current_liabilities: { fi: "Muut lyhyet velat", en: "Other current liab." },
+  total_equity_and_liabilities: { fi: "Vastattavaa yht.", en: "Total equity & liab." },
+};
+
+function itemLabel(key: string, lang: Lang): string {
+  return ITEM_LABELS[key]?.[lang] ?? key.replace(/_/g, " ");
+}
+
+// --- Text that the built-in PDF fonts can draw ------------------------------------
+
+const REPLACE: Record<string, string> = {
+  "−": "-",
+  "‐": "-",
+  "‑": "-",
+  " ": " ",
+  " ": " ",
+  "​": "",
+  "→": "->",
+  "←": "<-",
+  "↑": "^",
+  "↓": "v",
+  "↔": "<->",
+  "≈": "~",
+  "≤": "<=",
+  "≥": ">=",
+  "★": "*",
+  "✓": "OK",
+  "✗": "x",
+  "⚠": "!",
+  "✎": "",
+  "◎": "o",
+};
+// Characters outside Latin-1 that the standard PDF fonts (WinAnsi) still contain.
+const WIN_ANSI_EXTRA = new Set(
+  "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ".split(""),
+);
+
+/** Map characters the standard fonts cannot draw (e.g. the Finnish minus sign). */
+export function pdfSafe(text: string): string {
+  let out = "";
+  for (const ch of text) {
+    if (ch in REPLACE) {
+      out += REPLACE[ch];
+    } else if (ch.codePointAt(0)! <= 0xff || WIN_ANSI_EXTRA.has(ch)) {
+      out += ch;
+    } else {
+      out += "?";
+    }
+  }
+  return out;
+}
+
+function sanitize(value: unknown): unknown {
+  if (typeof value === "string") return pdfSafe(value);
+  if (Array.isArray(value)) return value.map(sanitize);
+  return value;
+}
+
+/** Every string drawn on the page (also by autoTable) goes through pdfSafe. */
+function withSafeText(doc: PdfDoc): PdfDoc {
+  const text = doc.text.bind(doc);
+  const split = doc.splitTextToSize.bind(doc);
+  const width = doc.getTextWidth.bind(doc);
+  const textDim = doc.getTextDimensions.bind(doc);
+  doc.text = ((t: string | string[], ...rest: unknown[]) =>
+    (text as (...a: unknown[]) => jsPDF)(sanitize(t), ...rest)) as typeof doc.text;
+  doc.splitTextToSize = ((t: string, ...rest: unknown[]) =>
+    (split as (...a: unknown[]) => string[])(pdfSafe(String(t)), ...rest)) as typeof doc.splitTextToSize;
+  doc.getTextWidth = ((t: string) => width(pdfSafe(String(t)))) as typeof doc.getTextWidth;
+  doc.getTextDimensions = ((t: string | string[], ...rest: unknown[]) =>
+    (textDim as (...a: unknown[]) => { w: number; h: number })(
+      sanitize(t),
+      ...rest,
+    )) as typeof doc.getTextDimensions;
+  return doc;
+}
+
+// --- Layout helpers ---------------------------------------------------------------
+
+function pageH(doc: PdfDoc) {
+  return doc.internal.pageSize.getHeight();
 }
 
 function ensureSpace(doc: PdfDoc, y: number, needed: number): number {
-  const pageH = doc.internal.pageSize.getHeight();
-  if (y + needed > pageH - 14) {
+  if (y + needed > pageH(doc) - 16) {
     doc.addPage();
-    return MARGIN;
+    return MARGIN + 6;
   }
   return y;
 }
 
-function sectionTitle(doc: PdfDoc, title: string, y: number): number {
-  y = ensureSpace(doc, y, 12);
+function afterTable(doc: PdfDoc, y: number, gap = 6): number {
+  return (doc.lastAutoTable?.finalY ?? y) + gap;
+}
+
+function sectionTitle(doc: PdfDoc, title: string, y: number, minBelow = 24): number {
+  y = ensureSpace(doc, y, 12 + minBelow);
+  doc.setFillColor(...C.gold);
+  doc.rect(MARGIN, y - 4.2, 1.4, 5.6, "F");
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(12);
-  doc.setTextColor(20, 60, 55);
-  doc.text(title, MARGIN, y);
+  doc.setFontSize(12.5);
+  doc.setTextColor(...C.teal);
+  doc.text(title, MARGIN + 4, y);
   return y + 6;
 }
 
-function bodyText(doc: PdfDoc, text: string, y: number, maxWidth = CONTENT_W): number {
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.setTextColor(40, 40, 40);
-  const lines = doc.splitTextToSize(text || "—", maxWidth) as string[];
-  for (const line of lines) {
-    y = ensureSpace(doc, y, 5);
-    doc.text(line, MARGIN, y);
-    y += 4.5;
-  }
-  return y + 2;
+function subTitle(doc: PdfDoc, title: string, y: number, minBelow = 18): number {
+  y = ensureSpace(doc, y, 8 + minBelow);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(...C.ink);
+  doc.text(title, MARGIN, y);
+  return y + 4.5;
 }
 
-function drawLineChart(
+function bodyText(
   doc: PdfDoc,
+  text: string,
   y: number,
-  title: string,
-  xLabels: string[],
-  series: Series[],
-  lang: Lang,
+  opts: { x?: number; width?: number; size?: number; color?: RGB; style?: string } = {},
 ): number {
-  const chartH = 48;
-  const chartW = CONTENT_W;
-  const leftPad = 18;
-  const bottomPad = 10;
-  const topPad = 6;
-  const plotW = chartW - leftPad - 4;
-  const plotH = chartH - topPad - bottomPad;
-
-  y = sectionTitle(doc, title, y);
-  y = ensureSpace(doc, y, chartH + 14);
-
-  const allVals = series.flatMap((s) => s.values);
-  if (!allVals.length || !xLabels.length) {
-    return bodyText(doc, "—", y);
+  const x = opts.x ?? MARGIN;
+  const size = opts.size ?? 9;
+  doc.setFont("helvetica", opts.style ?? "normal");
+  doc.setFontSize(size);
+  doc.setTextColor(...(opts.color ?? C.ink));
+  const lines = doc.splitTextToSize(text || "—", opts.width ?? CONTENT_W) as string[];
+  const lh = size * 0.47;
+  for (const line of lines) {
+    y = ensureSpace(doc, y, lh + 1);
+    doc.text(line, x, y);
+    y += lh;
   }
+  return y + 1.5;
+}
 
-  let minV = Math.min(...allVals, 0);
-  let maxV = Math.max(...allVals, 0);
-  if (minV === maxV) {
-    maxV = minV + 1;
-  }
-  const span = maxV - minV;
-
-  const originX = MARGIN + leftPad;
-  const originY = y + topPad + plotH;
-
-  doc.setDrawColor(200, 210, 208);
-  doc.setLineWidth(0.2);
-  doc.rect(originX, y + topPad, plotW, plotH);
-
-  // Zero line when range crosses zero
-  if (minV < 0 && maxV > 0) {
-    const zy = originY - ((0 - minV) / span) * plotH;
-    doc.setDrawColor(180, 180, 180);
-    doc.setLineDashPattern([1, 1], 0);
-    doc.line(originX, zy, originX + plotW, zy);
-    doc.setLineDashPattern([], 0);
-  }
-
-  const n = Math.max(xLabels.length - 1, 1);
-  for (const s of series) {
-    doc.setDrawColor(...s.color);
-    doc.setLineWidth(0.7);
-    for (let i = 0; i < s.values.length - 1; i++) {
-      const x1 = originX + (i / n) * plotW;
-      const x2 = originX + ((i + 1) / n) * plotW;
-      const y1 = originY - ((s.values[i] - minV) / span) * plotH;
-      const y2 = originY - ((s.values[i + 1] - minV) / span) * plotH;
-      doc.line(x1, y1, x2, y2);
-    }
-  }
-
-  doc.setFont("helvetica", "normal");
+function pill(doc: PdfDoc, x: number, y: number, text: string, fg: RGB, bg: RGB): number {
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
-  doc.setTextColor(90, 90, 90);
-  doc.text(`${Math.round(maxV / 1000)}k`, MARGIN, y + topPad + 2);
-  doc.text(`${Math.round(minV / 1000)}k`, MARGIN, originY);
+  const w = doc.getTextWidth(text.toUpperCase()) + 4;
+  doc.setFillColor(...bg);
+  doc.roundedRect(x, y - 3.1, w, 4.4, 1.2, 1.2, "F");
+  doc.setTextColor(...fg);
+  doc.text(text.toUpperCase(), x + 2, y);
+  return x + w + 2;
+}
 
-  const labelStep = Math.max(1, Math.ceil(xLabels.length / 8));
-  for (let i = 0; i < xLabels.length; i += labelStep) {
-    const x = originX + (i / n) * plotW;
-    doc.text(xLabels[i], x, originY + 5, { align: i === 0 ? "left" : "center" });
-  }
+const TABLE_BASE = {
+  margin: { left: MARGIN, right: MARGIN, top: MARGIN + 6 },
+  tableWidth: CONTENT_W,
+  styles: {
+    fontSize: 8,
+    cellPadding: 1.4,
+    textColor: C.ink,
+    lineColor: C.line,
+    lineWidth: 0.1,
+    overflow: "linebreak" as const,
+  },
+  headStyles: { fillColor: C.teal, textColor: [255, 255, 255] as RGB, fontStyle: "bold" as const },
+  alternateRowStyles: { fillColor: [246, 249, 248] as RGB },
+  theme: "grid" as const,
+  rowPageBreak: "avoid" as const,
+};
 
-  // Legend
-  let lx = MARGIN;
-  const ly = originY + 10;
-  for (const s of series) {
-    doc.setFillColor(...s.color);
-    doc.rect(lx, ly - 2.2, 3.5, 3.5, "F");
-    doc.setTextColor(50, 50, 50);
-    doc.text(s.label, lx + 5, ly + 0.8);
-    lx += doc.getTextWidth(s.label) + 12;
-  }
+function money(v: unknown, lang: Lang): string {
+  return typeof v === "number" && Number.isFinite(v) ? fmtEur(v, lang) : "—";
+}
 
-  // Min/max caption for single-series cash charts
-  if (series.length === 1) {
-    const vals = series[0].values;
-    const min = Math.min(...vals);
-    const max = Math.max(...vals);
-    doc.setFontSize(8);
-    doc.setTextColor(80, 80, 80);
-    doc.text(
-      `${fmtEur(min, lang)} – ${fmtEur(max, lang)}`,
-      MARGIN + chartW,
-      ly + 0.8,
-      { align: "right" },
-    );
-  }
+function niceTicks(min: number, max: number, count = 4): number[] {
+  const span = max - min || 1;
+  const raw = span / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  const lo = Math.floor(min / step) * step;
+  const hi = Math.ceil(max / step) * step;
+  const out: number[] = [];
+  for (let v = lo; v <= hi + step / 2; v += step) out.push(Math.round(v * 100) / 100);
+  return out;
+}
 
-  return ly + 8;
+function shortEur(v: number, lang: Lang): string {
+  const abs = Math.abs(v);
+  const sign = v < 0 ? "-" : "";
+  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(1)} M€`;
+  if (abs >= 1000) return `${sign}${Math.round(abs / 1000)} k€`;
+  return `${sign}${Math.round(abs)} €`.replace(".", lang === "fi" ? "," : ".");
 }
 
 /**
- * Build a standalone PDF summary for a completed run.
- * Charts are drawn as vector polylines from pack_summary data (no DOM capture).
+ * Line chart with optional bars. Values are drawn on one axis; the zero line is marked
+ * and negative points are red.
  */
-export function buildRunPdf(run: Run, lang: Lang): jsPDF {
-  const doc = new jsPDF({ unit: "mm", format: "a4" }) as PdfDoc;
-  const summary = run.pack_summary;
-  const params = summary?.parameters;
-  let y = MARGIN;
+function drawChart(
+  doc: PdfDoc,
+  y: number,
+  opts: {
+    x?: number;
+    width?: number;
+    height?: number;
+    title: string;
+    xLabels: string[];
+    lines: Series[];
+    bars?: Series[];
+    lang: Lang;
+  },
+): number {
+  const x0 = opts.x ?? MARGIN;
+  const width = opts.width ?? CONTENT_W;
+  const height = opts.height ?? 52;
+  const { lang, xLabels } = opts;
+  const bars = opts.bars ?? [];
+  const allVals = [...opts.lines, ...bars].flatMap((s) => s.values).filter(Number.isFinite);
 
-  // Header
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(16);
-  doc.setTextColor(18, 55, 52);
-  doc.text("PayLoq", MARGIN, y);
-  y += 7;
-  doc.setFontSize(13);
-  doc.text(`${t("exportPdfTitle", lang)} #${run.id}`, MARGIN, y);
-  y += 6;
-  doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.setTextColor(90, 90, 90);
-  const llmLabel = formatLlmLabel(run.llm_adapter, run.llm_model);
-  const created = run.created_at
-    ? new Date(run.created_at).toLocaleString(lang === "fi" ? "fi-FI" : "en-IE")
-    : "";
-  doc.text(
-    `${run.source}${llmLabel ? ` · LLM ${llmLabel}` : ""}${created ? ` · ${created}` : ""}`,
-    MARGIN,
+  doc.setTextColor(...C.ink);
+  doc.text(opts.title, x0, y);
+  y += 3;
+
+  if (!allVals.length || !xLabels.length) {
+    return bodyText(doc, "—", y + 4);
+  }
+
+  const ticks = niceTicks(Math.min(...allVals, 0), Math.max(...allVals, 0));
+  const minV = ticks[0];
+  const maxV = ticks[ticks.length - 1];
+  const span = maxV - minV || 1;
+  const leftPad = 15;
+  const plotX = x0 + leftPad;
+  const plotW = width - leftPad - 2;
+  const plotTop = y + 2;
+  const plotH = height - 18;
+  const plotBottom = plotTop + plotH;
+  const yOf = (v: number) => plotBottom - ((v - minV) / span) * plotH;
+  const n = xLabels.length;
+  const xOf = (i: number) =>
+    bars.length ? plotX + ((i + 0.5) / n) * plotW : plotX + (n === 1 ? 0 : (i / (n - 1)) * plotW);
+
+  // Grid + axis labels
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(6.5);
+  for (const v of ticks) {
+    const gy = yOf(v);
+    doc.setDrawColor(...(v === 0 ? C.muted : C.line));
+    doc.setLineWidth(v === 0 ? 0.35 : 0.15);
+    doc.line(plotX, gy, plotX + plotW, gy);
+    doc.setTextColor(...C.muted);
+    doc.text(shortEur(v, lang), plotX - 1.5, gy + 1, { align: "right" });
+  }
+
+  // Bars (grouped)
+  if (bars.length) {
+    const slot = plotW / n;
+    const bw = Math.min(5, (slot * 0.7) / bars.length);
+    bars.forEach((s, si) => {
+      doc.setFillColor(...s.color);
+      s.values.forEach((v, i) => {
+        if (!Number.isFinite(v) || v === 0) return;
+        const cx = xOf(i) - (bw * bars.length) / 2 + si * bw;
+        const top = Math.min(yOf(v), yOf(0));
+        doc.rect(cx, top, bw * 0.92, Math.abs(yOf(v) - yOf(0)), "F");
+      });
+    });
+  }
+
+  // Lines with points
+  for (const s of opts.lines) {
+    doc.setDrawColor(...s.color);
+    doc.setLineWidth(0.8);
+    for (let i = 0; i < s.values.length - 1; i++) {
+      doc.line(xOf(i), yOf(s.values[i]), xOf(i + 1), yOf(s.values[i + 1]));
+    }
+    const dot = s.values.length <= 14 ? 0.85 : 0;
+    s.values.forEach((v, i) => {
+      const neg = v < 0;
+      if (!dot && !neg) return;
+      doc.setFillColor(...(neg ? C.danger : s.color));
+      doc.circle(xOf(i), yOf(v), dot || 0.6, "F");
+    });
+  }
+
+  // X labels
+  doc.setFontSize(6.5);
+  doc.setTextColor(...C.muted);
+  const step = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plotW / 16))));
+  for (let i = 0; i < n; i += step) {
+    doc.text(xLabels[i], xOf(i), plotBottom + 4, { align: "center" });
+  }
+
+  // Legend
+  let lx = plotX;
+  const ly = plotBottom + 9.5;
+  doc.setFontSize(7);
+  for (const s of [...opts.lines, ...bars]) {
+    doc.setFillColor(...s.color);
+    doc.roundedRect(lx, ly - 2.4, 3.2, 3.2, 0.6, 0.6, "F");
+    doc.setTextColor(...C.ink);
+    doc.text(s.label, lx + 4.5, ly);
+    lx += doc.getTextWidth(s.label) + 10;
+  }
+  return ly + 6;
+}
+
+function cards(
+  doc: PdfDoc,
+  y: number,
+  items: { label: string; value: string; hint?: string; tone?: "bad" | "good" }[],
+  perRow = 4,
+): number {
+  const gap = 3;
+  const w = (CONTENT_W - gap * (perRow - 1)) / perRow;
+  const h = 19;
+  for (let i = 0; i < items.length; i += perRow) {
+    y = ensureSpace(doc, y, h + 3);
+    items.slice(i, i + perRow).forEach((card, j) => {
+      const x = MARGIN + j * (w + gap);
+      const bg = card.tone === "bad" ? C.dangerSoft : card.tone === "good" ? C.okSoft : C.tealSoft;
+      doc.setFillColor(...bg);
+      doc.roundedRect(x, y, w, h, 1.6, 1.6, "F");
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7);
+      doc.setTextColor(...C.muted);
+      doc.text((doc.splitTextToSize(card.label, w - 5) as string[])[0], x + 2.5, y + 5);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(12);
+      doc.setTextColor(...(card.tone === "bad" ? C.danger : C.teal));
+      doc.text((doc.splitTextToSize(card.value, w - 5) as string[])[0], x + 2.5, y + 11.5);
+      if (card.hint) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(6.8);
+        doc.setTextColor(...C.muted);
+        doc.text((doc.splitTextToSize(card.hint, w - 5) as string[])[0], x + 2.5, y + 16);
+      }
+    });
+    y += h + gap;
+  }
+  return y + 3;
+}
+
+/** Plain text from a model answer written in markdown. */
+export function markdownToPlain(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^\s*#{1,6}\s+/, "")
+        .replace(/^(\s*)[-*+]\s+/, "$1• ")
+        .replace(/\*\*(.+?)\*\*/g, "$1")
+        .replace(/__(.+?)__/g, "$1")
+        .replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1$2")
+        .replace(/`([^`]+)`/g, "$1"),
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function chatSection(doc: PdfDoc, y: number, chat: ChatLogEntry[] | undefined, lang: Lang): number {
+  const items = chat ?? [];
+  y = sectionTitle(doc, `${l("qa", lang)} (${items.length} ${l("qaCount", lang)})`, y);
+  if (!items.length) return bodyText(doc, l("qaNone", lang), y, { color: C.muted });
+
+  const innerX = MARGIN + 4;
+  const innerW = CONTENT_W - 8;
+  items.forEach((entry, i) => {
+    y = ensureSpace(doc, y, 26);
+    // Question band
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    const qLines = doc.splitTextToSize(entry.question || "—", innerW - 12) as string[];
+    const bandH = 8 + qLines.length * 4.4;
+    doc.setFillColor(...C.goldSoft);
+    doc.roundedRect(MARGIN, y, CONTENT_W, bandH, 1.5, 1.5, "F");
+    doc.setTextColor(...C.gold);
+    doc.text(`Q${i + 1}`, innerX, y + 5);
+    // status + meta
+    const status = entry.status;
+    const [fg, bg] =
+      status === "answered"
+        ? [C.ok, C.okSoft]
+        : status === "withheld"
+          ? [C.gold, [255, 255, 255] as RGB]
+          : [C.danger, C.dangerSoft];
+    let px = innerX + 10;
+    px = pill(doc, px, y + 5, l(status === "answered" ? "answered" : status, lang), fg, bg);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    doc.setTextColor(...C.muted);
+    const when = entry.at ? new Date(entry.at) : null;
+    const whenText =
+      when && !Number.isNaN(when.getTime())
+        ? when.toLocaleString(lang === "fi" ? "fi-FI" : "en-GB", {
+            dateStyle: "short",
+            timeStyle: "short",
+          })
+        : "";
+    const model = formatLlmLabel(entry.llm_adapter ?? "ollama", entry.llm_model ?? null);
+    const meta = [
+      model ? `${l("model", lang)}: ${model}${entry.model_override ? ` (${l("override", lang)})` : ""}` : "",
+      whenText,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    doc.text(meta, MARGIN + CONTENT_W - 3, y + 5, { align: "right" });
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    doc.setTextColor(...C.ink);
+    qLines.forEach((line, k) => doc.text(line, innerX, y + 10 + k * 4.4));
+    y += bandH + 4;
+
+    // Answer
+    if (status === "answered" && entry.answer) {
+      for (const raw of entry.answer.split(/\r?\n/)) {
+        if (!raw.trim()) {
+          y += 1.5;
+          continue;
+        }
+        const heading = /^\s*#{1,6}\s+/.test(raw) || /^\s*\*\*[^*]+\*\*:?\s*$/.test(raw);
+        const p = markdownToPlain(raw);
+        const bullet = p.startsWith("•");
+        y = bodyText(doc, p, y, {
+          x: bullet ? innerX + 2 : innerX,
+          width: bullet ? innerW - 2 : innerW,
+          size: 9,
+          style: heading ? "bold" : "normal",
+        }) - 1.2;
+      }
+    } else {
+      y = bodyText(doc, `${l("reason", lang)}: ${entry.reason || "—"}`, y, {
+        x: innerX,
+        width: innerW,
+        color: status === "failed" ? C.danger : C.muted,
+      });
+    }
+    if (entry.fallback_note) {
+      y = bodyText(doc, entry.fallback_note, y, { x: innerX, width: innerW, size: 7.5, color: C.muted });
+    }
+    y += 4;
+  });
+  return y;
+}
+
+function validationSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number {
+  const issues = run.validation_json?.issues || [];
+  y = sectionTitle(doc, t("validation", lang), y);
+  if (!issues.length) return bodyText(doc, t("noIssues", lang), y);
+  const order = (s: string) => (s === "error" ? 0 : s === "warning" ? 1 : 2);
+  const sorted = [...issues].sort((a, b) => order(a.severity) - order(b.severity));
+  autoTable(doc, {
+    ...TABLE_BASE,
+    startY: y,
+    head: [[t("type", lang), "Code", t("description", lang)]],
+    body: sorted.map((issue) => [
+      issue.severity === "error"
+        ? t("severityError", lang)
+        : issue.severity === "warning"
+          ? t("severityWarning", lang)
+          : l("note", lang),
+      issue.code,
+      issue.message,
+    ]),
+    columnStyles: { 0: { cellWidth: 20, fontStyle: "bold" }, 1: { cellWidth: 42 } },
+    didParseCell: (data) => {
+      if (data.section !== "body" || data.column.index !== 0) return;
+      const sev = sorted[data.row.index]?.severity;
+      data.cell.styles.textColor = sev === "error" ? C.danger : sev === "warning" ? C.gold : C.muted;
+    },
+  });
+  return afterTable(doc, y);
+}
+
+function comparisonSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number {
+  const cmp = run.comparison;
+  if (!cmp?.models?.length) return y;
+  y = sectionTitle(doc, t("comparison", lang), y);
+  y = bodyText(
+    doc,
+    `${t("packModel", lang)}: ${cmp.pack_model || run.llm_model || "—"}` +
+      (cmp.recommended_model ? ` · ${t("recommended", lang)}: ${cmp.recommended_model}` : ""),
     y,
   );
-  y += 8;
-
-  // Key figures
-  y = sectionTitle(doc, t("keyFigures", lang), y);
-  const figureRows: string[][] = [
-    [t("status", lang), run.status],
-    [
-      t("validation", lang),
-      run.validation_ok ? t("ok", lang) : t("failed", lang),
-    ],
-  ];
-  if (summary?.scenario) figureRows.push([t("scenario", lang), String(summary.scenario)]);
-  if (summary?.months != null) figureRows.push([t("months", lang), String(summary.months)]);
-  if (summary?.as_of) figureRows.push([t("asOf", lang), String(summary.as_of)]);
-  if (summary?.last_cash != null) {
-    figureRows.push([t("lastCash", lang), fmtEur(summary.last_cash, lang)]);
-  }
-  if (summary?.last_revenue != null) {
-    figureRows.push([t("lastRevenue", lang), fmtEur(summary.last_revenue, lang)]);
-  }
-  if (summary?.open_invoices != null) {
-    figureRows.push([t("openInvoices", lang), String(summary.open_invoices)]);
-  }
-  if (summary?.projection?.length) {
-    const minProj = Math.min(...summary.projection.map((p) => p.projected_balance));
-    figureRows.push([t("minProjection", lang), fmtEur(minProj, lang)]);
-  }
-  if (run.seed != null) figureRows.push([t("seed", lang), String(run.seed)]);
-
-  autoTable(doc, {
-    startY: y,
-    margin: { left: MARGIN, right: MARGIN },
-    tableWidth: CONTENT_W,
-    theme: "plain",
-    styles: { fontSize: 9, cellPadding: 1.5, textColor: [40, 40, 40] },
-    columnStyles: {
-      0: { fontStyle: "bold", cellWidth: 55 },
-      1: { cellWidth: CONTENT_W - 55 },
-    },
-    body: figureRows,
-  });
-  y = (doc.lastAutoTable?.finalY ?? y) + 6;
-
-  if (summary?.leaves_out_heading) {
-    y = sectionTitle(doc, summary.leaves_out_heading, y);
-    for (const line of summary.what_this_forecast_leaves_out || []) {
-      y = bodyText(doc, line, y);
-    }
-  }
-  if (summary?.overdue_sales) {
-    y = sectionTitle(doc, summary.overdue_sales.label || t("overdueSales", lang), y);
+  if (cmp.judge_model || cmp.judge_models?.length || cmp.judge_skipped) {
+    const judges =
+      cmp.judge_models && cmp.judge_models.length > 0
+        ? cmp.judge_models.join(", ")
+        : cmp.judge_model || "—";
+    const failed =
+      typeof cmp.failed_judge_count === "number"
+        ? ` · ${t("failedJudges", lang)}: ${cmp.failed_judge_count}`
+        : "";
     y = bodyText(
       doc,
-      `${fmtEur(summary.overdue_sales.amount_eur, lang)} · ${summary.overdue_sales.source}`,
+      `${t("judgeModel", lang)}: ${judges}${cmp.judge_skipped ? ` (${cmp.judge_skipped})` : ""}${failed}`,
+      y,
+    );
+    if (cmp.judge_dashboard?.length) {
+      const dash = cmp.judge_dashboard
+        .map((j) => `${j.judge_model}=${j.mean_score == null ? "—" : Number(j.mean_score).toFixed(2)}`)
+        .join(" · ");
+      y = bodyText(doc, `${t("judgeDashboard", lang)}: ${dash}`, y);
+    }
+  }
+  if (cmp.score_weights) {
+    const w = cmp.score_weights;
+    y = bodyText(
+      doc,
+      `${t("scoreWeights", lang)}: param ${w.parameter ?? "—"} · read ${w.reading ?? "—"} · MoM ${w.mom ?? "—"} · interp ${w.interpretation ?? "—"} · FI ${w.fi_quality ?? "—"}`,
       y,
     );
   }
-  if (summary?.reference_only && summary.reference_only.length) {
-    y = sectionTitle(doc, t("referenceOnly", lang), y);
-    for (const row of summary.reference_only) {
-      y = bodyText(doc, `${row.label}: ${row.value ?? "—"}`, y);
+  const f = (v: number | null | undefined) => (v != null ? v.toFixed(2) : "—");
+  autoTable(doc, {
+    ...TABLE_BASE,
+    startY: y,
+    head: [
+      [
+        t("ollamaModel", lang),
+        t("colParam", lang),
+        t("colRead", lang),
+        t("colMom", lang),
+        t("colInterp", lang),
+        t("colJudge", lang),
+        t("colFi", lang),
+        "Comp",
+      ],
+    ],
+    body: cmp.models.map((row) => [
+      row.model === cmp.recommended_model ? `${row.model} *` : row.model,
+      f(row.parameter_score),
+      f(row.reading_score),
+      f(row.mom_score),
+      f(row.interpretation_score),
+      f(row.judge_score),
+      row.fi_band || f(row.fi_quality_score),
+      f(row.composite_score),
+    ]),
+    styles: { ...TABLE_BASE.styles, fontSize: 7 },
+  });
+  y = afterTable(doc, y, 4);
+  for (const row of cmp.models) {
+    if (!row.score_rationale && !row.judge_notes && !row.interpretation_answer && !row.judge_axes) {
+      continue;
+    }
+    y = subTitle(doc, `${t("modelDetail", lang)}: ${row.model}`, y);
+    if (row.score_rationale) y = bodyText(doc, `${t("scoreRationale", lang)}: ${row.score_rationale}`, y);
+    if (row.judge_axes && Object.keys(row.judge_axes).length) {
+      const axes = Object.entries(row.judge_axes)
+        .map(([k, v]) => `${k}=${Number(v).toFixed(2)}`)
+        .join(" · ");
+      y = bodyText(doc, `${t("judgeAxes", lang)}: ${axes}`, y);
+    }
+    if (row.judge_notes) y = bodyText(doc, `${t("judgeNotes", lang)}: ${row.judge_notes}`, y);
+    if (row.interpretation_answer) {
+      y = bodyText(doc, `${t("answer", lang)}: ${markdownToPlain(row.interpretation_answer)}`, y);
     }
   }
-  if (summary?.assumed_values) {
-    y = sectionTitle(doc, t("assumedValues", lang), y);
-    if (!summary.assumed_values.length) {
-      y = bodyText(doc, "—", y);
-    } else {
-      for (const row of summary.assumed_values) {
-        y = bodyText(doc, `${row.field}: ${row.value ?? "—"} (${row.source})`, y);
-      }
+  return y;
+}
+
+function monthlyTables(doc: PdfDoc, y: number, monthly: MonthlyReports, lang: Lang): number {
+  const months = monthly.months ?? [];
+  if (!months.length) return y;
+  const table = (title: string, pick: (m: (typeof months)[number]) => Record<string, number | null>) => {
+    const keys: string[] = [];
+    for (const m of months) {
+      for (const k of Object.keys(pick(m))) if (!keys.includes(k)) keys.push(k);
     }
+    y = subTitle(doc, title, y, 30);
+    autoTable(doc, {
+      ...TABLE_BASE,
+      startY: y,
+      head: [[l("month", lang), ...keys.map((k) => itemLabel(k, lang))]],
+      body: months.map((m) => [m.month, ...keys.map((k) => money(pick(m)[k], lang))]),
+      styles: { ...TABLE_BASE.styles, fontSize: 6.4, cellPadding: 1, halign: "right" },
+      headStyles: { ...TABLE_BASE.headStyles, fontSize: 6.2, halign: "center" },
+      columnStyles: { 0: { halign: "left", fontStyle: "bold", cellWidth: 15 } },
+      didParseCell: (data) => {
+        if (data.section !== "body" || data.column.index === 0) return;
+        const v = pick(months[data.row.index])[keys[data.column.index - 1]];
+        if (typeof v === "number" && v < 0) data.cell.styles.textColor = C.danger;
+      },
+    });
+    y = afterTable(doc, y);
+  };
+  table(l("incomeStatement", lang), (m) => m.income_statement ?? {});
+  table(l("balanceSheet", lang), (m) => ({
+    ...(m.balance_sheet?.assets ?? {}),
+    ...(m.balance_sheet?.equity_and_liabilities ?? {}),
+  }));
+  return y;
+}
+
+function cashTables(doc: PdfDoc, y: number, cash: CashAndInvoices, lang: Lang): number {
+  const hist = cash.balance_history ?? [];
+  if (hist.length) {
+    y = subTitle(doc, l("balanceHistory", lang), y, 30);
+    // Two side-by-side columns keep 26 weeks on half a page.
+    const half = Math.ceil(hist.length / 2);
+    const row = (h: (typeof hist)[number] | undefined, idx: number) => {
+      if (!h) return ["", "", "", ""];
+      const prev = idx > 0 ? hist[idx - 1].balance : null;
+      return [
+        String(h.week),
+        h.date,
+        money(h.balance, lang),
+        prev == null ? "" : money(h.balance - prev, lang),
+      ];
+    };
+    const head = [l("week", lang), l("date", lang), t("cash", lang), l("change", lang)];
+    autoTable(doc, {
+      ...TABLE_BASE,
+      startY: y,
+      head: [[...head, ...head]],
+      body: Array.from({ length: half }, (_, i) => [...row(hist[i], i), ...row(hist[i + half], i + half)]),
+      styles: { ...TABLE_BASE.styles, fontSize: 7, cellPadding: 1, halign: "right" },
+      columnStyles: {
+        0: { halign: "center", cellWidth: 9 },
+        1: { halign: "left" },
+        4: { halign: "center", cellWidth: 9 },
+        5: { halign: "left" },
+      },
+      didParseCell: (data) => {
+        if (data.section !== "body") return;
+        const text = String(data.cell.raw ?? "");
+        if ((data.column.index === 3 || data.column.index === 7) && /^[-−]/.test(text)) {
+          data.cell.styles.textColor = C.danger;
+        }
+        if (data.column.index === 3 || data.column.index === 7) {
+          data.cell.styles.lineWidth = { right: 0.1, left: 0.1, top: 0.1, bottom: 0.1 };
+        }
+      },
+    });
+    y = afterTable(doc, y);
+  }
+
+  const inv = cash.open_invoices ?? [];
+  if (inv.length) {
+    y = subTitle(doc, `${l("openInvoices", lang)} (${inv.length})`, y, 30);
+    const sorted = [...inv].sort(
+      (a, b) =>
+        (a.type === "sales" ? 0 : 1) - (b.type === "sales" ? 0 : 1) ||
+        String(a.due_date).localeCompare(String(b.due_date)),
+    );
+    const sum = (type: "sales" | "other") =>
+      inv
+        .filter((i) => (type === "sales" ? i.type === "sales" : i.type !== "sales"))
+        .reduce((s, i) => s + (i.amount_incl_vat ?? 0), 0);
+    autoTable(doc, {
+      ...TABLE_BASE,
+      startY: y,
+      head: [
+        ["ID", l("type", lang), l("counterparty", lang), t("description", lang), l("issued", lang), l("due", lang), l("amount", lang), l("status", lang)],
+      ],
+      body: sorted.map((i) => [
+        i.id,
+        i.type === "sales" ? l("sales", lang) : l("purchase", lang),
+        i.counterparty ?? "",
+        i.description ?? "",
+        i.issue_date ?? "",
+        i.due_date ?? "",
+        money(i.amount_incl_vat, lang),
+        i.status ?? "",
+      ]),
+      foot: [
+        [
+          { content: `${l("total", lang)}: ${l("sales", lang)} ${money(sum("sales"), lang)} · ${l("purchase", lang)} ${money(sum("other"), lang)}`, colSpan: 8, styles: { halign: "right" } },
+        ],
+      ],
+      footStyles: { fillColor: C.tealSoft, textColor: C.ink, fontStyle: "bold" },
+      styles: { ...TABLE_BASE.styles, fontSize: 7, cellPadding: 1 },
+      columnStyles: { 0: { cellWidth: 14 }, 1: { cellWidth: 14 }, 6: { halign: "right", cellWidth: 20 } },
+      didParseCell: (data) => {
+        if (data.section === "body" && data.column.index === 7 && sorted[data.row.index]?.status === "overdue") {
+          data.cell.styles.textColor = C.danger;
+          data.cell.styles.fontStyle = "bold";
+        }
+      },
+    });
+    y = afterTable(doc, y);
+  }
+
+  const proj = cash.projection_from_open_invoices ?? [];
+  if (proj.length) y = projectionTable(doc, subTitle(doc, l("projection", lang), y, 30), proj, lang);
+  return y;
+}
+
+function projectionTable(
+  doc: PdfDoc,
+  y: number,
+  projection: NonNullable<CashAndInvoices["projection_from_open_invoices"]>,
+  lang: Lang,
+): number {
+  autoTable(doc, {
+    ...TABLE_BASE,
+    startY: y,
+    head: [[t("week", lang), t("weekEnd", lang), l("inflow", lang), l("outflow", lang), l("balance", lang)]],
+    body: projection.map((p) => [
+      String(p.week),
+      p.week_end,
+      money(p.sales_inflow, lang),
+      money(p.purchase_outflow, lang),
+      money(p.projected_balance, lang),
+    ]),
+    styles: { ...TABLE_BASE.styles, halign: "right" },
+    columnStyles: { 0: { halign: "center", cellWidth: 14 }, 1: { halign: "left" } },
+    didParseCell: (data) => {
+      if (data.section === "body" && data.column.index === 4) {
+        if ((projection[data.row.index]?.projected_balance ?? 0) < 0) {
+          data.cell.styles.textColor = C.danger;
+          data.cell.styles.fontStyle = "bold";
+        }
+      }
+    },
+  });
+  return afterTable(doc, y);
+}
+
+function rawJson(doc: PdfDoc, y: number, value: unknown): number {
+  const text = JSON.stringify(value, null, 2);
+  doc.setFont("courier", "normal");
+  doc.setFontSize(7);
+  const lh = 3.1;
+  const lines = text.split("\n").flatMap((line) => {
+    const indent = line.match(/^\s*/)?.[0] ?? "";
+    const wrapped = doc.splitTextToSize(line.trimStart(), CONTENT_W - 6 - indent.length * 1.5) as string[];
+    return wrapped.map((w, i) => (i === 0 ? indent : `${indent}  `) + w);
+  });
+  let i = 0;
+  while (i < lines.length) {
+    y = ensureSpace(doc, y, lh * 3);
+    const room = Math.max(1, Math.floor((pageH(doc) - 18 - y) / lh));
+    const chunk = lines.slice(i, i + room);
+    doc.setFillColor(246, 248, 247);
+    doc.rect(MARGIN, y - 2.6, CONTENT_W, chunk.length * lh + 2, "F");
+    doc.setFont("courier", "normal");
+    doc.setFontSize(7);
+    doc.setTextColor(...C.ink);
+    chunk.forEach((line, k) => doc.text(line, MARGIN + 2, y + k * lh));
+    y += chunk.length * lh + 2;
+    i += chunk.length;
+  }
+  doc.setFont("helvetica", "normal");
+  return y + 3;
+}
+
+function fileHeading(doc: PdfDoc, y: number, name: string, lead?: string): number {
+  y = ensureSpace(doc, y, 40);
+  doc.setFillColor(...C.teal);
+  doc.roundedRect(MARGIN, y - 4.5, CONTENT_W, 7, 1.2, 1.2, "F");
+  doc.setFont("courier", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(255, 255, 255);
+  doc.text(name, MARGIN + 3, y);
+  y += 7;
+  if (lead) y = bodyText(doc, lead, y, { size: 8, color: C.muted });
+  return y;
+}
+
+// --- Main ---------------------------------------------------------------------------
+
+/**
+ * Build the run PDF. Charts are vector drawings; the data-file appendix is built from
+ * whatever files were loaded (``data``), so a missing file is simply left out.
+ */
+export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF {
+  const doc = withSafeText(new jsPDF({ unit: "mm", format: "a4" }) as PdfDoc);
+  const summary = run.pack_summary;
+  const params = summary?.parameters;
+  const isPreset = run.source === "preset";
+
+  // Cover band
+  const bandH = 42;
+  doc.setFillColor(...C.deep);
+  doc.rect(0, 0, PAGE_W, bandH, "F");
+  doc.setFillColor(...C.gold);
+  doc.rect(0, bandH, PAGE_W, 1.2, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(...C.gold);
+  doc.text("PAYLOQ", MARGIN, 12);
+  doc.setFontSize(20);
+  doc.setTextColor(255, 255, 255);
+  doc.text(`${t("exportPdfTitle", lang)} #${run.id}`, MARGIN, 22);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(200, 222, 216);
+  const scenarioName = summary?.scenario ? String(summary.scenario).replace(/_/g, " ") : "";
+  if (scenarioName) doc.text(scenarioName, MARGIN, 29);
+  const modelText = isPreset
+    ? l("noModel", lang)
+    : formatLlmLabel(run.llm_adapter, run.llm_model) || "—";
+  const created = run.created_at
+    ? new Date(run.created_at).toLocaleString(lang === "fi" ? "fi-FI" : "en-GB", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "";
+  doc.setFontSize(8.5);
+  doc.text(
+    [`${l("createdBy", lang)}: ${run.source}`, `LLM: ${modelText}`, created, `${l("seed", lang)} ${run.seed}`]
+      .filter(Boolean)
+      .join("  ·  "),
+    MARGIN,
+    36,
+  );
+  const ok = run.validation_ok !== false;
+  const statusText = ok ? l("checksPass", lang) : l("checksFail", lang);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  const sw = doc.getTextWidth(statusText.toUpperCase()) + 6;
+  doc.setFillColor(...(ok ? C.ok : C.danger));
+  doc.roundedRect(PAGE_W - MARGIN - sw, 8, sw, 6, 1.5, 1.5, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.text(statusText.toUpperCase(), PAGE_W - MARGIN - sw / 2, 12.1, { align: "center" });
+
+  let y = bandH + 10;
+
+  // Description
+  const descFi = (summary?.description?.fi || "").trim();
+  const descEn = (summary?.description?.en || "").trim();
+  const desc = lang === "fi" ? descFi || descEn : descEn || descFi;
+  if (desc) y = bodyText(doc, desc, y, { size: 10, color: C.ink }) + 2;
+
+  // Key figure cards
+  const projection = summary?.projection || data.cash?.projection_from_open_invoices || [];
+  const minProj = projection.length ? Math.min(...projection.map((p) => p.projected_balance)) : null;
+  const firstNeg = projection.find((p) => p.projected_balance < 0);
+  const target = summary?.reference_only?.find((r) => typeof r.value === "number");
+  const cardItems: Parameters<typeof cards>[2] = [];
+  if (summary?.last_cash != null) {
+    cardItems.push({
+      label: t("lastCash", lang),
+      value: fmtEur(summary.last_cash, lang),
+      hint: summary.as_of ? String(summary.as_of) : undefined,
+      tone: summary.last_cash < 0 ? "bad" : undefined,
+    });
+  }
+  if (summary?.last_revenue != null) {
+    cardItems.push({ label: t("lastRevenue", lang), value: fmtEur(summary.last_revenue, lang) });
+  }
+  if (minProj != null) {
+    const low = projection.find((p) => p.projected_balance === minProj);
+    cardItems.push({
+      label: t("minProjection", lang),
+      value: fmtEur(minProj, lang),
+      hint: low ? `${t("week", lang)} ${low.week} · ${low.week_end}` : undefined,
+      tone: minProj < 0 ? "bad" : "good",
+    });
+  }
+  if (projection.length) {
+    cardItems.push({
+      label: l("firstNegative", lang),
+      value: firstNeg ? `${t("week", lang)} ${firstNeg.week}` : l("none", lang),
+      hint: firstNeg ? `${firstNeg.week_end} · ${fmtEur(firstNeg.projected_balance, lang)}` : undefined,
+      tone: firstNeg ? "bad" : "good",
+    });
+  }
+  if (summary?.open_invoices != null) {
+    cardItems.push({ label: t("openInvoices", lang), value: String(summary.open_invoices) });
+  }
+  if (summary?.overdue_sales) {
+    cardItems.push({
+      label: l("overdueSales", lang),
+      value: fmtEur(summary.overdue_sales.amount_eur, lang),
+      hint: summary.overdue_sales.source,
+    });
+  }
+  if (target && typeof target.value === "number") {
+    cardItems.push({ label: l("targetRef", lang), value: fmtEur(target.value, lang) });
+  }
+  if (summary?.months != null) {
+    cardItems.push({
+      label: t("months", lang),
+      value: String(summary.months),
+      hint: summary.as_of ? `${t("asOf", lang)} ${summary.as_of}` : undefined,
+    });
+  }
+  if (cardItems.length) {
+    y = sectionTitle(doc, t("keyFigures", lang), y);
+    y = cards(doc, y, cardItems);
+  }
+
+  // Charts
+  const months = data.monthly?.months ?? [];
+  const history = summary?.balance_history || data.cash?.balance_history || [];
+  if (months.length || history.length || projection.length) {
+    y = sectionTitle(doc, t("cashHistory", lang), y, 60);
+    const half = (CONTENT_W - 6) / 2;
+    const startY = y;
+    let leftEnd = y;
+    let rightEnd = y;
+    if (months.length) {
+      leftEnd = drawChart(doc, startY, {
+        width: months.length && history.length ? half : CONTENT_W,
+        title: l("monthEndCash", lang),
+        xLabels: months.map((m) => m.month),
+        lines: [
+          {
+            label: t("cash", lang),
+            values: months.map((m) => m.balance_sheet?.assets?.cash ?? NaN),
+            color: C.gold,
+          },
+        ],
+        lang,
+      });
+    }
+    if (history.length) {
+      rightEnd = drawChart(doc, startY, {
+        x: months.length ? MARGIN + half + 6 : MARGIN,
+        width: months.length ? half : CONTENT_W,
+        title: l("weeklyCash", lang),
+        xLabels: history.map((h) => h.date.slice(5)),
+        lines: [{ label: t("cash", lang), values: history.map((h) => h.balance), color: C.teal }],
+        lang,
+      });
+    }
+    y = Math.max(leftEnd, rightEnd) + 2;
+    if (projection.length) {
+      y = ensureSpace(doc, y, 70);
+      y = drawChart(doc, y, {
+        height: 60,
+        title: t("cashProjection", lang),
+        xLabels: projection.map((p) => `W${p.week}`),
+        lines: [
+          { label: l("balance", lang), values: projection.map((p) => p.projected_balance), color: C.teal },
+        ],
+        bars: [
+          { label: l("inflow", lang), values: projection.map((p) => p.sales_inflow), color: C.inflow },
+          { label: l("outflow", lang), values: projection.map((p) => -p.purchase_outflow), color: C.outflow },
+        ],
+        lang,
+      });
+      y = bodyText(doc, l("forecastNote", lang), y, { size: 7.5, color: C.muted });
+      if (!data.cash) y = projectionTable(doc, y, projection, lang);
+    }
+  }
+
+  // What the forecast leaves out
+  if (summary?.leaves_out_heading && summary.what_this_forecast_leaves_out?.length) {
+    const lines = summary.what_this_forecast_leaves_out;
+    doc.setFontSize(8.5);
+    const wrapped = lines.flatMap((line) => doc.splitTextToSize(`• ${line}`, CONTENT_W - 8) as string[]);
+    const h = 9 + wrapped.length * 4;
+    y = ensureSpace(doc, y, h + 4);
+    doc.setFillColor(...C.goldSoft);
+    doc.roundedRect(MARGIN, y, CONTENT_W, h, 1.5, 1.5, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(...C.ink);
+    doc.text(summary.leaves_out_heading, MARGIN + 4, y + 5.5);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    wrapped.forEach((line, i) => doc.text(line, MARGIN + 4, y + 10.5 + i * 4));
+    y += h + 6;
+  }
+
+  // Virtual accountant Q&A
+  y = chatSection(doc, y, data.chat, lang);
+
+  // Validation
+  y = validationSection(doc, y, run, lang);
+
+  // Soft warnings (from-text runs)
+  const soft = summary?.nl_soft_warnings || [];
+  if (soft.length) {
+    y = sectionTitle(doc, t("softWarnings", lang), y);
+    y = bodyText(doc, t("softWarningsHint", lang), y, { size: 8, color: C.muted });
+    autoTable(doc, {
+      ...TABLE_BASE,
+      startY: y,
+      head: [[t("type", lang), t("description", lang)]],
+      body: soft.map((w) => [
+        w.code,
+        (lang === "fi" ? w.message_fi : w.message_en) || w.message || w.message_en || w.message_fi || w.code,
+      ]),
+      headStyles: { ...TABLE_BASE.headStyles, fillColor: C.gold },
+      columnStyles: { 0: { cellWidth: 40 } },
+    });
+    y = afterTable(doc, y);
+  }
+
+  const fromText = (run.from_text || "").trim();
+  if (fromText && fromText !== descFi && fromText !== descEn) {
+    y = sectionTitle(doc, t("fromTextLabel", lang), y);
+    y = bodyText(doc, fromText, y);
+  }
+
+  // Parameters
+  const fieldRows = resolveFieldSummary(summary, lang);
+  if (fieldRows.length || params) {
+    y = sectionTitle(doc, t("extractedParams", lang), y);
+    const rows: string[][] = fieldRows.map((row) => [row.label, row.display, row.source ?? ""]);
+    if (params?.notes != null && String(params.notes).trim()) {
+      rows.push([t("paramNotes", lang), String(params.notes), ""]);
+    }
+    for (const row of summary?.assumed_values ?? []) {
+      if (!rows.some((r) => r[0] === row.field)) rows.push([row.field, String(row.value ?? "—"), row.source]);
+    }
+    autoTable(doc, {
+      ...TABLE_BASE,
+      startY: y,
+      head: [[l("field", lang), l("value", lang), t("source", lang)]],
+      body: rows,
+      columnStyles: { 0: { cellWidth: 52, fontStyle: "bold" }, 2: { cellWidth: 22 } },
+    });
+    y = afterTable(doc, y);
   }
 
   if (run.llm_fallback_note) {
     y = sectionTitle(doc, t("llmFallback", lang), y);
     y = bodyText(doc, run.llm_fallback_note, y);
   }
-
   if (run.error_message) {
     y = sectionTitle(doc, t("error", lang), y);
-    y = bodyText(doc, run.error_message, y);
+    y = bodyText(doc, run.error_message, y, { color: C.danger });
   }
 
-  // Soft warnings
-  const soft = summary?.nl_soft_warnings || [];
-  if (soft.length) {
-    y = sectionTitle(doc, t("softWarnings", lang), y);
-    y = bodyText(doc, t("softWarningsHint", lang), y);
-    autoTable(doc, {
-      startY: y,
-      margin: { left: MARGIN, right: MARGIN },
-      tableWidth: CONTENT_W,
-      head: [[t("type", lang), t("description", lang)]],
-      body: soft.map((w) => [w.code, softMessage(w, lang)]),
-      styles: { fontSize: 8, cellPadding: 1.5, overflow: "linebreak" },
-      headStyles: { fillColor: [232, 220, 170], textColor: [40, 40, 40] },
-      columnStyles: { 0: { cellWidth: 40 }, 1: { cellWidth: CONTENT_W - 40 } },
-    });
-    y = (doc.lastAutoTable?.finalY ?? y) + 6;
-  }
+  y = comparisonSection(doc, y, run, lang);
 
-  // Input text
-  const fromText = (run.from_text || "").trim();
-  if (fromText) {
-    y = sectionTitle(doc, t("fromTextLabel", lang), y);
-    y = bodyText(doc, fromText, y);
-  }
+  // Appendix: the run's data files
+  const shown = new Set<string>();
+  if (data.chat) shown.add("chat_history.json");
+  if (data.input || data.monthly || data.cash || data.workbook) {
+    doc.addPage();
+    y = MARGIN + 6;
+    y = sectionTitle(doc, l("dataFiles", lang), y);
+    y = bodyText(doc, l("dataFilesLead", lang), y, { size: 8.5, color: C.muted }) + 2;
 
-  // Extracted parameters — every field-map row (generic display).
-  const fieldRows = resolveFieldSummary(summary, lang);
-  if (fieldRows.length || params) {
-    y = sectionTitle(doc, t("extractedParams", lang), y);
-    const paramRows: string[][] = fieldRows.map((row) => {
-      const src = row.source ? ` (${row.source})` : "";
-      return [row.label, `${row.display}${src}`];
-    });
-
-    if (params?.notes != null && String(params.notes).trim()) {
-      paramRows.push([t("paramNotes", lang), String(params.notes)]);
+    if (data.monthly) {
+      shown.add("monthly_reports.json");
+      y = fileHeading(doc, y, "monthly_reports.json");
+      y = monthlyTables(doc, y, data.monthly, lang);
     }
-
-    if (paramRows.length) {
+    if (data.cash) {
+      shown.add("cash_and_invoices.json");
+      y = fileHeading(doc, y, "cash_and_invoices.json");
+      y = cashTables(doc, y, data.cash, lang);
+    }
+    if (data.input) {
+      shown.add("input.json");
+      y = fileHeading(doc, y, "input.json", l("rawJson", lang));
+      y = rawJson(doc, y, data.input);
+    }
+    if (data.workbook) {
+      shown.add(data.workbook.filename);
+      y = fileHeading(doc, y, data.workbook.filename, l("workbookNote", lang));
       autoTable(doc, {
+        ...TABLE_BASE,
         startY: y,
-        margin: { left: MARGIN, right: MARGIN },
-        tableWidth: CONTENT_W,
-        theme: "striped",
-        styles: { fontSize: 8, cellPadding: 1.5, overflow: "linebreak" },
-        headStyles: { fillColor: [18, 63, 60], textColor: [255, 255, 255] },
-        columnStyles: { 0: { cellWidth: 55, fontStyle: "bold" }, 1: { cellWidth: CONTENT_W - 55 } },
-        body: paramRows,
+        head: [[l("sheet", lang), l("rows", lang), l("cols", lang), l("headers", lang)]],
+        body: data.workbook.sheets.map((s) => [s.name, String(s.rows), String(s.columns), s.header.join(" | ")]),
+        styles: { ...TABLE_BASE.styles, fontSize: 7 },
+        columnStyles: { 0: { cellWidth: 32, fontStyle: "bold" }, 1: { cellWidth: 14, halign: "right" }, 2: { cellWidth: 18, halign: "right" } },
       });
-      y = (doc.lastAutoTable?.finalY ?? y) + 6;
+      y = afterTable(doc, y);
     }
   }
 
-  // Description
-  const descFi = (summary?.description?.fi || "").trim();
-  const descEn = (summary?.description?.en || "").trim();
-  if (descFi || descEn) {
-    y = sectionTitle(doc, t("description", lang), y);
-    if (descFi && descEn && descFi !== descEn) {
-      y = bodyText(doc, `FI: ${descFi}`, y);
-      y = bodyText(doc, `EN: ${descEn}`, y);
-    } else {
-      y = bodyText(doc, descFi || descEn, y);
-    }
+  const others = run.artifacts.filter((name) => !shown.has(name));
+  if (others.length) {
+    y = sectionTitle(doc, shown.size ? l("otherFiles", lang) : t("artifacts", lang), y, 10);
+    y = bodyText(doc, others.join(" · "), y, { size: 8.5 });
+    if (!shown.size) y = bodyText(doc, t("exportPdfArtifactsNote", lang), y, { size: 8, color: C.muted });
   }
 
-  // Cash history chart
-  const history = summary?.balance_history || [];
-  if (history.length) {
-    y = drawLineChart(
-      doc,
-      y,
-      t("cashHistory", lang),
-      history.map((h) => h.date.slice(5)), // MM-DD
-      [
-        {
-          label: t("cash", lang),
-          values: history.map((h) => h.balance),
-          color: [212, 160, 23],
-        },
-      ],
-      lang,
-    );
-  }
-
-  // Projection chart + compact table
-  const projection = summary?.projection || [];
-  if (projection.length) {
-    y = drawLineChart(
-      doc,
-      y,
-      t("cashProjection", lang),
-      projection.map((p) => `W${p.week}`),
-      [
-        {
-          label: t("projectedBalance", lang),
-          values: projection.map((p) => p.projected_balance),
-          color: [61, 191, 143],
-        },
-        {
-          label: t("salesInflow", lang),
-          values: projection.map((p) => p.sales_inflow),
-          color: [200, 170, 60],
-        },
-        {
-          label: t("purchaseOutflow", lang),
-          values: projection.map((p) => p.purchase_outflow),
-          color: [224, 112, 96],
-        },
-      ],
-      lang,
-    );
-
-    y = ensureSpace(doc, y, 20);
-    autoTable(doc, {
-      startY: y,
-      margin: { left: MARGIN, right: MARGIN },
-      tableWidth: CONTENT_W,
-      head: [
-        [
-          t("week", lang),
-          t("weekEnd", lang),
-          t("projectedBalance", lang),
-          t("salesInflow", lang),
-          t("purchaseOutflow", lang),
-        ],
-      ],
-      body: projection.map((p) => [
-        String(p.week),
-        p.week_end,
-        fmtEur(p.projected_balance, lang),
-        fmtEur(p.sales_inflow, lang),
-        fmtEur(p.purchase_outflow, lang),
-      ]),
-      styles: { fontSize: 7.5, cellPadding: 1.2 },
-      headStyles: { fillColor: [18, 63, 60], textColor: [255, 255, 255] },
-      didParseCell: (data) => {
-        if (data.section === "body" && data.column.index === 2) {
-          const raw = projection[data.row.index]?.projected_balance;
-          if (raw != null && raw < 0) {
-            data.cell.styles.textColor = [180, 40, 40];
-            data.cell.styles.fontStyle = "bold";
-          }
-        }
-      },
-    });
-    y = (doc.lastAutoTable?.finalY ?? y) + 6;
-  }
-
-  // Validation
-  const issues = run.validation_json?.issues || [];
-  y = sectionTitle(doc, t("validation", lang), y);
-  if (!issues.length) {
-    y = bodyText(doc, t("noIssues", lang), y);
-  } else {
-    autoTable(doc, {
-      startY: y,
-      margin: { left: MARGIN, right: MARGIN },
-      tableWidth: CONTENT_W,
-      head: [[t("type", lang), "Code", t("description", lang)]],
-      body: issues.map((issue) => [
-        issue.severity === "error" ? t("severityError", lang) : t("severityWarning", lang),
-        issue.code,
-        issue.message,
-      ]),
-      styles: { fontSize: 8, cellPadding: 1.5, overflow: "linebreak" },
-      headStyles: { fillColor: [18, 63, 60], textColor: [255, 255, 255] },
-      columnStyles: {
-        0: { cellWidth: 22 },
-        1: { cellWidth: 36 },
-        2: { cellWidth: CONTENT_W - 58 },
-      },
-    });
-    y = (doc.lastAutoTable?.finalY ?? y) + 6;
-  }
-
-  // Model comparison + judge (PL-53)
-  const cmp = run.comparison;
-  if (cmp?.models?.length) {
-    y = sectionTitle(doc, t("comparison", lang), y);
-    y = bodyText(
-      doc,
-      `${t("packModel", lang)}: ${cmp.pack_model || run.llm_model || "—"}` +
-        (cmp.recommended_model
-          ? ` · ${t("recommended", lang)}: ${cmp.recommended_model}`
-          : ""),
-      y,
-    );
-    if (cmp.judge_model || cmp.judge_models?.length || cmp.judge_skipped) {
-      const judges =
-        cmp.judge_models && cmp.judge_models.length > 0
-          ? cmp.judge_models.join(", ")
-          : cmp.judge_model || "—";
-      const failed =
-        typeof cmp.failed_judge_count === "number"
-          ? ` · ${t("failedJudges", lang)}: ${cmp.failed_judge_count}`
-          : "";
-      y = bodyText(
-        doc,
-        `${t("judgeModel", lang)}: ${judges}${
-          cmp.judge_skipped ? ` (${cmp.judge_skipped})` : ""
-        }${failed}`,
-        y,
-      );
-      if (cmp.judge_dashboard?.length) {
-        const dash = cmp.judge_dashboard
-          .map(
-            (j) =>
-              `${j.judge_model}=${
-                j.mean_score == null ? "—" : Number(j.mean_score).toFixed(2)
-              }`,
-          )
-          .join(" · ");
-        y = bodyText(doc, `${t("judgeDashboard", lang)}: ${dash}`, y);
-      }
-    }
-    if (cmp.score_weights) {
-      const w = cmp.score_weights;
-      y = bodyText(
-        doc,
-        `${t("scoreWeights", lang)}: param ${w.parameter ?? "—"} · read ${w.reading ?? "—"} · MoM ${w.mom ?? "—"} · interp ${w.interpretation ?? "—"} · FI ${w.fi_quality ?? "—"}`,
-        y,
-      );
-    }
-    autoTable(doc, {
-      startY: y,
-      margin: { left: MARGIN, right: MARGIN },
-      tableWidth: CONTENT_W,
-      head: [
-        [
-          t("ollamaModel", lang),
-          t("colParam", lang),
-          t("colRead", lang),
-          t("colMom", lang),
-          t("colInterp", lang),
-          t("colJudge", lang),
-          t("colFi", lang),
-          "Comp",
-        ],
-      ],
-      body: cmp.models.map((row) => [
-        row.model === cmp.recommended_model ? `${row.model} ★` : row.model,
-        row.parameter_score != null ? row.parameter_score.toFixed(2) : "—",
-        row.reading_score != null ? row.reading_score.toFixed(2) : "—",
-        row.mom_score != null ? row.mom_score.toFixed(2) : "—",
-        row.interpretation_score != null ? row.interpretation_score.toFixed(2) : "—",
-        row.judge_score != null ? row.judge_score.toFixed(2) : "—",
-        row.fi_band || (row.fi_quality_score != null ? row.fi_quality_score.toFixed(2) : "—"),
-        row.composite_score != null ? row.composite_score.toFixed(2) : "—",
-      ]),
-      styles: { fontSize: 7, cellPadding: 1.1, overflow: "linebreak" },
-      headStyles: { fillColor: [18, 63, 60], textColor: [255, 255, 255] },
-    });
-    y = (doc.lastAutoTable?.finalY ?? y) + 4;
-
-    for (const row of cmp.models) {
-      y = sectionTitle(doc, `${t("modelDetail", lang)}: ${row.model}`, y);
-      if (row.score_rationale) {
-        y = bodyText(doc, `${t("scoreRationale", lang)}: ${row.score_rationale}`, y);
-      }
-      if (row.judge_axes && Object.keys(row.judge_axes).length) {
-        const axes = Object.entries(row.judge_axes)
-          .map(([k, v]) => `${k}=${Number(v).toFixed(2)}`)
-          .join(" · ");
-        y = bodyText(doc, `${t("judgeAxes", lang)}: ${axes}`, y);
-      }
-      if (row.judge_notes) {
-        y = bodyText(doc, `${t("judgeNotes", lang)}: ${row.judge_notes}`, y);
-      }
-      if (row.interpretation_answer) {
-        y = bodyText(doc, `${t("answer", lang)}: ${row.interpretation_answer}`, y);
-      }
-    }
-  }
-
-  // Artifact inventory + note that JSON tables above are the package content
-  y = sectionTitle(doc, t("artifacts", lang), y);
-  if (!run.artifacts.length) {
-    y = bodyText(doc, "—", y);
-  } else {
-    autoTable(doc, {
-      startY: y,
-      margin: { left: MARGIN, right: MARGIN },
-      tableWidth: CONTENT_W,
-      body: run.artifacts.map((name, i) => [String(i + 1), name]),
-      theme: "plain",
-      styles: { fontSize: 8, cellPadding: 1.2 },
-      columnStyles: { 0: { cellWidth: 10 }, 1: { cellWidth: CONTENT_W - 10 } },
-    });
-    y = (doc.lastAutoTable?.finalY ?? y) + 4;
-    y = bodyText(doc, t("exportPdfArtifactsNote", lang), y);
-  }
-
-  // Footer on each page
+  // Running header + footer on every page
   const pageCount = doc.getNumberOfPages();
   for (let i = 1; i <= pageCount; i++) {
     doc.setPage(i);
+    const h = pageH(doc);
+    if (i > 1) {
+      doc.setFillColor(...C.deep);
+      doc.rect(0, 0, PAGE_W, 9, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.setTextColor(...C.gold);
+      doc.text("PAYLOQ", MARGIN, 5.8);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(220, 232, 229);
+      doc.text(`${t("exportPdfTitle", lang)} #${run.id}${scenarioName ? ` · ${scenarioName}` : ""}`, PAGE_W - MARGIN, 5.8, {
+        align: "right",
+      });
+    }
+    doc.setDrawColor(...C.line);
+    doc.setLineWidth(0.2);
+    doc.line(MARGIN, h - 10, PAGE_W - MARGIN, h - 10);
+    doc.setFont("helvetica", "normal");
     doc.setFontSize(7);
-    doc.setTextColor(140, 140, 140);
-    doc.text(
-      `PayLoq · run #${run.id} · ${i}/${pageCount}`,
-      PAGE_W / 2,
-      doc.internal.pageSize.getHeight() - 6,
-      { align: "center" },
-    );
+    doc.setTextColor(...C.muted);
+    doc.text(`PayLoq · run #${run.id}`, MARGIN, h - 6);
+    doc.text(`${i} / ${pageCount}`, PAGE_W - MARGIN, h - 6, { align: "right" });
   }
 
   return doc;
 }
 
-/** Build and download a standalone PDF summary for a completed run. */
-export function exportRunPdf(run: Run, lang: Lang): void {
-  const doc = buildRunPdf(run, lang);
+async function loadJson<T>(run: Run, name: string): Promise<T | null> {
+  if (!run.artifacts.includes(name)) return null;
+  try {
+    return JSON.parse(await api.fetchArtifactText(run.id, name)) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** Load the run's chat log and data files. Each part is optional. */
+export async function loadRunPdfData(run: Run): Promise<RunPdfData> {
+  const xlsx = run.artifacts.find((name) => name.endsWith(".xlsx"));
+  const [chat, input, monthly, cash, workbook] = await Promise.all([
+    api.getChatHistory(run.id).catch(() => [] as ChatLogEntry[]),
+    loadJson<Record<string, unknown>>(run, "input.json"),
+    loadJson<MonthlyReports>(run, "monthly_reports.json"),
+    loadJson<CashAndInvoices>(run, "cash_and_invoices.json"),
+    xlsx ? api.getArtifactSheets(run.id, xlsx).catch(() => null) : Promise.resolve(null),
+  ]);
+  return { chat, input, monthly, cash, workbook };
+}
+
+/** Build and download the PDF for a completed run. */
+export async function exportRunPdf(run: Run, lang: Lang): Promise<void> {
+  const data = await loadRunPdfData(run);
+  const doc = buildRunPdf(run, lang, data);
   doc.save(`payloq-run-${run.id}-results.pdf`);
 }

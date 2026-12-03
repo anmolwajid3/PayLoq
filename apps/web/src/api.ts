@@ -490,6 +490,33 @@ export async function listChatSuggestions(
   });
 }
 
+export type ChatLogEntry = {
+  id: string;
+  at: string;
+  question: string;
+  preset?: string | null;
+  language?: string;
+  status: "answered" | "withheld" | "failed";
+  answer: string | null;
+  reason: string | null;
+  llm_adapter?: string | null;
+  llm_model?: string | null;
+  model_source?: string | null;
+  model_override?: boolean | null;
+  fallback_note?: string | null;
+  figures?: Record<string, unknown>;
+};
+
+/** Every question asked of the virtual accountant on this run, oldest first. */
+export async function getChatHistory(runId: number) {
+  const res = await request<{ items: ChatLogEntry[] }>(`/api/runs/${runId}/chat/history`);
+  return res.items;
+}
+
+export async function clearChatHistory(runId: number) {
+  return request<{ ok: boolean }>(`/api/runs/${runId}/chat/history`, { method: "DELETE" });
+}
+
 export async function chatOnRun(
   runId: number,
   body: {
@@ -765,6 +792,15 @@ export async function decideSpotcheck(body: {
 
 export function artifactUrl(runId: number, filename: string) {
   return `${API_BASE}/api/runs/${runId}/artifacts/${encodeURIComponent(filename)}`;
+}
+
+export type WorkbookSheet = { name: string; rows: number; columns: number; header: string[] };
+
+/** Tabs of a run's Excel file: name, data rows, columns and header row. */
+export async function getArtifactSheets(runId: number, filename: string) {
+  return request<{ filename: string; sheets: WorkbookSheet[] }>(
+    `/api/runs/${runId}/artifacts/${encodeURIComponent(filename)}/sheets`,
+  );
 }
 
 export async function fetchArtifactText(runId: number, filename: string) {

@@ -614,6 +614,24 @@ const dict = {
   chatPickModel: { fi: "Vastaava malli", en: "Answering model" },
   chatUseRecommendation: { fi: "Suositus", en: "Recommendation" },
   noModelUsed: { fi: "ei kielimallia", en: "no language model" },
+  validationNotes: { fi: "Huomiot", en: "Notes" },
+  severityInfo: { fi: "huomio", en: "note" },
+  chatQuestionsCount: { fi: "kysymystä", en: "questions" },
+  chatWiden: { fi: "Laajenna", en: "Widen" },
+  chatNarrow: { fi: "Kavenna", en: "Narrow" },
+  chatStatusAnswered: { fi: "vastattu", en: "answered" },
+  chatStatusWithheld: { fi: "vastaus pidätetty", en: "answer withheld" },
+  chatStatusFailed: { fi: "epäonnistui", en: "failed" },
+  chatThinking: { fi: "Malli vastaa…", en: "The model is answering…" },
+  chatModelSettings: { fi: "Malliasetukset", en: "Model settings" },
+  chatClearConfirm: {
+    fi: "Poistetaanko kaikki tämän ajon kysymykset? Ne poistuvat myös PDF:stä.",
+    en: "Delete every question on this run? They are removed from the PDF as well.",
+  },
+  chatHistoryLoadFailed: {
+    fi: "Kysymyshistoriaa ei voitu ladata.",
+    en: "The question history could not be loaded.",
+  },
 } as const;
 
 export type MsgKey = keyof typeof dict;

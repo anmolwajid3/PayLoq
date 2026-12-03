@@ -138,3 +138,20 @@ def test_chat_recommendation_falls_back_to_the_scorecard_leader(
         "payloq_benchmark.ranking.select_top_ranked", lambda rows, **_: [{"model": "leader-model"}]
     )
     assert benchmark_recommendation(run, tmp_path) == "leader-model"
+
+
+@pytest.mark.parametrize("name", PRESETS)
+@pytest.mark.parametrize("seed", [1, 42, 99])
+def test_presets_have_no_warnings(name: str, seed: int) -> None:
+    from payloq_validate.checks import validate_pack
+
+    result = validate_pack(generate_pack(load_input(SCENARIOS / name / "input.json"), seed=seed))
+    assert [i.code for i in result.issues if i.severity == "warning"] == []
+
+
+def test_profitable_but_negative_cash_is_a_note_not_a_warning() -> None:
+    from payloq_validate.checks import validate_pack
+
+    pack = generate_pack(load_input(SCENARIOS / "cash_critical" / "input.json"), seed=42)
+    notes = [i for i in validate_pack(pack).issues if i.code == "profitable_with_negative_cash"]
+    assert notes and all(i.severity == "info" for i in notes)

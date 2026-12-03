@@ -33,7 +33,7 @@
     "notes": "TEST_ONLY_BROKEN base params; generator then breaks VR-05 on purpose. Starting cash set so cash ends at the target.",
     "partly_fixed_costs": false,
     "starting_cash_eur": 113000.0,
-    "covenant_min_cash_eur": 120000,
+    "covenant_min_cash_eur": 60000,
     "field_sources": {
       "monthly_revenue_start_eur": "stated",
       "monthly_revenue_growth": "stated",
