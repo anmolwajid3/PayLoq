@@ -157,6 +157,33 @@ def key_cash_figures(cash: Any) -> dict[str, Any]:
         for row in cash.get("balance_history") or []
         if isinstance(row, dict) and _number(row.get("balance")) is not None
     ]
+    if len(history) >= 2:
+        steps = [
+            {
+                "from_date": earlier.get("date"),
+                "to_date": later.get("date"),
+                "from_eur": earlier["balance"],
+                "to_eur": later["balance"],
+                "change_eur": _whole(float(later["balance"]) - float(earlier["balance"])),
+            }
+            for earlier, later in pairwise(history)
+        ]
+        drops = sorted(
+            (step for step in steps if step["change_eur"] < 0), key=lambda step: step["change_eur"]
+        )
+        rises = sorted(
+            (step for step in steps if step["change_eur"] > 0),
+            key=lambda step: step["change_eur"],
+            reverse=True,
+        )
+        # The three largest, so "which week fell most" needs no arithmetic.
+        out["largest_weekly_cash_drops"] = drops[:3]
+        out["largest_weekly_cash_rises"] = rises[:3]
+        out["cash_change_over_history"] = {
+            "from_date": history[0].get("date"),
+            "to_date": history[-1].get("date"),
+            "change_eur": _whole(float(history[-1]["balance"]) - float(history[0]["balance"])),
+        }
     if history:
         low = min(history, key=lambda row: float(row["balance"]))
         high = max(history, key=lambda row: float(row["balance"]))

@@ -639,14 +639,17 @@ def test_four_uploads_pass_balance_history_for_every_question(client: TestClient
     monkeypatch.setattr("payloq_api.routers.company_data.get_adapter", lambda *_a, **_k: Recorder())
 
     question = "Which week had the largest drop?"
-    refused = client.post(
+    # The first answer is rejected; the chat asks once more with the reason.
+    retried = client.post(
         "/api/company-data/chat",
         headers=headers,
         json={"question": question, "language": "en", "ollama_model": "qwen2.5:7b"},
     )
-    assert refused.status_code == 422, refused.text
-    assert "only monthly" in refused.text.lower()
+    assert retried.status_code == 200, retried.text
+    assert "only monthly" not in retried.json()["answer"].lower()
     assert captured[0][0] == question
+    assert captured[1][0].startswith(question)
+    assert "monthly reports are available" in captured[1][0]
     history = captured[0][1]["balance_history"]
     assert any(row.get("balance") == 287739 for row in history)
     assert captured[0][1].get("monthly_reports") is not None
@@ -654,13 +657,6 @@ def test_four_uploads_pass_balance_history_for_every_question(client: TestClient
     prompt = interpretation_prompt(question, captured[0][1])
     assert "do not answer that only monthly reports are available" in prompt.lower()
 
-    accepted = client.post(
-        "/api/company-data/chat",
-        headers=headers,
-        json={"question": question, "language": "en", "ollama_model": "qwen2.5:7b"},
-    )
-    assert accepted.status_code == 200, accepted.text
-    assert "only monthly" not in accepted.json()["answer"].lower()
     assert captured[1][1]["balance_history"]
 
     monthly_question = "What do the monthly reports show?"

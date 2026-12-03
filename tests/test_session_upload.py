@@ -86,3 +86,27 @@ def test_pack_files_are_recognised_by_contents_as_well_as_name() -> None:
     sess = su.upsert_uploads("renamed", [("good_cash.json", json.dumps(cash).encode())], ttl_s=60)
     assert sess.figures["summary"]["key_figures"]["cash_balance_latest"]["eur"] == 10
     su.clear_session("renamed")
+
+
+def test_key_figures_list_the_largest_weekly_changes() -> None:
+    cash = {
+        "balance_history": [
+            {"date": "2026-08-22", "balance": 321697},
+            {"date": "2026-08-29", "balance": 310019},
+            {"date": "2026-09-05", "balance": 312091},
+            {"date": "2026-10-17", "balance": 334315},
+            {"date": "2026-10-24", "balance": 323254},
+        ]
+    }
+    key = su.key_cash_figures(cash)
+    top = key["largest_weekly_cash_drops"][0]
+    assert top == {
+        "from_date": "2026-08-22",
+        "to_date": "2026-08-29",
+        "from_eur": 321697,
+        "to_eur": 310019,
+        "change_eur": -11678,
+    }
+    assert key["largest_weekly_cash_drops"][1]["change_eur"] == -11061
+    assert key["largest_weekly_cash_rises"][0]["change_eur"] == 22224
+    assert key["cash_change_over_history"]["change_eur"] == 1557

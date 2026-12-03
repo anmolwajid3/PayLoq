@@ -147,6 +147,8 @@ def _reject_monthly_only(answer: str, figures: dict[str, Any]) -> None:
 # sometimes misstates one (for example 3 300 000 for a cash of 330 000).
 # The report is asked for again with the checker's reasons before it fails.
 _REPORT_RETRIES = 2
+# A chat answer is short; one more try keeps the wait reasonable.
+_CHAT_RETRIES = 1
 
 
 def _retry_question(question: str, problems: list[str], language: str) -> str:
@@ -154,31 +156,42 @@ def _retry_question(question: str, problems: list[str], language: str) -> str:
     if language == "fi":
         return (
             f"{question}\n\nEdellinen vastaus hylättiin, koska:\n{reasons}\n"
-            "Kirjoita raportti uudelleen. Kopioi jokainen summa täsmälleen sellaisena "
+            "Kirjoita vastaus uudelleen. Ota summat, erotukset ja suurimmat muutokset "
+            "suoraan luvuista (key_figures), älä laske niitä itse. Kopioi jokainen summa täsmälleen sellaisena "
             "kuin se on luvuissa, samoin numeroin ja samassa suuruusluokassa. "
             "Älä pyöristä summia äläkä keksi raja-arvoja. "
             "Jätä pois luku, jota ei löydy luvuista."
         )
     return (
         f"{question}\n\nThe previous answer was rejected because:\n{reasons}\n"
-        "Write the report again. Copy every amount exactly as it is in the figures "
+        "Write the answer again. Take totals, changes and the largest changes straight "
+        "from the figures (key_figures); do not work them out yourself. "
+        "Copy every amount exactly as it is in the figures "
         "with the same digits and the same magnitude. Do not round amounts or make up "
         "thresholds. Leave out any number that is "
         "not in the figures."
     )
 
 
-def _checked_report(adapter: Any, question: str, shown: dict[str, Any], language: str) -> str:
-    """Ask for the report, and ask again with the reasons when the checker rejects it."""
+def _checked_answer(
+    adapter: Any,
+    question: str,
+    shown: dict[str, Any],
+    language: str,
+    *,
+    kind: str = "Situation report",
+    retries: int = _REPORT_RETRIES,
+) -> str:
+    """Ask, and ask again with the checker's reasons when it rejects the answer."""
     ask = question
-    for attempt in range(_REPORT_RETRIES + 1):
+    for attempt in range(retries + 1):
         answer = adapter.interpret_figures(ask, shown)
         try:
             _reject_monthly_only(answer, shown)
             return require_displayable_answer(answer, shown)
         except AnswerRejected as exc:
-            _log_rejected(f"Situation report (try {attempt + 1})", answer, exc.problems)
-            if attempt >= _REPORT_RETRIES:
+            _log_rejected(f"{kind} (try {attempt + 1})", answer, exc.problems)
+            if attempt >= retries:
                 raise
             ask = _retry_question(question, exc.problems, language)
     raise AssertionError("unreachable")
@@ -325,7 +338,7 @@ def situation_report(
             timeout_s=settings.ollama_timeout,
         )
         shown = figures_for_answer(figures, question)
-        answer = _checked_report(adapter, question, shown, language)
+        answer = _checked_answer(adapter, question, shown, language)
     except ModelUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AnswerRejected as exc:
@@ -363,13 +376,9 @@ def chat_company_data(
             timeout_s=settings.ollama_timeout,
         )
         shown = figures_for_answer(figures, body.question)
-        answer = adapter.interpret_figures(body.question, shown)
-        try:
-            _reject_monthly_only(answer, shown)
-            answer = require_displayable_answer(answer, shown)
-        except AnswerRejected as exc:
-            _log_rejected("Chat", answer, exc.problems)
-            raise
+        answer = _checked_answer(
+            adapter, body.question, shown, body.language, kind="Chat", retries=_CHAT_RETRIES
+        )
     except ModelUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AnswerRejected as exc:
