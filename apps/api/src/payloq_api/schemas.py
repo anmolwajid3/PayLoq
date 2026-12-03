@@ -417,9 +417,24 @@ class SpotcheckAuditOut(BaseModel):
     verdict: str
 
 
+class SpotcheckFigureOut(BaseModel):
+    label_en: str
+    label_fi: str
+    value: float | None = None
+
+
+class SpotcheckFailureOut(BaseModel):
+    row_id: str
+    model: str
+    scenario_id: str
+    reason: str
+    marker: str | None = None
+
+
 class SpotcheckRowOut(BaseModel):
     row_id: str
     set: str
+    review_list: str = "factual"
     model: str
     scenario_id: str
     seed: int
@@ -432,6 +447,9 @@ class SpotcheckRowOut(BaseModel):
     judge_score: float | None = None
     auto_score: float | None = None
     judge_note: str | None = None
+    field_names: list[str] = Field(default_factory=list)
+    figures: list[SpotcheckFigureOut] = Field(default_factory=list)
+    figures_missing: bool = False
 
 
 class SpotcheckModelOut(BaseModel):
@@ -440,6 +458,7 @@ class SpotcheckModelOut(BaseModel):
     agreement: float | None = None
     decision_pending: bool
     decision: SpotcheckDecisionOut | None = None
+    interpretation_reviews: int = 0
 
 
 class SpotcheckOut(BaseModel):
@@ -450,6 +469,9 @@ class SpotcheckOut(BaseModel):
     fixed_seeds: list[int]
     random_per_model: int
     agreement_threshold: float
+    min_interpretation_reviews: int = 10
+    empty_count: int = 0
+    automatic_failures: list[SpotcheckFailureOut] = Field(default_factory=list)
     ready_made_scenarios: list[str]
     judge: ScorecardJudgeOut
     judge_toggle: JudgeToggleOut

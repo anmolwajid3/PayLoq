@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { SpotcheckSheet } from "../api";
 import { SpotcheckPage } from "./Spotcheck";
@@ -55,7 +55,7 @@ const OPEN: SpotcheckSheet = {
       seed: 2,
       question_id: "cash_end",
       question: "What is cash at period end?",
-      model_answer: "",
+      model_answer: "Cash at the end is 100.",
     },
   ],
   models: [
@@ -129,13 +129,14 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("shows fixed and random rows without judge scores before submit", async () => {
+it("shows interpretation and factual lists without judge scores before submit", async () => {
   vi.mocked(api.getSpotcheck).mockResolvedValue(OPEN);
   render(<SpotcheckPage />);
-  expect(await screen.findByText("Fixed set: ready-made scenarios × seeds 1, 2, 3, 42, 99")).toBeTruthy();
-  expect(screen.getByText("Random set: 10 answers per model, seed 42")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Interpretation" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Factual" })).toBeTruthy();
   expect(screen.getByText("Cash follows the stored figures.")).toBeTruthy();
-  expect(screen.getByText("No stored answer yet.")).toBeTruthy();
+  expect(screen.getByText("Cash at the end is 100.")).toBeTruthy();
+  expect(screen.queryByText("No stored answer yet.")).toBeNull();
   expect(screen.getByText("Live judging is off.")).toBeTruthy();
   expect(screen.getByText(/claude-sonnet-5-5/)).toBeTruthy();
   expect(screen.queryByRole("columnheader", { name: "Judge" })).toBeNull();
@@ -160,8 +161,8 @@ it("requires a reviewer name, then records the verdict and the pending decision"
   expect(submit).toHaveProperty("disabled", false);
   fireEvent.click(submit);
   expect(await screen.findByText("Below threshold, decision pending.")).toBeTruthy();
-  expect(screen.getByText(/79%/)).toBeTruthy();
-  expect(screen.getByText(/80%/)).toBeTruthy();
+  expect(screen.getAllByText(/79%/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/80%/).length).toBeGreaterThan(0);
   expect(screen.getAllByRole("columnheader", { name: "Judge" }).length).toBeGreaterThan(0);
   expect(screen.getAllByText("0.4142").length).toBeGreaterThan(0);
   expect(screen.getByText("reviewer-one")).toBeTruthy();
@@ -182,4 +183,79 @@ it("requires a reviewer name, then records the verdict and the pending decision"
     model: "phi3:mini",
     choice: "withhold",
   });
+});
+
+function listTable(name: string) {
+  const heading = screen.getByRole("heading", { name });
+  const wrap = heading.nextElementSibling as HTMLElement;
+  return within(wrap);
+}
+
+it("shows interpretation and factual lists", async () => {
+  vi.mocked(api.getSpotcheck).mockResolvedValue({
+    ...OPEN,
+    rows: [
+      {
+        ...OPEN.rows[0],
+        question: "Miksi kassa muuttuu ennusteessa? Käytä vain annettuja lukuja; älä keksi syitä.",
+        model_answer: "Tulkinta vastaus.",
+      },
+      {
+        ...OPEN.rows[1],
+        question_id: "cash_end",
+        question: "Mikä on kassasaldo kauden lopussa? Vastaa JSON: {\"value\": <luku>}",
+        model_answer: "Luku vastaus.",
+      },
+    ],
+  });
+  render(<SpotcheckPage />);
+  expect(await screen.findByRole("heading", { name: "Interpretation" })).toBeTruthy();
+  expect(listTable("Interpretation").getByText("Tulkinta vastaus.")).toBeTruthy();
+  expect(
+    listTable("Interpretation").getByText(
+      "Miksi kassa muuttuu ennusteessa? Käytä vain annettuja lukuja; älä keksi syitä.",
+    ),
+  ).toBeTruthy();
+  expect(listTable("Interpretation").queryByText("Luku vastaus.")).toBeNull();
+  expect(listTable("Factual").getByText("Luku vastaus.")).toBeTruthy();
+  expect(listTable("Factual").getByText(/Mikä on kassasaldo kauden lopussa/)).toBeTruthy();
+  expect(listTable("Factual").queryByText("Tulkinta vastaus.")).toBeNull();
+});
+
+it("shows the sample rules", async () => {
+  vi.mocked(api.getSpotcheck).mockResolvedValue(OPEN);
+  render(<SpotcheckPage />);
+  expect(await screen.findByText(/the same cases for every model/)).toBeTruthy();
+  expect(screen.getByText(/The answer text is not part of the selection/)).toBeTruthy();
+  expect(
+    screen.getByText(
+      /Fixed set: every ready-made scenario at seeds 1, 2, 3, 42, and 99, interpretation only/,
+    ),
+  ).toBeTruthy();
+});
+
+it("shows the rubric before submit", async () => {
+  vi.mocked(api.getSpotcheck).mockResolvedValue(OPEN);
+  render(<SpotcheckPage />);
+  expect(await screen.findByRole("heading", { name: "Rubric" })).toBeTruthy();
+  expect(screen.getByText(/No unsupported external cause/)).toBeTruthy();
+  expect(screen.getByText(/The verdict does not change stored scores/)).toBeTruthy();
+  expect(screen.queryByRole("columnheader", { name: "Judge" })).toBeNull();
+});
+
+it("shows how many empty answers were not reviewed", async () => {
+  vi.mocked(api.getSpotcheck).mockResolvedValue({ ...OPEN, empty_count: 4 });
+  render(<SpotcheckPage />);
+  expect(await screen.findByText("4 answers were empty and are not reviewed.")).toBeTruthy();
+});
+
+it("shows that 10 is the working minimum", async () => {
+  vi.mocked(api.getSpotcheck).mockResolvedValue({ ...OPEN, min_interpretation_reviews: 10 });
+  render(<SpotcheckPage />);
+  expect(await screen.findByText("10 is the working minimum until you confirm it.")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Agreement counts interpretation reviews only, and only after 10 of them. Exact 80% is ranked. Spot-check does not change scores.",
+    ),
+  ).toBeTruthy();
 });

@@ -25,6 +25,7 @@ from payloq_benchmark.spotcheck_review import (
     _HIDDEN_OVERLAY_KEYS,
     DECISIONS,
     FIXED_SEEDS,
+    MIN_INTERPRETATION_REVIEWS,
     RANDOM_PER_MODEL,
     RANDOM_SAMPLE_SEED,
     VERDICTS,
@@ -32,6 +33,7 @@ from payloq_benchmark.spotcheck_review import (
     apply_hidden,
     apply_verdicts,
     build_catalog,
+    classify_automatic_failure,
     decision_pending,
     project_row,
     ready_made_scenario_ids,
@@ -120,9 +122,12 @@ def submit_spotcheck(
     verdicts: list[dict[str, str]],
 ) -> dict[str, Any]:
     name = _require_reviewer(reviewer)
-    catalog = build_catalog(repo_root)
-    incoming, notes = _verdict_map(verdicts, catalog)
     state = _load_state(artifact_dir)
+    preview = _rows(artifact_dir, repo_root, state)
+    review_ids = {
+        row["row_id"] for row in preview if classify_automatic_failure(row) is None
+    }
+    incoming, notes = _verdict_map(verdicts, review_ids)
     when = _now()
     state["submitted"] = True
     state["reviewer"] = name
@@ -130,21 +135,11 @@ def submit_spotcheck(
     state["verdicts"] = incoming
     state["notes"] = notes
     _remember_findings(state, notes, incoming)
-    audit = list(state.get("audit") or [])
-    for row in catalog:
-        audit.append(
-            {
-                "reviewer": name,
-                "date": when,
-                "row_id": row["row_id"],
-                "verdict": incoming[row["row_id"]],
-            }
-        )
-    state["audit"] = audit
+    state["audit"] = _unique_audit(list(state.get("audit") or []), incoming, name, when)
     _write_json(state_path(artifact_dir), state)
     rows = _rows(artifact_dir, repo_root, state)
     _sync_board(artifact_dir, rows, state)
-    logger.info("spot-check submit reviewer=%s at=%s rows=%s", name, when, len(catalog))
+    logger.info("spot-check submit reviewer=%s at=%s rows=%s", name, when, len(incoming))
     return _payload(artifact_dir, repo_root, reveal=True, state=state, rows=rows)
 
 
@@ -201,7 +196,8 @@ def _payload(
     material = rows if rows is not None else _rows(artifact_dir, repo_root, stored)
     submitted = bool(stored.get("submitted"))
     show_scores = submitted if reveal is None else reveal
-    public_rows = [project_row(row, reveal=show_scores) for row in material]
+    review_rows, failures = _split(material)
+    public_rows = [project_row(row, reveal=show_scores) for row in review_rows]
     toggle = snapshot()
     payload: dict[str, Any] = {
         "submitted": submitted,
@@ -211,6 +207,9 @@ def _payload(
         "fixed_seeds": list(FIXED_SEEDS),
         "random_per_model": RANDOM_PER_MODEL,
         "agreement_threshold": AGREEMENT_THRESHOLD,
+        "min_interpretation_reviews": MIN_INTERPRETATION_REVIEWS,
+        "empty_count": sum(1 for item in failures if item["reason"] == "empty"),
+        "automatic_failures": [item for item in failures if item["reason"] != "empty"],
         "ready_made_scenarios": ready_made_scenario_ids(repo_root),
         "judge": {
             "name": JUDGE_NAME,
@@ -252,19 +251,23 @@ def _model_view(
         if isinstance(item, dict) and item.get("model"):
             latest[str(item["model"])] = item
     shares = agreements_by_model(rows)
+    counts = _interpretation_counts(rows)
     view: list[dict[str, Any]] = []
     seen: set[str] = set()
     for model in spotcheck_models():
         seen.add(model)
-        view.append(_one_model(model, shares.get(model), latest.get(model)))
+        view.append(_one_model(model, shares.get(model), latest.get(model), counts.get(model, 0)))
     for model, share in shares.items():
         if model and model not in seen:
-            view.append(_one_model(model, share, latest.get(model)))
+            view.append(_one_model(model, share, latest.get(model), counts.get(model, 0)))
     return view
 
 
 def _one_model(
-    model: str, agreement: float | None, decision: dict[str, Any] | None
+    model: str,
+    agreement: float | None,
+    decision: dict[str, Any] | None,
+    interpretation_reviews: int = 0,
 ) -> dict[str, Any]:
     choice = str(decision.get("choice")) if decision else None
     status = status_from_agreement(agreement, decision=choice)
@@ -282,6 +285,7 @@ def _one_model(
         "status": status,
         "decision_pending": pending,
         "decision": shown,
+        "interpretation_reviews": interpretation_reviews,
     }
     if agreement is not None:
         item["agreement"] = agreement
@@ -300,15 +304,18 @@ def _sync_board(artifact_dir: Path, rows: list[dict[str, Any]], state: dict[str,
             by_model[model] = row
             ordered.append(row)
     for model, item in view.items():
-        if item.get("agreement") is None and item.get("decision") is None:
-            continue
         target = by_model.get(model)
         if target is None:
+            if item.get("agreement") is None and item.get("decision") is None:
+                if int(item.get("interpretation_reviews") or 0) < 1:
+                    continue
             target = {"model": model}
             by_model[model] = target
             ordered.append(target)
         before = {key: target.get(key) for key in _SCORE_KEYS}
-        if item.get("agreement") is not None:
+        if item.get("agreement") is None:
+            target.pop("agreement", None)
+        else:
             target["agreement"] = item["agreement"]
         status = item["status"]
         target["status"] = status
@@ -342,10 +349,74 @@ def _write_board(artifact_dir: Path, rows: list[dict[str, Any]]) -> None:
     _write_json(path, existing)
 
 
+def _split(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    review: list[dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
+    for row in rows:
+        failure = classify_automatic_failure(row)
+        if failure is None:
+            review.append(row)
+            continue
+        item = {
+            "row_id": str(row.get("row_id") or ""),
+            "model": str(row.get("model") or ""),
+            "scenario_id": str(row.get("scenario_id") or ""),
+            "reason": failure["reason"],
+        }
+        marker = failure.get("marker")
+        if marker:
+            item["marker"] = marker
+        failures.append(item)
+    return review, failures
+
+
+def _interpretation_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in rows:
+        if str(row.get("question_id") or "") != "interpretation":
+            continue
+        if row.get("verdict") not in VERDICTS:
+            continue
+        if classify_automatic_failure(row) is not None:
+            continue
+        model = str(row.get("model") or "")
+        counts[model] = counts.get(model, 0) + 1
+    return counts
+
+
+def _unique_audit(
+    audit: list[Any], incoming: dict[str, str], reviewer: str, when: str
+) -> list[dict[str, Any]]:
+    """One line per row id. A later submit replaces that line."""
+    order: list[str] = []
+    by_id: dict[str, dict[str, Any]] = {}
+    for entry in audit:
+        if not isinstance(entry, dict) or not entry.get("row_id"):
+            continue
+        row_id = str(entry["row_id"])
+        if row_id not in by_id:
+            order.append(row_id)
+        by_id[row_id] = {
+            "reviewer": entry.get("reviewer"),
+            "date": entry.get("date"),
+            "row_id": row_id,
+            "verdict": entry.get("verdict"),
+        }
+    for row_id, verdict in incoming.items():
+        if row_id not in by_id:
+            order.append(row_id)
+        by_id[row_id] = {
+            "reviewer": reviewer,
+            "date": when,
+            "row_id": row_id,
+            "verdict": verdict,
+        }
+    return [by_id[row_id] for row_id in order]
+
+
 def _verdict_map(
-    verdicts: list[dict[str, str]], catalog: list[dict[str, Any]]
+    verdicts: list[dict[str, str]], expected: set[str]
 ) -> tuple[dict[str, str], dict[str, str]]:
-    expected = {row["row_id"] for row in catalog}
     found: dict[str, str] = {}
     notes: dict[str, str] = {}
     for item in verdicts:

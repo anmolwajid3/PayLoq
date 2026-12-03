@@ -672,6 +672,28 @@ _EN_ONLY_MARKERS = re.compile(
 )
 
 
+def wrong_language_marker(text: str, *, expected_language: str) -> str | None:
+    """Marker when the answer's language does not match the prompt. None otherwise.
+
+    One lexicon: ``_FI_CHARS``, ``_FI_FINANCE_WORDS``, and ``_EN_ONLY_MARKERS``.
+    A Finnish prompt is English-only when those English markers hit at least
+    three times, no Finnish finance word hits, and the answer has no ä/ö/å.
+    One Finnish word is not a mismatch. An empty answer is not a mismatch.
+    An English prompt is not a mismatch. This function does not score.
+    """
+    if expected_language != "fi":
+        return None
+    body = (text or "").strip()
+    if not body:
+        return None
+    has_fi_chars = bool(_FI_CHARS.search(body))
+    fi_word_hits = len(_FI_FINANCE_WORDS.findall(body))
+    en_hits = len(_EN_ONLY_MARKERS.findall(body))
+    if en_hits >= 3 and fi_word_hits == 0 and not has_fi_chars:
+        return "en-only on FI prompt"
+    return None
+
+
 def grade_fi_quality(
     text: str,
     *,
@@ -701,7 +723,6 @@ def grade_fi_quality(
 
     has_fi_chars = bool(_FI_CHARS.search(text))
     fi_word_hits = len(_FI_FINANCE_WORDS.findall(text))
-    en_hits = len(_EN_ONLY_MARKERS.findall(text))
 
     # Marker score: diacritics + Finnish finance lexicon
     # ~3 FI finance terms → high band even without ä/ö/å (ASCII FI is common).
@@ -709,16 +730,17 @@ def grade_fi_quality(
     if has_fi_chars:
         marker = min(1.0, marker + 0.25)
 
-    # Soft penalty when answer looks EN-only on a FI question
-    en_only = 1.0 if (en_hits >= 3 and fi_word_hits == 0 and not has_fi_chars) else 0.0
+    # Soft penalty when the shared helper reports English-only on a FI question.
+    language_marker = wrong_language_marker(text, expected_language=expected_language)
+    en_only = 1.0 if language_marker else 0.0
     if en_only:
         marker = min(marker, 0.25)
 
     return GradeDetail(
         score=round(marker, 4),
         notes=(
-            "en-only on FI prompt"
-            if en_only
+            language_marker
+            if language_marker
             else f"fi_chars={has_fi_chars}; fi_words={fi_word_hits}"
         ),
         per_field={

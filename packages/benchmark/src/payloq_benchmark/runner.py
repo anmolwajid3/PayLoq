@@ -38,7 +38,7 @@ from payloq_benchmark.metrics import (
     HardwareNotes,
     estimate_cost_eur,
 )
-from payloq_benchmark.pack_summary import build_pack_summary
+from payloq_benchmark.pack_summary import build_pack_summary, numeric_figures
 from payloq_benchmark.cloud_cost import estimate_full_scorecard
 from payloq_benchmark.scorecard import (
     CLOUD_REFERENCE_LABEL,
@@ -197,7 +197,10 @@ def _run_one(
 ) -> ModelRunMetrics:
     call_metrics = CallMetrics(adapter=spec.adapter, model=spec.model)
     notes_parts: list[str] = []
-    detail: dict[str, Any] = {}
+    detail: dict[str, Any] = {
+        "language": str(getattr(inp.options, "language", "") or ""),
+        "figures": numeric_figures(pack_summary),
+    }
 
     # --- (a) parameter extraction vs answer key ---
     t0 = time.perf_counter()

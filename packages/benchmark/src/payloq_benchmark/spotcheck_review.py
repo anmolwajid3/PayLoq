@@ -4,21 +4,25 @@ The fixed set is every ready-made scenario at seeds 1, 2, 3, 42, and 99,
 for each race model. The random set is 10 further answers per model. The
 same sampling seed always selects the same random cases.
 
-Agreement is the share of a model's reviewed rows where the human verdict
-matches the stored judge verdict. Exact 80% ranks the model. 79% is below
-the threshold. This module does not call a model and does not read an API key.
+Agreement is the share of a model's interpretation reviews where the human
+verdict matches the stored judge verdict, and only after 10 of those reviews.
+Exact 80% ranks the model. 79% is below the threshold. This module does not
+call a model, does not read an API key, and does not change a score.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import random
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from payloq_llm.answer_checker import found_field_names
+
 from payloq_benchmark.config import BenchmarkConfig
-from payloq_benchmark.graders import DEFAULT_PROBES
+from payloq_benchmark.graders import DEFAULT_PROBES, wrong_language_marker
 from payloq_benchmark.ranking import (
     AGREEMENT_THRESHOLD,
     RACE_ON,
@@ -32,6 +36,21 @@ from payloq_benchmark.ranking import (
 FIXED_SEEDS: tuple[int, ...] = (1, 2, 3, 42, 99)
 RANDOM_PER_MODEL = 10
 RANDOM_SAMPLE_SEED = 42
+MIN_INTERPRETATION_REVIEWS = 10
+
+# Plain labels for pack figures. The wire uses these words, not the code keys.
+FIGURE_LABELS: dict[str, tuple[str, str]] = {
+    "cash_end": ("Cash at period end", "Kassasaldo kauden lopussa"),
+    "revenue_last": ("Revenue in the last month", "Viimeisimmän kuukauden liikevaihto"),
+    "mom_revenue_change": (
+        "Month-over-month revenue change",
+        "Liikevaihdon muutos kuukaudesta",
+    ),
+    "first_negative_projection_week": (
+        "First negative projection week",
+        "Ensimmäinen negatiivinen ennusteviikko",
+    ),
+}
 
 VERDICT_AGREE = "agree"
 VERDICT_DISAGREE = "disagree"
@@ -74,6 +93,9 @@ _HIDDEN_OVERLAY_KEYS = (
     "judge_score",
     "auto_score",
     "judge_note",
+    "figures",
+    "timeout",
+    "language",
 )
 
 
@@ -100,6 +122,24 @@ def probe_questions() -> list[tuple[str, str]]:
     return [(probe.id, probe.question_en) for probe in DEFAULT_PROBES]
 
 
+def scenario_language(root: Path, scenario_id: str) -> str:
+    """Language the ready-made scenario asks in. Missing files stay English."""
+    path = Path(root) / "scenarios" / scenario_id / "input.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return "en"
+    options = raw.get("options") if isinstance(raw, dict) else None
+    if isinstance(options, dict) and str(options.get("language") or "") == "fi":
+        return "fi"
+    return "en"
+
+
+def classify_wrong_language(text: str, *, expected_language: str) -> str | None:
+    """Same marker the scorecard classifier returns. Does not score."""
+    return wrong_language_marker(text, expected_language=expected_language)
+
+
 def make_row_id(
     set_name: str,
     model: str,
@@ -114,10 +154,19 @@ def build_catalog(root: Path, *, random_seed: int = RANDOM_SAMPLE_SEED) -> list[
     """Fixed grid plus the random sample. Answers and judge scores are empty here."""
     scenarios = ready_made_scenario_ids(root)
     models = spotcheck_models()
-    fixed_question = interpretation_question()
+    config = BenchmarkConfig()
+    languages = {scenario_id: scenario_language(root, scenario_id) for scenario_id in scenarios}
+    questions_en = dict(probe_questions())
+    questions_fi = {probe.id: probe.question_fi for probe in DEFAULT_PROBES}
     rows: list[dict[str, Any]] = []
     for model in models:
         for scenario_id in scenarios:
+            language = languages[scenario_id]
+            question = (
+                config.interpretation_question_fi
+                if language == "fi"
+                else config.interpretation_question_en
+            )
             for seed in FIXED_SEEDS:
                 rows.append(
                     _blank_row(
@@ -126,13 +175,17 @@ def build_catalog(root: Path, *, random_seed: int = RANDOM_SAMPLE_SEED) -> list[
                         scenario_id=scenario_id,
                         seed=seed,
                         question_id="interpretation",
-                        question=fixed_question,
+                        question=question,
+                        language=language,
                     )
                 )
     cases = random_cases(scenarios, probe_questions(), seed=random_seed, k=RANDOM_PER_MODEL)
-    questions = dict(probe_questions())
     for model in models:
         for scenario_id, seed, question_id in cases:
+            language = languages.get(scenario_id, "en")
+            question = (
+                questions_fi[question_id] if language == "fi" else questions_en[question_id]
+            )
             rows.append(
                 _blank_row(
                     set_name="random",
@@ -140,7 +193,8 @@ def build_catalog(root: Path, *, random_seed: int = RANDOM_SAMPLE_SEED) -> list[
                     scenario_id=scenario_id,
                     seed=seed,
                     question_id=question_id,
-                    question=questions[question_id],
+                    question=question,
+                    language=language,
                 )
             )
     rows.sort(key=_sort_key)
@@ -208,7 +262,18 @@ def project_row(row: dict[str, Any], *, reveal: bool) -> dict[str, Any]:
         "question_id": str(row.get("question_id") or ""),
         "question": str(row.get("question") or ""),
         "model_answer": str(row.get("model_answer") or ""),
+        "review_list": (
+            "interpretation" if str(row.get("question_id") or "") == "interpretation" else "factual"
+        ),
     }
+    names = row_field_names(public["model_answer"], row.get("figures"))
+    if names:
+        public["field_names"] = names
+    shown = public_figures(row)
+    if shown:
+        public["figures"] = shown
+    elif str(row.get("model_answer") or "").strip():
+        public["figures_missing"] = True
     verdict = row.get("verdict")
     if verdict in VERDICTS:
         public["verdict"] = verdict
@@ -258,13 +323,20 @@ def agreement_ratio(pairs: list[tuple[str, str]]) -> float | None:
 
 
 def agreement_for_rows(rows: list[dict[str, Any]]) -> float | None:
-    """Agreement over reviewed rows. A row with no judge verdict cannot match.
+    """Agreement over interpretation reviews, after at least 10 of them.
 
-    No judge verdicts at all means the judge has not been scored, so agreement
-    stays unknown instead of dropping the model below the threshold.
+    Factual rows and automatic failures stay out of the ratio. No judge
+    verdicts at all means the judge has not been scored, so agreement stays
+    unknown instead of dropping the model below the threshold.
     """
-    reviewed = [row for row in rows if row.get("verdict") in VERDICTS]
-    if not reviewed:
+    reviewed = [
+        row
+        for row in rows
+        if str(row.get("question_id") or "") == "interpretation"
+        and row.get("verdict") in VERDICTS
+        and classify_automatic_failure(row) is None
+    ]
+    if len(reviewed) < MIN_INTERPRETATION_REVIEWS:
         return None
     judged = [row for row in reviewed if row.get("judge_verdict") in JUDGE_VERDICTS]
     if not judged:
@@ -323,11 +395,7 @@ def answer_overlays_for_runs(
         interpretation = str(detail.get("interpretation_answer") or "").strip()
         if interpretation:
             row_id = make_row_id("fixed", model, scenario_id, seed, "interpretation")
-            extra: dict[str, str] = {"model_answer": interpretation}
-            judge_note = _judge_note(detail)
-            if judge_note:
-                extra["judge_note"] = judge_note
-            overlays[row_id] = extra
+            overlays[row_id] = _overlay_from_detail(detail, interpretation)
         probes = detail.get("probe_answers") or {}
         if not isinstance(probes, dict):
             continue
@@ -337,8 +405,29 @@ def answer_overlays_for_runs(
             if not body or not probe:
                 continue
             row_id = make_row_id("random", model, scenario_id, seed, probe)
-            overlays[row_id] = {"model_answer": body}
+            overlays[row_id] = _overlay_from_detail(detail, body)
     return overlays
+
+
+def _overlay_from_detail(detail: dict[str, Any], answer: str) -> dict[str, Any]:
+    """Answer text plus figures and timeout. Scores stay off the overlay."""
+    extra: dict[str, Any] = {"model_answer": answer}
+    if detail.get("timeout") is True:
+        extra["timeout"] = True
+    language = str(detail.get("language") or "").strip()
+    if language:
+        extra["language"] = language
+    figures = detail.get("figures")
+    if isinstance(figures, dict) and figures:
+        extra["figures"] = {
+            str(key): value
+            for key, value in figures.items()
+            if str(key) not in {"allowed_facts", "scenario_id"}
+        }
+    judge_note = _judge_note(detail)
+    if judge_note:
+        extra["judge_note"] = judge_note
+    return extra
 
 
 def _judge_note(detail: dict[str, Any]) -> str:
@@ -370,6 +459,55 @@ def fixed_case_pairs(rows: list[dict[str, Any]]) -> set[tuple[str, int]]:
     }
 
 
+def classify_automatic_failure(row: dict[str, Any]) -> dict[str, str] | None:
+    """Empty, timed out, or English-only on a Finnish prompt. Not a score."""
+    answer = str(row.get("model_answer") or "").strip()
+    if not answer:
+        return {"reason": "empty"}
+    if row.get("timeout") is True:
+        return {"reason": "timed_out"}
+    marker = classify_wrong_language(
+        answer, expected_language=str(row.get("language") or "en")
+    )
+    if marker:
+        return {"reason": "wrong_language", "marker": marker}
+    return None
+
+
+def row_field_names(answer: str, figures: Any) -> list[str]:
+    """E-11 tokens in the answer. Figure keys are checked, then dropped from the wire."""
+    probe: dict[str, Any] = {key: 0 for key in FIGURE_LABELS}
+    if isinstance(figures, dict):
+        for key, value in figures.items():
+            if isinstance(key, str) and "_" in key:
+                probe[key] = value
+    if not str(answer or "").strip():
+        return []
+    return found_field_names(answer, probe)
+
+
+def public_figures(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """Labeled numbers. A factual row shows the one figure its probe asks about."""
+    raw = row.get("figures")
+    if not isinstance(raw, dict):
+        return []
+    question_id = str(row.get("question_id") or "")
+    if question_id == "interpretation":
+        keys = [key for key in FIGURE_LABELS if key in raw]
+    elif question_id in FIGURE_LABELS and question_id in raw:
+        keys = [question_id]
+    else:
+        keys = [key for key in FIGURE_LABELS if key in raw]
+    shown: list[dict[str, Any]] = []
+    for key in keys:
+        value = raw.get(key)
+        if isinstance(value, bool) or (value is not None and not isinstance(value, (int, float))):
+            continue
+        label_en, label_fi = FIGURE_LABELS[key]
+        shown.append({"label_en": label_en, "label_fi": label_fi, "value": value})
+    return shown
+
+
 def _blank_row(
     *,
     set_name: str,
@@ -378,6 +516,7 @@ def _blank_row(
     seed: int,
     question_id: str,
     question: str,
+    language: str = "en",
 ) -> dict[str, Any]:
     return {
         "row_id": make_row_id(set_name, model, scenario_id, seed, question_id),
@@ -387,6 +526,7 @@ def _blank_row(
         "seed": int(seed),
         "question_id": question_id,
         "question": question,
+        "language": language,
         "model_answer": "",
     }
 
@@ -417,6 +557,7 @@ __all__ = [
     "DECISION_WITHHOLD",
     "FIXED_SEEDS",
     "HIDDEN_BEFORE_SUBMIT",
+    "MIN_INTERPRETATION_REVIEWS",
     "RANDOM_PER_MODEL",
     "RANDOM_SAMPLE_SEED",
     "STATUS_BELOW",
@@ -430,6 +571,8 @@ __all__ = [
     "apply_hidden",
     "apply_verdicts",
     "build_catalog",
+    "classify_automatic_failure",
+    "classify_wrong_language",
     "decision_pending",
     "fixed_case_pairs",
     "project_row",

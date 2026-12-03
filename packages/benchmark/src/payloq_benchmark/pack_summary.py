@@ -69,3 +69,15 @@ def build_pack_summary(pack: ScenarioPack) -> dict[str, Any]:
             "Do not invent external causes (customers leaving, bank freezes, fraud, etc.).",
         ],
     }
+
+
+def numeric_figures(summary: dict[str, Any]) -> dict[str, Any]:
+    """Numbers from a pack summary. Prose and ids stay out. Scores are not here."""
+    skip = {"allowed_facts", "scenario_id", "last_month", "prev_month"}
+    figures: dict[str, Any] = {}
+    for key, value in summary.items():
+        if key in skip or isinstance(value, bool):
+            continue
+        if isinstance(value, (int, float)) or value is None:
+            figures[str(key)] = value
+    return figures

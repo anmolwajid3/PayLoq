@@ -229,16 +229,21 @@ def ungrounded_number_problems(answer: str, figures: dict[str, Any]) -> list[str
     return problems
 
 
-def field_name_problems(answer: str, figures: dict[str, Any] | None = None) -> list[str]:
-    """E-11: answers are plain language and do not show field names."""
+def found_field_names(answer: str, figures: dict[str, Any] | None = None) -> list[str]:
+    """E-11 tokens present in the answer. Plain words without '_' are ignored."""
     tokens = set(field_name_tokens())
     if figures:
         tokens.update(_tokens_in_figures(figures))
-    found = [
+    return [
         token
         for token in sorted(tokens)
         if re.search(rf"(?<![A-Za-z0-9_]){re.escape(token)}(?![A-Za-z0-9_])", answer or "")
     ]
+
+
+def field_name_problems(answer: str, figures: dict[str, Any] | None = None) -> list[str]:
+    """E-11: answers are plain language and do not show field names."""
+    found = found_field_names(answer, figures)
     if not found:
         return []
     return [f"Answer shows field names: {', '.join(found)}."]

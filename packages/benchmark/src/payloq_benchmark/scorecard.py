@@ -84,6 +84,16 @@ def annotate_scorecard_rows(
     return out
 
 
+def classify_wrong_language(text: str, *, expected_language: str) -> str | None:
+    """Language class for a scorecard answer.
+
+    Same helper the spot-check uses. This does not write or change a score.
+    """
+    from payloq_benchmark.graders import wrong_language_marker
+
+    return wrong_language_marker(text, expected_language=expected_language)
+
+
 def is_timeout_text(text: str) -> bool:
     """True when an error string is a timeout."""
     low = (text or "").lower()

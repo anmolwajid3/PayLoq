@@ -353,6 +353,56 @@ const dict = {
     fi: "Satunnainen joukko: {count} vastausta mallia kohden, siemen {seed}",
     en: "Random set: {count} answers per model, seed {seed}",
   },
+  interpretationList: { fi: "Tulkinta", en: "Interpretation" },
+  factualList: { fi: "Luvut", en: "Factual" },
+  sampleRules: {
+    fi: "Kiinteä joukko: jokainen valmis skenaario siemenillä {seeds}, vain tulkinta. Satunnainen joukko: {count} lisävastausta mallia kohden, siemen {seed}, samat tapaukset jokaiselle mallille, vain lukukysymykset. Sama siemen valitsee aina samat tapaukset. Vastauksen teksti ei kuulu valintaan.",
+    en: "Fixed set: every ready-made scenario at seeds {seeds}, interpretation only. Random set: {count} further answers per model, seed {seed}, the same cases for every model, factual probes only. The same seed always selects the same cases. The answer text is not part of the selection.",
+  },
+  rubricTitle: { fi: "Arviointiperuste", en: "Rubric" },
+  rubricFactual: {
+    fi: "Asiatarkkuus. Vastaus käyttää vain aineiston lukuja.",
+    en: "Factual. The answer uses only figures from the pack.",
+  },
+  rubricUnderstandable: {
+    fi: "Ymmärrettävyys. Selkeä kieli lukijalle, joka ei ole kirjanpitäjä.",
+    en: "Understandable. Clear language for a non-accountant reader.",
+  },
+  rubricInvented: {
+    fi: "Ei keksittyjä syitä. Ei perustelematonta ulkoista syytä.",
+    en: "No invented causes. No unsupported external cause.",
+  },
+  rubricFinnish: {
+    fi: "Suomen kielen laatu. Suomenkielisessä kysymyksessä pelkkä englanti on tällä rivillä heikko.",
+    en: "Finnish quality. On a Finnish prompt, English-only wording is weak on this line.",
+  },
+  rubricAgree: {
+    fi: "Samaa mieltä kun nämä neljä täyttyvät. Arvio ei muuta tallennettuja pisteitä.",
+    en: "Agree when those four hold. The verdict does not change stored scores.",
+  },
+  emptyAnswers: {
+    fi: "{count} vastausta oli tyhjiä, eikä niitä arvioida.",
+    en: "{count} answers were empty and are not reviewed.",
+  },
+  figuresMissing: {
+    fi: "Lukuja ei ole tallennettu tämän vastauksen kanssa.",
+    en: "Figures were not stored with this answer.",
+  },
+  fieldNameFlag: {
+    fi: "Vastaus näyttää kenttänimet: {names}.",
+    en: "Answer shows field names: {names}.",
+  },
+  failureTimedOut: { fi: "Aikakatkaistu.", en: "Timed out." },
+  failureWrongLanguage: { fi: "Väärä kieli.", en: "Wrong language." },
+  automaticFailures: { fi: "Automaattiset hylkäykset", en: "Automatic failures" },
+  workingMinimum: {
+    fi: "{count} on käytössä oleva minimi, kunnes vahvistat sen.",
+    en: "{count} is the working minimum until you confirm it.",
+  },
+  interpretationReviewCount: {
+    fi: "{count} tulkinta-arviota",
+    en: "{count} interpretation reviews",
+  },
   agree: { fi: "Samaa mieltä", en: "Agree" },
   disagree: { fi: "Eri mieltä", en: "Disagree" },
   unsure: { fi: "Epävarma", en: "Unsure" },
@@ -428,8 +478,8 @@ const dict = {
   reviewInProgress: { fi: "Pistokoe: kesken", en: "Spot-check: in progress" },
   reviewComplete: { fi: "Pistokoe: valmis", en: "Spot-check: complete" },
   agreementAdvisory: {
-    fi: "Yhteisymmärrys on neuvoa-antava. Tulostaulun ranking on jo käytettävissä.",
-    en: "Agreement is advisory. Scorecard ranking is already usable.",
+    fi: "Yhteisymmärrys lasketaan vain tulkinta-arvioista, ja vasta kun niitä on {count}. Tasan 80 % on rankattu. Pistokoe ei muuta pisteitä.",
+    en: "Agreement counts interpretation reviews only, and only after {count} of them. Exact 80% is ranked. Spot-check does not change scores.",
   },
   whyDisagree: { fi: "Miksi eri mieltä (valinnainen)", en: "Why you disagree (optional)" },
   showMore: { fi: "Näytä lisää", en: "Show more" },
