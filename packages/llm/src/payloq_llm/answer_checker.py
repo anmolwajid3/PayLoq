@@ -17,6 +17,22 @@ _MONTH_YM = re.compile(r"(?<![\d.,])(?:19|20)\d{2}-(?:0[1-9]|1[0-2])(?![\d-])")
 _MONTH_MY = re.compile(r"(?<![\d.,])(?:0?[1-9]|1[0-2])[./](?:19|20)\d{2}(?![\d]|[.,]\d)")
 # A year may end a sentence ("in October 2026."); only a following digit keeps it a number.
 _YEAR = re.compile(r"(?<![\d.,])(?:19|20)\d{2}(?!\d|[.,]\d)")
+# A date written with a month name: "May 9, 2026", "9 May 2026", "on Oct 31",
+# "9. toukokuuta 2026". The day and the year are not amounts.
+_MONTH_EN = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
+    r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
+)
+_MONTH_FI = (
+    r"(?:tammi|helmi|maalis|huhti|touko|kesä|heinä|elo|syys|loka|marras|joulu)"
+    r"kuu(?:ta|n)?"
+)
+_DATE_WORDS = re.compile(
+    rf"\b{_MONTH_EN}\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?:,?\s*(?:19|20)\d{{2}}\b)?"
+    rf"|\b\d{{1,2}}(?:st|nd|rd|th)?\.?\s+(?:of\s+)?(?:{_MONTH_EN}|{_MONTH_FI})\b"
+    rf"(?:,?\s*(?:19|20)\d{{2}}\b)?",
+    re.IGNORECASE,
+)
 # A share written as a percent: "36 %", "36%", "36 prosenttia", "36 percent".
 _PERCENT_AFTER = re.compile(r"\s*(?:%|prosent|percent|per cent)", re.IGNORECASE)
 _PERCENT_TOLERANCE = 0.5  # half a percentage point, the same rounding as an amount
@@ -27,13 +43,13 @@ _WEEK_LABEL = re.compile(
 # Thousands groups before a single decimal, so 1,300,000 stays one value.
 # A sign may be a hyphen or a unicode minus, with a space, or trailing (1 234,56-).
 _NUMBER = re.compile(
-    r"[-+\u2212\u2013]?\s*(?:"
+    r"[-+\u2212\u2013]?[ \t\u00a0\u202f]*(?:"
     r"\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?"
     r"|\d{1,3}(?:\.\d{3})+(?:,\d+)?"
     r"|\d{1,3}(?:,\d{3})+(?:\.\d+)?"
     r"|\d+[.,]\d+"
     r"|\d+"
-    r")(?:\s*[-+\u2212\u2013](?!\d))?"
+    r")(?:[ \t\u00a0\u202f]*[-+\u2212\u2013](?!\d))?"
 )
 _LOWEST_WORD = re.compile(r"\b(lowest|alin|pienin|matalin)\b", re.IGNORECASE)
 _HISTORY_WORD = re.compile(r"\b(history|historia|kassahistoria)\b", re.IGNORECASE)
@@ -48,6 +64,8 @@ _CHANGE_WORD = re.compile(
     r"laski|muutos|pudotus)\b",
     re.IGNORECASE,
 )
+# A list bullet ("- 287 739 €") is not a minus sign when the text is a list.
+_BULLET = re.compile(r"^([ \t]*)[-+*\u2022\u2013\u2212][ \t]+", re.MULTILINE)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 
 WITHHELD_ANSWER = (
@@ -121,8 +139,13 @@ def _mask_dates_years_and_weeks(text: str) -> str:
     def blank(match: re.Match[str]) -> str:
         return " " * len(match.group(0))
 
-    masked = _DATE.sub(blank, text)
+    # Two or more lines starting with "- " are a list; one alone may be a minus.
+    masked = text
+    if len(_BULLET.findall(text)) >= 2:
+        masked = _BULLET.sub(lambda m: " " * len(m.group(0)), text)
+    masked = _DATE.sub(blank, masked)
     masked = _DATE_DMY.sub(blank, masked)
+    masked = _DATE_WORDS.sub(blank, masked)
     masked = _MONTH_YM.sub(blank, masked)
     masked = _MONTH_MY.sub(blank, masked)
 
@@ -546,26 +569,37 @@ def lowest_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
     projection = _normalized_rows(figures.get("projection_from_open_invoices") or [])
     history_min = _lowest_value(history)
     projection_min = _lowest_value(projection)
+    projection_problem = (
+        None if projection_min is None else f"The lowest projection balance is {projection_min:.2f}."
+    )
+    history_problem = (
+        None
+        if history_min is None
+        else (
+            f"The lowest history balance is {history_min:.2f}. "
+            "It comes from balance history, not the projection."
+        )
+    )
+    everywhere = numbers_outside_dates(answer or "")
     problems: list[str] = []
     for sentence in _SENTENCE.split(answer or ""):
         if not sentence.strip() or _LOWEST_WORD.search(sentence) is None:
             continue
         amounts = numbers_outside_dates(sentence)
         if _sentence_uses_projection(sentence):
-            if projection_min is None:
-                continue
-            if any(within_rounding(amount, projection_min) for amount in amounts):
-                continue
-            problems.append(f"The lowest projection balance is {projection_min:.2f}.")
+            expected, problem = projection_min, projection_problem
+        else:
+            expected, problem = history_min, history_problem
+        if expected is None or problem is None:
             continue
-        if history_min is None:
+        if any(within_rounding(amount, expected) for amount in amounts):
             continue
-        if any(within_rounding(amount, history_min) for amount in amounts):
+        # A heading or "the lowest was on May 9" has no amount of its own; the
+        # amount may be on the next line. It must still be somewhere in the answer.
+        if not amounts and any(within_rounding(amount, expected) for amount in everywhere):
             continue
-        problems.append(
-            f"The lowest history balance is {history_min:.2f}. "
-            "It comes from balance history, not the projection."
-        )
+        if problem not in problems:
+            problems.append(problem)
     return problems
 
 

@@ -673,3 +673,51 @@ def test_four_uploads_pass_balance_history_for_every_question(client: TestClient
     assert captured[2][0] == monthly_question
     assert any(row.get("balance") == 287739 for row in captured[2][1]["balance_history"])
     su.clear_session("payloq")
+
+
+def test_situation_report_retries_a_rejected_answer(client: TestClient, monkeypatch):
+    """A misstated amount is sent back to the model with the reason before the report fails."""
+    from payloq_api.services import session_upload as su
+
+    su.clear_session("payloq")
+    headers = _headers(client)
+    root = Path(__file__).resolve().parents[1]
+    cash = (root / "scenarios" / "good" / "cash_and_invoices.json").read_bytes()
+    uploaded = client.post(
+        "/api/company-data/upload",
+        headers=headers,
+        files=[("files", ("cash_and_invoices.json", cash, "application/json"))],
+    )
+    assert uploaded.status_code == 200, uploaded.text
+
+    asked: list[str] = []
+
+    class Misstates:
+        def __init__(self, good_after: int) -> None:
+            self.good_after = good_after
+
+        def interpret_figures(self, question: str, figures: dict) -> str:
+            asked.append(question)
+            if len(asked) <= self.good_after:
+                return "Kassa on 3 300 000 €."
+            return "Kassa on 330 000 €."
+
+    body = {"language": "fi", "ollama_model": "qwen2.5:7b"}
+    monkeypatch.setattr(
+        "payloq_api.routers.company_data.get_adapter", lambda *_a, **_k: Misstates(1)
+    )
+    fixed = client.post("/api/company-data/situation-report", headers=headers, json=body)
+    assert fixed.status_code == 200, fixed.text
+    assert fixed.json()["answer"] == "Kassa on 330 000 €."
+    assert len(asked) == 2
+    assert "3300000.00" in asked[1]
+
+    asked.clear()
+    monkeypatch.setattr(
+        "payloq_api.routers.company_data.get_adapter", lambda *_a, **_k: Misstates(99)
+    )
+    failed = client.post("/api/company-data/situation-report", headers=headers, json=body)
+    assert failed.status_code == 422, failed.text
+    assert "3300000.00" in failed.text
+    assert len(asked) == 3
+    su.clear_session("payloq")

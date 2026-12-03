@@ -402,3 +402,47 @@ def test_tenfold_cash_is_still_rejected() -> None:
     figures = _good_figures_with_input()
     problems = ungrounded_number_problems("Kassa on 3 300 000 €.", figures)
     assert problems == ["3300000.00 is not in the figures within the rounding tolerance."]
+
+
+def test_dates_with_month_names_are_not_amounts() -> None:
+    assert numbers_outside_dates("On May 9, 2026 the balance was €287,739.") == [287739.0]
+    assert numbers_outside_dates("Cash on 31 October 2026 and on Nov 7.") == []
+    assert numbers_outside_dates("Kassa 9. toukokuuta 2026 oli 287 739 €.") == [287739.0]
+    assert numbers_outside_dates("Kassa 31.10.2026 ja 7 marraskuuta.") == []
+    assert numbers_outside_dates("May 9 items cost 12 EUR") == [12.0]
+
+
+def _lowest_figures() -> dict:
+    return {
+        "balance_history": [
+            {"date": "2026-05-09", "balance": 287739},
+            {"date": "2026-10-31", "balance": 330000},
+        ],
+        "projection_from_open_invoices": [
+            {"week": 1, "week_end": "2026-11-07", "projected_balance": 384908},
+        ],
+    }
+
+
+def test_lowest_amount_may_follow_a_heading_or_the_date_sentence() -> None:
+    figures = _lowest_figures()
+    for text in (
+        "The lowest cash balance was €287,739 on May 9, 2026.",
+        "**Lowest cash balance:**\n- Amount: €287,739\n- Date: May 9, 2026",
+        "The lowest cash balance occurred on May 9, 2026. The balance was €287,739.",
+        "### Lowest Cash Balance\nThe lowest cash balance was **€287,739** on **May 9, 2026**.",
+    ):
+        assert check_answer(text, figures) == [], text
+
+
+def test_lowest_without_the_right_amount_is_still_rejected() -> None:
+    figures = _lowest_figures()
+    assert lowest_balance_problems("The lowest cash balance was €330,000.", figures)
+    assert lowest_balance_problems("**Lowest cash balance:**\n- Amount: €330,000", figures)
+
+
+def test_list_bullets_and_line_breaks_are_not_minus_signs() -> None:
+    assert numbers_outside_dates("- Amount: €287,739\n- Date: May 9, 2026") == [287739.0]
+    assert numbers_outside_dates("- 287 739 €\n* 330 000 €") == [287739.0, 330000.0]
+    assert numbers_outside_dates("Change: -11 678 €") == [-11678.0]
+    assert numbers_outside_dates("Muutos 1 234,56- €") == [-1234.56]

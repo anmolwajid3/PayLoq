@@ -131,6 +131,44 @@ def _reject_monthly_only(answer: str, figures: dict[str, Any]) -> None:
         )
 
 
+# A situation report is long and has many amounts, so a small local model
+# sometimes misstates one (for example 3 300 000 for a cash of 330 000).
+# The report is asked for again with the checker's reasons before it fails.
+_REPORT_RETRIES = 2
+
+
+def _retry_question(question: str, problems: list[str], language: str) -> str:
+    reasons = "\n".join(f"- {problem}" for problem in problems)
+    if language == "fi":
+        return (
+            f"{question}\n\nEdellinen vastaus hylättiin, koska:\n{reasons}\n"
+            "Kirjoita raportti uudelleen. Kopioi jokainen summa täsmälleen sellaisena "
+            "kuin se on luvuissa (esimerkiksi kassa 330 000, ei 3 300 000). "
+            "Jätä pois luku, jota ei löydy luvuista."
+        )
+    return (
+        f"{question}\n\nThe previous answer was rejected because:\n{reasons}\n"
+        "Write the report again. Copy every amount exactly as it is in the figures "
+        "(for example cash 330 000, not 3 300 000). Leave out any number that is "
+        "not in the figures."
+    )
+
+
+def _checked_report(adapter: Any, question: str, shown: dict[str, Any], language: str) -> str:
+    """Ask for the report, and ask again with the reasons when the checker rejects it."""
+    ask = question
+    for attempt in range(_REPORT_RETRIES + 1):
+        answer = adapter.interpret_figures(ask, shown)
+        try:
+            _reject_monthly_only(answer, shown)
+            return require_displayable_answer(answer, shown)
+        except AnswerRejected as exc:
+            if attempt >= _REPORT_RETRIES:
+                raise
+            ask = _retry_question(question, exc.problems, language)
+    raise AssertionError("unreachable")
+
+
 def _monthly_stub(monthly: Any) -> dict[str, Any]:
     months = monthly.get("months") if isinstance(monthly, dict) else None
     count = len(months) if isinstance(months, list) else 0
@@ -249,13 +287,15 @@ def situation_report(
     elif language == "fi":
         question = (
             "Kirjoita lyhyt virtuaalikirjanpitäjän tilanneraportti yhtiöstä. "
-            "Käytä vain annettuja lukuja; älä keksi syitä. Mainitse kassa, "
+            "Käytä vain annettuja lukuja; älä keksi syitä. Kopioi summat "
+            "täsmälleen sellaisina kuin ne ovat luvuissa. Mainitse kassa, "
             "avoimet laskut ja lähiviikkojen riskit jos luvut sen näyttävät."
         )
     else:
         question = (
             "Write a short virtual-accountant situation report for this company. "
-            "Use only the given figures; do not invent causes. Mention cash, "
+            "Use only the given figures; do not invent causes. Copy amounts "
+            "exactly as they are in the figures. Mention cash, "
             "open invoices, and near-term risks when the figures show them."
         )
     try:
@@ -268,9 +308,7 @@ def situation_report(
             timeout_s=settings.ollama_timeout,
         )
         shown = figures_for_answer(figures, question)
-        answer = adapter.interpret_figures(question, shown)
-        _reject_monthly_only(answer, shown)
-        answer = require_displayable_answer(answer, shown)
+        answer = _checked_report(adapter, question, shown, language)
     except ModelUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AnswerRejected as exc:
