@@ -136,7 +136,25 @@ Dates and balances come from week_table only. Write plain sentences. Never write
 """.strip()
 
 
+def _weekly_history_present(figures: dict[str, Any]) -> bool:
+    history = figures.get("balance_history")
+    if isinstance(history, list) and history:
+        return True
+    cash = figures.get("cash_and_invoices")
+    if isinstance(cash, dict):
+        nested = cash.get("balance_history")
+        if isinstance(nested, list) and nested:
+            return True
+    return False
+
+
 def interpretation_prompt(question: str, pack_summary: dict[str, Any]) -> str:
+    weekly_rule = ""
+    if _weekly_history_present(pack_summary):
+        weekly_rule = (
+            "11. Weekly cash history is included in the figures. "
+            "Do not answer that only monthly reports are available.\n"
+        )
     return (
         "HARD RULES — follow all of them:\n"
         "1. Answer ONLY from the Figures JSON below. Do not use outside knowledge.\n"
@@ -156,8 +174,10 @@ def interpretation_prompt(question: str, pack_summary: dict[str, Any]) -> str:
         "7. Reply in Finnish if the question is Finnish; otherwise English. Keep it short (2–4 sentences).\n"
         "8. Every date you give together with a balance must be one row of week_table: "
         "that row's date and that row's balance. Do not mix history and projection.\n"
-        "9. Every number must already be in the figures. Rounding to the nearest euro is allowed.\n"
-        "10. Plain language only. Never write field names or snake_case keys.\n\n"
+        "9. Every number must be a figure, or a difference, sum, minimum, or maximum "
+        "taken from those figures. Rounding to the nearest euro is allowed.\n"
+        "10. Plain language only. Never write field names or snake_case keys.\n"
+        f"{weekly_rule}\n"
         f"Figures JSON:\n{json.dumps(pack_summary, ensure_ascii=False)}\n\n"
         f"Question:\n{question}\n"
     )

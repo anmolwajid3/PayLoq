@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from itertools import pairwise
 from typing import Any
 
 from payloq_schemas.constants import ANSWER_ROUNDING_TOLERANCE, PARAM_FIELD_ALIASES
@@ -160,8 +161,85 @@ def within_rounding(left: float, right: float) -> bool:
     return abs(left - right) <= ANSWER_ROUNDING_TOLERANCE
 
 
+# Ordered amounts a reader can difference, total, or take min/max from.
+_SERIES_FIELDS = (
+    "balance",
+    "projected_balance",
+    "amount_incl_vat",
+    "amount",
+    "sales_inflow",
+    "purchase_outflow",
+    "delta",
+)
+
+
+def _as_float(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
+def _series_from_rows(rows: list[Any]) -> list[list[float]]:
+    buckets: dict[str, list[float]] = {key: [] for key in _SERIES_FIELDS}
+    seen = {key: False for key in _SERIES_FIELDS}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        for key in _SERIES_FIELDS:
+            number = _as_float(row.get(key))
+            if number is None:
+                continue
+            buckets[key].append(number)
+            seen[key] = True
+    return [buckets[key] for key in _SERIES_FIELDS if seen[key]]
+
+
+def _derived_from_series(values: list[float]) -> list[float]:
+    """Min, max, sum, the net change, and each step.
+
+    A step is kept with its sign. The magnitude of a drop is kept too, so
+    "fell by 1,100" matches a change of -1,100. The opposite sign of a figure
+    is not added.
+    """
+    if not values:
+        return []
+    derived = [min(values), max(values), float(sum(values))]
+    if len(values) < 2:
+        return derived
+    derived.append(values[-1] - values[0])
+    for earlier, later in pairwise(values):
+        delta = later - earlier
+        derived.append(delta)
+        derived.append(abs(delta))
+    return derived
+
+
+def _collect_series(value: Any, found: list[list[float]]) -> None:
+    if isinstance(value, dict):
+        for item in value.values():
+            _collect_series(item, found)
+        return
+    if not isinstance(value, list):
+        return
+    found.extend(_series_from_rows(value))
+    for item in value:
+        _collect_series(item, found)
+
+
+def derived_numbers(figures: dict[str, Any]) -> list[float]:
+    """History diffs, sums, and min/max taken from the figures."""
+    found: list[list[float]] = []
+    _collect_series(figures, found)
+    derived: list[float] = []
+    for series in found:
+        derived.extend(_derived_from_series(series))
+    return derived
+
+
 def number_in_figures(value: float, figures: dict[str, Any]) -> bool:
-    return any(within_rounding(value, figure) for figure in iter_numbers(figures))
+    if any(within_rounding(value, figure) for figure in iter_numbers(figures)):
+        return True
+    return any(within_rounding(value, item) for item in derived_numbers(figures))
 
 
 def field_name_tokens() -> frozenset[str]:
@@ -463,7 +541,10 @@ def lowest_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
 
 
 def ungrounded_number_problems(answer: str, figures: dict[str, Any]) -> list[str]:
-    """E-10: every number in the answer is a figure, within rounding tolerance."""
+    """E-10: every number is a figure or a derived diff, sum, or min/max.
+
+    Derived values use the same rounding tolerance as a figure.
+    """
     problems: list[str] = []
     for number in numbers_outside_dates(answer or ""):
         if not number_in_figures(number, figures):
