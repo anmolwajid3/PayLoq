@@ -15,12 +15,18 @@ from payloq_api.services.model_compare import (
     score_model_on_pack,
 )
 from payloq_benchmark.graders import (
+    classify_answer_failure,
     coerce_score,
     grade_numeric_reading,
     grade_parameters_binary,
     parse_unified_number,
 )
-from payloq_benchmark.judge import parse_judge_response
+from payloq_benchmark.judge import (
+    DEFAULT_JUDGE_INSTRUCTIONS,
+    JUDGE_AXIS_CAP,
+    cap_axes_for_ungrounded_figure,
+    parse_judge_response,
+)
 from payloq_benchmark.scorecard import local_recommendation_candidates
 from payloq_benchmark.store import MetricsStore
 from payloq_generator.engine import generate_pack, load_input
@@ -149,6 +155,247 @@ def test_failed_judges_are_out_of_the_average_and_counted(tmp_path: Path) -> Non
     summary_row = store.summary_by_model("batch")[0]
     assert summary_row["avg_judge"] == pytest.approx(0.8)
     assert summary_row["failed_judge_count"] == 1
+
+
+def test_stated_fields_are_the_only_parameter_denominator() -> None:
+    """Two stated fields score. The other nine, including cost shares, stay out."""
+    key = {
+        "monthly_revenue_start_eur": 21000,
+        "monthly_revenue_growth": 0.02,
+        "days_sales_outstanding": 20,
+        "days_payables_outstanding": 40,
+        "target_cash_at_end_eur": 5000,
+        "special_investment_eur": 999,
+        "cost_shares_of_revenue": {
+            "materials": 0.1,
+            "services": 0.2,
+            "personnel": 0.3,
+            "other": 0.4,
+        },
+        "partly_fixed_costs": True,
+    }
+    description = (
+        "Monthly revenue 21000 euro. DSO 20 days. "
+        "Materials, services, personnel, and other cost shares are partly fixed."
+    )
+    predicted = {
+        "monthly_revenue_start_eur": 21000,
+        "monthly_revenue_growth": 0.9,
+        "days_sales_outstanding": 20,
+        "days_payables_outstanding": 1,
+        "target_cash_at_end_eur": 1,
+        "special_investment_eur": 1,
+        "cost_shares_of_revenue": {
+            "materials": 0.9,
+            "services": 0.9,
+            "personnel": 0.9,
+            "other": 0.9,
+        },
+        "partly_fixed_costs": False,
+    }
+    graded = grade_parameters_binary(predicted, key, description=description)
+    assert set(graded.per_field) == {
+        "monthly_revenue_start_eur",
+        "days_sales_outstanding",
+    }
+    assert graded.score == pytest.approx(1.0)
+    predicted["days_sales_outstanding"] = 99
+    flipped = grade_parameters_binary(predicted, key, description=description)
+    assert set(flipped.per_field) == set(graded.per_field)
+    assert flipped.score == pytest.approx(0.5)
+    assert "cost_shares.materials" not in flipped.per_field
+    assert "partly_fixed_costs" not in flipped.per_field
+
+
+def test_ungrounded_figure_caps_two_judge_axes_and_is_counted() -> None:
+    assert JUDGE_AXIS_CAP == 0.4
+    assert "at most 0.4" in DEFAULT_JUDGE_INSTRUCTIONS
+    pack = {"cash_end": 500}
+    invented = "The cash balance is 2500."
+    capped, hit = cap_axes_for_ungrounded_figure(
+        invented,
+        pack,
+        {"factual": 1.0, "no_invented_causes": 1.0, "understandable": 1.0, "overall": 1.0},
+    )
+    assert hit is True
+    assert capped["factual"] == 0.4
+    assert capped["no_invented_causes"] == 0.4
+    assert capped["overall"] == 1.0
+    grounded, miss = cap_axes_for_ungrounded_figure(
+        "The cash balance is 500.",
+        pack,
+        {"factual": 1.0, "no_invented_causes": 1.0},
+    )
+    assert miss is False
+    assert grounded["factual"] == 1.0
+    assert grounded["no_invented_causes"] == 1.0
+
+    class Answerer:
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+        def extract_parameters(self, *_args, **_kwargs):
+            return {}
+
+        def interpret_figures(self, *_args, **_kwargs):
+            return self.text
+
+        def answer_numeric_probe(self, probe_id, _question, _summary):
+            values = {
+                "cash_end": '{"value": 500}',
+                "revenue_last": '{"value": 500}',
+                "mom_revenue_change": '{"value": 1}',
+                "first_negative_projection_week": '{"value": null}',
+            }
+            return values[probe_id]
+
+    class PerfectJudge:
+        def chat(self, _prompt, json_mode=False):
+            _ = json_mode
+            return (
+                '{"factual":1,"understandable":1,'
+                '"no_invented_causes":1,"overall":1,"notes":"ok"}'
+            )
+
+    summary = {
+        "cash_end": 500.0,
+        "revenue_last": 500.0,
+        "mom_revenue_change": 1.0,
+        "first_negative_projection_week": None,
+    }
+    invented_row = score_model_on_pack(
+        adapter=Answerer(invented),
+        model="candidate",
+        description_fi="Monthly revenue 18000 euro.",
+        description_en="Monthly revenue 18000 euro. DSO 20 days.",
+        options={},
+        parameter_key={"monthly_revenue_start_eur": 18000, "days_sales_outstanding": 20},
+        pack_summary=summary,
+        language="en",
+        judge_panel=[(JUDGE_NAME, PerfectJudge())],
+    )
+    assert invented_row["judge_axes"]["factual"] == pytest.approx(0.4)
+    assert invented_row["judge_axes"]["no_invented_causes"] == pytest.approx(0.4)
+    assert invented_row["judge_score"] == pytest.approx(0.45)
+    assert invented_row["judge_cap_count"] == 1
+    assert invented_row["failed_judge_count"] == 0
+
+    grounded_row = score_model_on_pack(
+        adapter=Answerer("The cash balance is 500."),
+        model="candidate",
+        description_fi="Monthly revenue 18000 euro.",
+        description_en="Monthly revenue 18000 euro. DSO 20 days.",
+        options={},
+        parameter_key={"monthly_revenue_start_eur": 18000, "days_sales_outstanding": 20},
+        pack_summary=summary,
+        language="en",
+        judge_panel=[(JUDGE_NAME, PerfectJudge())],
+    )
+    assert grounded_row["judge_axes"]["factual"] == pytest.approx(1.0)
+    assert grounded_row["judge_cap_count"] == 0
+    assert grounded_row["judge_score"] == pytest.approx(1.0)
+
+
+def test_one_finnish_word_in_english_is_not_zeroed() -> None:
+    one = classify_answer_failure(
+        "The cash balance is 500. kassa stays in the sentence.",
+        expected_language="en",
+    )
+    assert one is None
+    two = classify_answer_failure(
+        "The cash balance mentions kassa and liikevaihto.",
+        expected_language="en",
+    )
+    assert two is not None
+    assert two.reason == "wrong_language"
+    assert two.marker is not None
+    assert "kassa" in two.marker
+    assert "liikevaihto" in two.marker
+    english_on_finnish = classify_answer_failure(
+        "The cash balance and the revenue projection",
+        expected_language="fi",
+    )
+    assert english_on_finnish is not None
+    assert english_on_finnish.marker == "the"
+
+    class Answerer:
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+        def extract_parameters(self, *_args, **_kwargs):
+            return {"monthly_revenue_start_eur": 21000}
+
+        def interpret_figures(self, *_args, **_kwargs):
+            return self.text
+
+        def answer_numeric_probe(self, probe_id, _question, _summary):
+            values = {
+                "cash_end": '{"value": 500}',
+                "revenue_last": '{"value": 500}',
+                "mom_revenue_change": '{"value": 1}',
+                "first_negative_projection_week": '{"value": null}',
+            }
+            return values[probe_id]
+
+    summary = {
+        "cash_end": 500.0,
+        "revenue_last": 500.0,
+        "mom_revenue_change": 1.0,
+        "first_negative_projection_week": None,
+    }
+    kept = score_model_on_pack(
+        adapter=Answerer("The cash balance is 500. kassa stays."),
+        model="candidate",
+        description_fi="Monthly revenue 21000 euro.",
+        description_en="Monthly revenue 21000 euro.",
+        options={},
+        parameter_key={"monthly_revenue_start_eur": 21000},
+        pack_summary=summary,
+        language="en",
+    )
+    assert kept["flagged_answer_count"] == 0
+    assert kept["language_marker"] is None
+    assert kept["interpretation_score"] > 0
+    assert kept["parameter_score"] > 0
+
+    flagged = score_model_on_pack(
+        adapter=Answerer("The cash balance mentions kassa and liikevaihto."),
+        model="candidate",
+        description_fi="Monthly revenue 21000 euro.",
+        description_en="Monthly revenue 21000 euro.",
+        options={},
+        parameter_key={"monthly_revenue_start_eur": 21000},
+        pack_summary=summary,
+        language="en",
+    )
+    for axis in (
+        "parameter_score",
+        "reading_score",
+        "mom_score",
+        "interpretation_score",
+        "fi_quality_score",
+    ):
+        assert flagged[axis] == 0.0
+    assert flagged["flagged_answer_count"] == 1
+    assert flagged["failure_count"] == 1
+    assert flagged["language_marker"] is not None
+    assert "kassa" in flagged["language_marker"]
+    assert flagged["judge_score"] is None
+
+    blank = score_model_on_pack(
+        adapter=Answerer("   "),
+        model="candidate",
+        description_fi="Monthly revenue 21000 euro.",
+        description_en="Monthly revenue 21000 euro.",
+        options={},
+        parameter_key={"monthly_revenue_start_eur": 21000},
+        pack_summary=summary,
+        language="en",
+    )
+    assert blank["answer_flag"] == "empty"
+    assert blank["parameter_score"] == 0.0
+    assert blank["interpretation_score"] == 0.0
+    assert blank["flagged_answer_count"] == 1
 
 
 def test_timeout_is_marked_and_left_out_of_ranking(monkeypatch: pytest.MonkeyPatch) -> None:

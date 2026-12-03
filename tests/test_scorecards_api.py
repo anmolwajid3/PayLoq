@@ -23,6 +23,7 @@ get_settings.cache_clear()
 from fastapi.testclient import TestClient
 from payloq_api.main import app
 from payloq_api.services.judge_toggle import reset_judge_toggle
+from payloq_api.services.race import fingpt_record_path
 from payloq_api.services.scorecards import board_path
 from payloq_benchmark.ranking import FINGPT_TAG
 
@@ -42,9 +43,10 @@ def _toggle_off(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("PAYLOQ_CLOUD_BENCH", "1")
     monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR)
     monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_ANT)
-    path = board_path(get_settings().artifact_dir)
-    if path.exists():
-        path.unlink()
+    artifact = get_settings().artifact_dir
+    for path in (board_path(artifact), fingpt_record_path(artifact)):
+        if path.exists():
+            path.unlink()
     yield
     reset_judge_toggle()
 
@@ -71,14 +73,20 @@ def test_empty_scorecards_list_the_race_and_stay_off(client: TestClient) -> None
     assert body["judge_toggle"]["enabled"] is False
     assert body["judge_toggle"]["armed_by_shell"] is False
     assert body["top_count"] == 0
-    assert body["why"]["en"] == "No ranked models to show."
+    assert body["why"]["en"] == ""
+    assert body["recommendation_ready"] is False
     race = {row["model"]: row for row in body["race"]}
-    assert race[FINGPT_TAG]["availability"] == "on"
-    assert race[FINGPT_TAG]["included"] is True
+    assert race[FINGPT_TAG]["availability"] == "unverified"
+    assert race[FINGPT_TAG]["included"] is False
+    assert body["fingpt_warning"] == (
+        "FinGPT is unverified. It stays out of the ranking "
+        "until a Mac pull of this tag is verified."
+    )
+    assert body["cost_fields_note"] == "cost fields not counted: parser does not read them."
     assert race["gemma2:2b"]["availability"] == "on"
     assert race["gemma2:9b"]["availability"] == "off"
     assert race["gemma2:9b"]["optional"] is True
-    assert body["fingpt"]["availability"] == "on"
+    assert body["fingpt"]["availability"] == "unverified"
     blob = response.text
     assert FAKE_OR not in blob
     assert FAKE_ANT not in blob
@@ -125,12 +133,52 @@ def test_stored_board_is_what_scorecards_reads(client: TestClient) -> None:
     response = client.get("/api/scorecards", headers=_headers(client))
     assert response.status_code == 200, response.text
     body = response.json()
-    assert [row["model"] for row in body["top"]] == ["gemma2:2b", "mistral:7b", "phi3:mini"]
-    assert body["top_count"] == 3
+    assert [row["model"] for row in body["top"]] == ["mistral:7b", "phi3:mini"]
+    assert body["top_count"] == 2
     assert body["ranking_advisory"] is True
-    assert "Showing 3 ranked models" in body["why"]["en"]
-    assert body["top"][0]["spot_check_status"] == "below_threshold"
-    reasons = {row["model"]: row["exclusion_reason"] for row in body["others"]}
-    assert "gemma2:2b" not in reasons
+    assert body["recommendation_ready"] is True
+    assert "Ranked by composite score then latency" in body["why"]["en"]
+    assert "Showing 3" not in body["why"]["en"]
+    reasons = {row["model"]: row for row in body["others"]}
+    assert reasons["gemma2:2b"]["composite"] == 9
+    assert reasons["gemma2:2b"]["exclusion_reason"] == "Agreement is below the ranking threshold."
     assert FAKE_OR not in response.text
     assert "ANTHROPIC_API_KEY" not in response.text
+
+
+def test_fingpt_probe_from_the_app_clears_the_warning(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def present(models, *, host):
+        _ = host
+        return {model: model == FINGPT_TAG for model in models}
+
+    monkeypatch.setattr("payloq_api.services.race.probe_models", present)
+    before = client.get("/api/scorecards", headers=_headers(client))
+    assert before.json()["fingpt"]["availability"] == "unverified"
+    assert before.json()["fingpt_warning"]
+    probed = client.post("/api/scorecards/fingpt-probe", headers=_headers(client))
+    assert probed.status_code == 200, probed.text
+    body = probed.json()
+    assert body["fingpt"]["availability"] == "on"
+    assert body["fingpt_warning"] is None
+    assert body["fingpt_warning_fi"] is None
+    assert body["judge"]["name"] == "claude-sonnet-5-5"
+    assert body["judge"]["wire_model"] == "anthropic/claude-sonnet-5.5"
+    assert body["judge"]["live"] is False
+    assert body["judge_toggle"]["enabled"] is False
+    again = client.get("/api/scorecards", headers=_headers(client))
+    assert again.json()["fingpt_warning"] is None
+
+    def missing(models, *, host):
+        _ = host
+        return {model: False for model in models}
+
+    monkeypatch.setattr("payloq_api.services.race.probe_models", missing)
+    denied = client.post("/api/scorecards/fingpt-probe", headers=_headers(client))
+    assert denied.status_code == 200, denied.text
+    assert denied.json()["fingpt"]["availability"] == "unverified"
+    assert denied.json()["fingpt_warning"] == (
+        "FinGPT is unverified. It stays out of the ranking "
+        "until a Mac pull of this tag is verified."
+    )

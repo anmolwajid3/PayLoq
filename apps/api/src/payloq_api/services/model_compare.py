@@ -9,13 +9,19 @@ from typing import Any
 
 from payloq_benchmark.graders import (
     DEFAULT_PROBES,
+    classify_answer_failure,
     coerce_score,
     grade_fi_quality,
     grade_interpretation,
     grade_parameters_binary,
     grade_probes,
 )
-from payloq_benchmark.judge import judge_call_failed, run_llm_judge
+from payloq_benchmark.judge import (
+    cap_axes_for_ungrounded_figure,
+    judge_call_failed,
+    run_llm_judge,
+)
+from payloq_benchmark.ranking import whole_milliseconds
 from payloq_benchmark.pack_summary import build_pack_summary
 from payloq_benchmark.scorecard import (
     aggregate_judge_panel,
@@ -187,7 +193,9 @@ def score_model_on_pack(
         predicted = {}
 
     description = " ".join(
-        part.strip() for part in (description_fi or "", description_en or "") if part and part.strip()
+        part.strip()
+        for part in (description_fi or "", description_en or "")
+        if part and part.strip()
     )
     param_grade = grade_parameters_binary(
         predicted, parameter_key, description=description or None
@@ -217,6 +225,13 @@ def score_model_on_pack(
     interp_grade = grade_interpretation(interpretation, pack_summary, language=language)
     fi_grade = grade_fi_quality(interpretation, expected_language=language)
     latency_ms = (time.perf_counter() - t0) * 1000
+    early_notes = [part for part in notes if not str(part).startswith("judge ")]
+    timed_out_answer = any(is_timeout_text(part) for part in early_notes)
+    answer_flag = classify_answer_failure(
+        interpretation,
+        expected_language=language,
+        timed_out=timed_out_answer,
+    )
 
     wrong_params = [k for k, v in (param_grade.per_field or {}).items() if float(v) < 0.5]
     score_why: list[str] = []
@@ -234,7 +249,8 @@ def score_model_on_pack(
         panel_specs = [(judge_model, judge_adapter)]
 
     panel_rows: list[dict[str, Any]] = []
-    if interpretation.strip():
+    answer_cap = False
+    if answer_flag is None and interpretation.strip():
         for j_tag, j_adapter in panel_specs:
             # The judge is the named cloud model, never a compared candidate.
             named = JUDGE_NAME if is_judge_model(j_tag) or not j_tag else j_tag
@@ -267,11 +283,15 @@ def score_model_on_pack(
                     for k, v in (jg.per_field or {}).items()
                     if k != "failed"
                 }
-                if "ungrounded" in (interp_grade.notes or "") and j_score is not None:
+                j_axes, cap_hit = cap_axes_for_ungrounded_figure(
+                    interpretation, pack_summary, j_axes
+                )
+                if cap_hit:
+                    answer_cap = True
+                if (
+                    cap_hit or "ungrounded" in (interp_grade.notes or "")
+                ) and j_score is not None:
                     j_score = min(float(j_score), 0.45)
-                    for axis in ("factual", "no_invented_causes"):
-                        if axis in j_axes:
-                            j_axes[axis] = min(float(j_axes[axis]), 0.4)
                     j_notes = (
                         (j_notes + "; ").lstrip("; ")
                         + "capped: code found ungrounded amounts"
@@ -324,15 +344,15 @@ def score_model_on_pack(
     row: dict[str, Any] = {
         "model": model,
         "parameter_score": param_grade.score,
-        "reading_score": round(reading, 4),
-        "mom_score": round(mom, 4),
+        "reading_score": reading,
+        "mom_score": mom,
         "interpretation_score": interp_grade.score,
         "interpretation_axes": {
             k: float(v) for k, v in (interp_grade.per_field or {}).items()
         },
         "fi_quality_score": fi_grade.score,
         "fi_band": fi_band_label(fi_grade.score),
-        "latency_ms": round(latency_ms, 1),
+        "latency_ms": whole_milliseconds(latency_ms),
         "interpretation_answer": display,
         "answer_rejected": bool(rejected),
         "predicted_parameters": predicted,
@@ -345,6 +365,14 @@ def score_model_on_pack(
         "judge_notes": judge_notes,
         "judge_panel": panel_rows,
         "failed_judge_count": judge_stats["failed_judge_count"],
+        "judge_cap_count": 1 if answer_cap else 0,
+        "flagged_answer_count": 1 if answer_flag is not None else 0,
+        "failure_count": 1 if answer_flag is not None else 0,
+        "answer_flag": answer_flag.reason if answer_flag is not None else None,
+        "language_marker": answer_flag.marker if answer_flag is not None else None,
+        "language_markers": (
+            [answer_flag.marker] if answer_flag is not None and answer_flag.marker else []
+        ),
         "score_rationale": "; ".join(score_why) if score_why else "",
         "notes": "; ".join(notes) if notes else "",
     }
@@ -358,6 +386,24 @@ def score_model_on_pack(
         row[score_key] = coerce_score(row.get(score_key))
     model_notes = [part for part in notes if not str(part).startswith("judge ")]
     timed_out = any(is_timeout_text(part) for part in model_notes)
+    if timed_out and answer_flag is None:
+        answer_flag = classify_answer_failure(
+            interpretation, expected_language=language, timed_out=True
+        )
+        row["flagged_answer_count"] = 1
+        row["failure_count"] = 1
+        row["answer_flag"] = answer_flag.reason
+        row["language_marker"] = answer_flag.marker
+        row["language_markers"] = []
+    if answer_flag is not None:
+        for score_key in (
+            "parameter_score",
+            "reading_score",
+            "mom_score",
+            "interpretation_score",
+            "fi_quality_score",
+        ):
+            row[score_key] = 0.0
     row["status"] = "timeout" if timed_out else "ok"
     row["timeout"] = timed_out
     row["excluded_from_ranking"] = timed_out
@@ -510,7 +556,9 @@ def run_model_comparison(
         "judge_in_comparison_set": False,
         "judge_models": judge_models_used,
         "judge_dashboard": judge_dashboard,
-        "failed_judge_count": sum(int(row.get("failed_judge_count") or 0) for row in judge_dashboard),
+        "failed_judge_count": sum(
+            int(row.get("failed_judge_count") or 0) for row in judge_dashboard
+        ),
         "judge_role": (
             f"The only judge is {JUDGE_NAME}. It is named and is not in the comparison "
             "set. Failed judges score 0 and are left out of the average; the failed "

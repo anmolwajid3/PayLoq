@@ -27,6 +27,7 @@ get_settings.cache_clear()
 from fastapi.testclient import TestClient
 from payloq_api.main import app
 from payloq_api.services.judge_toggle import reset_judge_toggle
+from payloq_api.services.race import fingpt_record_path
 from payloq_api.services.scorecards import board_path
 from payloq_api.services.spotcheck import hidden_path, state_path
 from payloq_benchmark.ranking import FINGPT_TAG, JUDGE_NAME
@@ -64,6 +65,7 @@ def _clean(monkeypatch: pytest.MonkeyPatch):
         state_path(settings.artifact_dir),
         hidden_path(settings.artifact_dir),
         board_path(settings.artifact_dir),
+        fingpt_record_path(settings.artifact_dir),
     ):
         if path.exists():
             path.unlink()
@@ -310,12 +312,15 @@ def test_t22_submit_recalculates_status_and_keeps_scores(client: TestClient) -> 
     board = client.get("/api/scorecards", headers=_headers(client))
     assert board.status_code == 200, board.text
     top = [row["model"] for row in board.json()["top"]]
-    assert "gemma2:2b" in top
-    assert "mistral:7b" in top
-    assert "phi3:mini" in top
+    assert top == ["mistral:7b", "phi3:mini"] or set(top) == {"mistral:7b", "phi3:mini"}
+    assert "gemma2:2b" not in top
     assert "llama3.1:8b" not in top
-    reasons = {row["model"]: row["exclusion_reason"] for row in board.json()["others"]}
-    assert reasons["llama3.1:8b"] == "Ranked, outside the shown set."
+    others = {row["model"]: row for row in board.json()["others"]}
+    assert others["gemma2:2b"]["composite"] == 9
+    assert others["gemma2:2b"]["judge_score"] == 2
+    assert others["llama3.1:8b"]["composite"] == 3
+    assert others["gemma2:2b"]["exclusion_reason"] == "Agreement is below the ranking threshold."
+    assert others["llama3.1:8b"]["exclusion_reason"] == "Agreement is below the ranking threshold."
     assert FAKE_OR not in response.text
     assert "ANTHROPIC_API_KEY" not in response.text
 
