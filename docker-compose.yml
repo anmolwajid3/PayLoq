@@ -39,6 +39,9 @@ services:
       PAYLOQ_OLLAMA_TIMEOUT: "${PAYLOQ_OLLAMA_TIMEOUT:-900}"
       # Longest answer a local model may write, so a rambling model stops in time.
       PAYLOQ_OLLAMA_MAX_REPLY_TOKENS: "${PAYLOQ_OLLAMA_MAX_REPLY_TOKENS:-1536}"
+      # Your own description of the machine for the results report, e.g.
+      # PAYLOQ_HARDWARE_NOTE="MacBook Pro M3, 36 GB, Docker limit 24 GB"
+      PAYLOQ_HARDWARE_NOTE: "${PAYLOQ_HARDWARE_NOTE:-}"
       # Scorecards live judging reads this process env. Interpolated from
       # the project .env or the shell. Empty and whitespace count as unset.
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"

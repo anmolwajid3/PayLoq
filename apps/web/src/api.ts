@@ -139,6 +139,25 @@ export type ModelComparisonRow = {
   /** Plain reason a model has no scores (timed out, server error, empty answer). */
   failure_reason_en?: string;
   failure_reason_fi?: string;
+  tokens_in?: number | null;
+  tokens_out?: number | null;
+  tokens_total?: number | null;
+  /** Memory the model used, as the model server reports it. */
+  resource_use?: { memory_gb?: number; gpu_memory_gb?: number; tokens_total?: number | null };
+  interpretation_source?: "judge" | "code";
+  interpretation_code_score?: number | null;
+};
+
+export type MachineDetails = {
+  note?: string | null;
+  processor?: string | null;
+  architecture?: string | null;
+  cpu_cores?: number | null;
+  memory_gb_visible?: number | null;
+  operating_system?: string | null;
+  model_server?: string | null;
+  model_server_version?: string | null;
+  gpu_used?: boolean | null;
 };
 
 export type SideBySide = {
@@ -169,6 +188,7 @@ export type JudgeDashboardRow = {
 
 export type ModelComparison = {
   version?: number;
+  hardware?: MachineDetails;
   pack_model?: string;
   recommended_model?: string | null;
   judge_model?: string | null;

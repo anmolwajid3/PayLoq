@@ -6,9 +6,11 @@ import { useAuth } from "../auth";
 import { ArtifactViewer } from "../components/ArtifactViewer";
 import { BalanceHistoryChart, ProjectionChart } from "../components/CashChart";
 import { ChatDemo } from "../components/ChatDemo";
+import { MachineDetails } from "../components/MachineDetails";
 import { SoftWarnings, ValidationPanel } from "../components/SoftWarnings";
 import { changeLabel, formatChangeValue } from "../lib/runChanges";
 import { fmtEur } from "../lib/format";
+import { formatTokens } from "../lib/scoreFormat";
 import { resolveFieldSummary } from "../lib/fieldSummary";
 import { formatLlmLabel } from "../lib/llmLabel";
 import { fiBandLabel, fieldSourceLabel, isJudgeOff, sourceLabel } from "../lib/runSource";
@@ -30,6 +32,8 @@ const COLUMN_HELP = [
   "helpInterp",
   "helpJudge",
   "helpFi",
+  "helpTokens",
+  "helpMemory",
   "helpComposite",
 ] as const;
 
@@ -359,6 +363,12 @@ export function RunDetailPage() {
                         ))}
                         <th>{t("colFi", lang)}</th>
                         <th className="num">{t("colLatency", lang)}</th>
+                        <th className="num" title={t("helpTokens", lang)}>
+                          {t("colTokens", lang)}
+                        </th>
+                        <th className="num" title={t("helpMemory", lang)}>
+                          {t("colMemory", lang)}
+                        </th>
                         <th />
                       </tr>
                     </thead>
@@ -370,7 +380,7 @@ export function RunDetailPage() {
                         const panelByTag = Object.fromEntries(
                           (row.judge_panel || []).map((c) => [c.judge_model, c]),
                         );
-                        const colSpan = 9 + judgeCols.length;
+                        const colSpan = 11 + judgeCols.length;
                         const slotLabel = lang === "fi" ? row.slot_label_fi : row.slot_label_en;
                         const failureText =
                           lang === "fi" ? row.failure_reason_fi : row.failure_reason_en;
@@ -409,6 +419,16 @@ export function RunDetailPage() {
                               <td className="num">
                                 {row.latency_ms != null
                                   ? `${Math.round(row.latency_ms)} ms`
+                                  : "—"}
+                              </td>
+                              <td className="num">
+                                {row.tokens_total != null
+                                  ? formatTokens(row.tokens_total, lang)
+                                  : "—"}
+                              </td>
+                              <td className="num">
+                                {row.resource_use?.memory_gb != null
+                                  ? `${row.resource_use.memory_gb} GB`
                                   : "—"}
                               </td>
                               <td>
@@ -467,6 +487,7 @@ export function RunDetailPage() {
                   </table>
                 </div>
                 <ColumnHelp lang={lang} />
+                <MachineDetails machine={run.comparison.hardware} lang={lang} />
               </div>
             )}
 

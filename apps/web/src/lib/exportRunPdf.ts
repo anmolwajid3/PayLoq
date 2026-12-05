@@ -774,6 +774,9 @@ function comparisonSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
         t("colJudge", lang),
         t("colFi", lang),
         "Comp",
+        t("colLatency", lang),
+        t("colTokens", lang),
+        t("colMemory", lang),
       ],
     ],
     body: cmp.models.map((row) => [
@@ -788,6 +791,9 @@ function comparisonSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
       f(row.judge_score),
       fiBandLabel(row.fi_band, lang) || f(row.fi_quality_score),
       f(row.composite_score),
+      row.latency_ms != null ? `${Math.round(row.latency_ms)} ms` : "—",
+      row.tokens_total != null ? String(row.tokens_total) : "—",
+      row.resource_use?.memory_gb != null ? `${row.resource_use.memory_gb} GB` : "—",
     ]),
     styles: { ...TABLE_BASE.styles, fontSize: 7 },
   });
@@ -800,9 +806,27 @@ function comparisonSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
     "helpInterp",
     "helpJudge",
     "helpFi",
+    "helpTokens",
+    "helpMemory",
     "helpComposite",
   ] as const) {
     y = bodyText(doc, t(key, lang), y);
+  }
+  const hw = cmp.hardware;
+  if (hw) {
+    y = subTitle(doc, t("machineTitle", lang), y);
+    const gpu =
+      hw.gpu_used == null ? "—" : hw.gpu_used ? t("machineGpuUsed", lang) : t("machineGpuNotUsed", lang);
+    for (const [label, value] of [
+      [t("machineNote", lang), hw.note || "—"],
+      [t("machineProcessor", lang), [hw.processor, hw.architecture].filter(Boolean).join(" · ") || "—"],
+      [t("machineCores", lang), hw.cpu_cores != null ? String(hw.cpu_cores) : "—"],
+      [t("machineMemory", lang), hw.memory_gb_visible != null ? `${hw.memory_gb_visible} GB` : "—"],
+      [t("machineGpu", lang), gpu],
+      [t("machineServer", lang), [hw.model_server, hw.model_server_version].filter(Boolean).join(" ") || "—"],
+    ] as const) {
+      y = bodyText(doc, `${label}: ${value}`, y);
+    }
   }
   for (const row of cmp.models) {
     const failure = lang === "fi" ? row.failure_reason_fi : row.failure_reason_en;

@@ -1051,8 +1051,17 @@ def run_model_comparison(
             }
         )
 
+    from payloq_api.services.hardware import machine_details
+
+    gpu_used = any(
+        float((row.get("resource_use") or {}).get("gpu_memory_gb") or 0) > 0 for row in rows
+    )
+    has_memory = any("memory_gb" in (row.get("resource_use") or {}) for row in rows)
     payload: dict[str, Any] = {
         "version": 5,
+        "hardware": machine_details(
+            host or DEFAULT_OLLAMA_HOST, gpu_used=gpu_used if has_memory else None
+        ),
         "principle": "code calculates; models extract/interpret only",
         "pack_model": pack_model or DEFAULT_OLLAMA_MODEL,
         "judge_model": judge_model_used,

@@ -2716,3 +2716,31 @@ textarea {
   max-width: 22rem;
   white-space: normal;
 }
+
+/* Machine a comparison ran on */
+.machine-details {
+  margin-top: 0.75rem;
+  font-size: 0.9rem;
+}
+.machine-details dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.25rem 1rem;
+  margin: 0.4rem 0 0;
+}
+.machine-details dt {
+  color: var(--muted, #666);
+  font-size: 0.8rem;
+}
+.machine-details dd {
+  margin: 0;
+}
+.model-picker {
+  border: 1px solid var(--border, #ddd);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin: 0.75rem 0;
+}
+.model-picker .model-group {
+  margin: 0.5rem 0;
+}

@@ -273,10 +273,24 @@ def execute_all(
         use_judge=judge,
         on_progress=on_progress,
     )
+    from payloq_api.services.hardware import machine_details
+
+    gpu_used = any(
+        float((row.get("resource_use") or {}).get("gpu_memory_gb") or 0) > 0
+        for row in result.get("by_model") or []
+    )
+    has_memory = any(
+        "memory_gb" in (row.get("resource_use") or {}) for row in result.get("by_model") or []
+    )
     save_answers(
         artifact_dir,
         result,
-        {"depth": depth, "finished_at": _now(), "judge": JUDGE_NAME if judge else None},
+        {
+            "depth": depth,
+            "finished_at": _now(),
+            "judge": JUDGE_NAME if judge else None,
+            "hardware": machine_details(host, gpu_used=gpu_used if has_memory else None),
+        },
     )
     return list(result.get("by_model") or []), list(result.get("by_scenario") or [])
 
@@ -362,7 +376,9 @@ def _run(
             )
         by_model = {canonical_model(str(item.get("model") or "")): item for item in outcomes}
         for index, model in enumerate(runnable):
-            raw = dict(by_model.get(canonical_model(model)) or {"model": model, "unavailable": True})
+            raw = dict(
+                by_model.get(canonical_model(model)) or {"model": model, "unavailable": True}
+            )
             raw["by_scenario"] = [
                 cell
                 for cell in cells
@@ -459,9 +475,7 @@ def normalize_outcome(model: str, raw: dict[str, Any]) -> dict[str, Any]:
             present = True
     composite = _first_number(raw, ("composite", "composite_score"))
     if composite is None and present:
-        composite = float(
-            _composite({field: row.get(field) for field in _CRITERIA})
-        )
+        composite = float(_composite({field: row.get(field) for field in _CRITERIA}))
     row["composite"] = composite
     if row.get("latency_ms") is not None:
         row["latency_ms"] = whole_milliseconds(float(row["latency_ms"]))
@@ -525,8 +539,7 @@ def _store_outcome(artifact_dir: Path, outcome: dict[str, Any]) -> None:
             cell
             for cell in cells
             if not (
-                isinstance(cell, dict)
-                and canonical_model(str(cell.get("model") or "")) == model
+                isinstance(cell, dict) and canonical_model(str(cell.get("model") or "")) == model
             )
         ]
         for cell in incoming_cells:
@@ -771,13 +784,16 @@ def _scenario_cells(model: str, runs: list[Any]) -> list[dict[str, Any]]:
             latency = getattr(run, "latency_ms", None)
         if not scenario_id or status == "skipped":
             continue
-        if not any(scores.get(key) is not None for key in (
-            "parameter_score",
-            "reading_score",
-            "mom_score",
-            "interpretation_score",
-            "fi_quality_score",
-        )):
+        if not any(
+            scores.get(key) is not None
+            for key in (
+                "parameter_score",
+                "reading_score",
+                "mom_score",
+                "interpretation_score",
+                "fi_quality_score",
+            )
+        ):
             continue
         cells.append(
             {
