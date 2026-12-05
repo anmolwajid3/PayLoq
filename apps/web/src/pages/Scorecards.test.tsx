@@ -12,6 +12,33 @@ vi.mock("../api", () => ({
   saveJudgeConfig: vi.fn(),
   probeFingpt: vi.fn(),
   saveCostSettings: vi.fn(),
+  getInstalledModels: vi.fn(() =>
+    Promise.resolve({
+      server_reachable: true,
+      groups: [
+        { group: "small", label_en: "Small general model (up to 4B)", label_fi: "Pieni" },
+        { group: "mid", label_en: "Mid-size general model (5–10B)", label_fi: "Keski" },
+      ],
+      models: [
+        {
+          model: "qwen2.5:3b",
+          group: "small",
+          group_label_en: "Small general model (up to 4B)",
+          group_label_fi: "Pieni",
+          parameters_billion: 3,
+          disk_gb: 1.9,
+        },
+        {
+          model: "qwen2.5:7b",
+          group: "mid",
+          group_label_en: "Mid-size general model (5–10B)",
+          group_label_fi: "Keski",
+          parameters_billion: 7.6,
+          disk_gb: 4.7,
+        },
+      ],
+    }),
+  ),
   getLineup: vi.fn(() =>
     Promise.resolve({
       judge: "claude-sonnet-5-5",
@@ -196,7 +223,7 @@ it("shows the ranked models, the stored why, and the race list", async () => {
   expect(screen.getByText("40 ms")).toBeTruthy();
   expect(screen.getByText("0.012 €")).toBeTruthy();
   expect(screen.getByText(/paid licence/)).toBeTruthy();
-  expect(await screen.findByText("qwen2.5:3b")).toBeTruthy();
+  expect((await screen.findAllByText("qwen2.5:3b")).length).toBeGreaterThan(0);
   expect(screen.getByText("Models compared when generating")).toBeTruthy();
   expect(screen.getAllByText("5.00").length).toBeGreaterThan(0);
   expect(screen.queryByText(/sk-or/)).toBeNull();
@@ -214,18 +241,29 @@ it("starts the approved race and can turn live judging on", async () => {
     updated_at: "2026-12-01T12:00:00+00:00",
   });
   renderPage();
+  await waitFor(() =>
+    expect(
+      (screen.getByRole("checkbox", { name: /qwen2.5:3b/ }) as HTMLInputElement).checked,
+    ).toBe(true),
+  );
   fireEvent.click(await screen.findByRole("button", { name: "Run comparison" }));
-  await waitFor(() => expect(api.startRace).toHaveBeenCalledWith({ include_optional: false }));
+  await waitFor(() =>
+    expect(api.startRace).toHaveBeenCalledWith({ models: ["qwen2.5:3b"], depth: "quick" }),
+  );
   await waitFor(() =>
     expect(
       (screen.getByRole("button", { name: "Run comparison" }) as HTMLButtonElement).disabled,
     ).toBe(false),
   );
 
-  fireEvent.click(screen.getByRole("checkbox", { name: /gemma2:9b/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /qwen2.5:7b/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /Full comparison/ }));
   fireEvent.click(screen.getByRole("button", { name: "Run comparison" }));
   await waitFor(() =>
-    expect(api.startRace).toHaveBeenLastCalledWith({ include_optional: true }),
+    expect(api.startRace).toHaveBeenLastCalledWith({
+      models: ["qwen2.5:3b", "qwen2.5:7b"],
+      depth: "full",
+    }),
   );
   await waitFor(() =>
     expect(
@@ -252,6 +290,11 @@ it("shows a finished comparison without waiting for reload", async () => {
   vi.mocked(api.startRace).mockResolvedValue(running);
   vi.mocked(api.getRace).mockResolvedValue(DONE);
   renderPage();
+  await waitFor(() =>
+    expect(
+      (screen.getByRole("checkbox", { name: /qwen2.5:3b/ }) as HTMLInputElement).checked,
+    ).toBe(true),
+  );
   fireEvent.click(await screen.findByRole("button", { name: "Run comparison" }));
   expect(await screen.findByText("Comparison finished. (100%)")).toBeTruthy();
   expect(

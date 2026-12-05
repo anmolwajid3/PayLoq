@@ -34,7 +34,6 @@ from payloq_api.services.judge_toggle import (
 )
 from payloq_api.services.model_compare import _composite
 from payloq_api.services.race import (
-    execute_model,
     fingpt_record_path,
     idle_job,
     job_path,
@@ -44,7 +43,6 @@ from payloq_api.services.race import (
 )
 from payloq_api.services.scorecards import board_path
 from payloq_benchmark.ranking import FINGPT_TAG, build_scorecard_view
-from payloq_benchmark.runner import BenchmarkResult
 from payloq_llm.cloud_anthropic import CloudReferenceDisabled, build_product_cloud_adapter
 
 FAKE_OR = "sk-or-v1-fake-OPENROUTER-not-real"
@@ -90,6 +88,32 @@ def _wait_job(client: TestClient, headers: dict[str, str]) -> dict:
             return last
         time.sleep(0.02)
     raise AssertionError(last)
+
+
+def _patch_execute(monkeypatch: pytest.MonkeyPatch, execute) -> None:
+    """Run a per-model fake through the race's whole-benchmark hook."""
+
+    def execute_all(models, *, judge, repo_root, host, artifact_dir, depth="full", on_progress=None):
+        _ = depth
+        outcomes = []
+        for model in models:
+            if on_progress is not None:
+                on_progress({"done": 0, "total": 1, "stage": "model", "model": model})
+            try:
+                raw = execute(
+                    model,
+                    judge=judge,
+                    out_dir=None,
+                    repo_root=repo_root,
+                    host=host,
+                    artifact_dir=artifact_dir,
+                )
+            except TimeoutError:
+                raw = {"model": model, "timeout": True}
+            outcomes.append(raw)
+        return outcomes, []
+
+    monkeypatch.setattr("payloq_api.services.race.execute_all", execute_all)
 
 
 def _cards(body: dict) -> dict[str, dict]:
@@ -178,101 +202,6 @@ def test_normalize_timeout_is_excluded_and_has_no_invented_score() -> None:
     assert row["parameter_score"] == 0
 
 
-def test_execute_model_wraps_one_bench_cell(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    captured: dict = {}
-
-    def fake_run(config, *, scenarios_root=None):
-        captured["config"] = config
-        captured["root"] = scenarios_root
-        tag = config.models[0].model
-        if tag == "phi3:mini":
-            return BenchmarkResult(
-                batch_id="race-test",
-                runs=[],
-                summary={"by_model": [], "skipped_models": [{"model": tag, "reason": "not pulled"}]},
-                out_dir=tmp_path,
-            )
-        if tag == "gemma2:2b":
-            return BenchmarkResult(
-                batch_id="race-test",
-                runs=[],
-                summary={
-                    "by_model": [{"model": tag, "timeout": True, "timeout_count": 1}],
-                    "skipped_models": [],
-                },
-                out_dir=tmp_path,
-            )
-        return BenchmarkResult(
-            batch_id="race-test",
-            runs=[],
-            summary={
-                "by_model": [
-                    {
-                        "model": tag,
-                        "avg_parameter": 0.2,
-                        "avg_reading": 0.4,
-                        "avg_mom": 0.1,
-                        "avg_interpretation": 0.3,
-                        "avg_latency_ms": 15,
-                        "timeout": False,
-                        "timeout_count": 0,
-                    }
-                ],
-                "skipped_models": [],
-            },
-            out_dir=tmp_path,
-        )
-
-    monkeypatch.setattr("payloq_benchmark.runner.run_benchmark", fake_run)
-    source = Path(execute_model.__code__.co_filename).read_text(encoding="utf-8")
-    assert "run_task_b_full_scorecard" not in source
-
-    row = execute_model(
-        "mistral:7b",
-        judge=False,
-        out_dir=tmp_path / "mistral",
-        repo_root=REPO,
-        host="http://127.0.0.1:11434",
-    )
-    spec = captured["config"].models[0]
-    assert spec.model == "mistral:7b"
-    assert spec.adapter == "ollama"
-    assert spec.fallback_stub is False
-    assert captured["config"].judge.enabled is False
-    assert captured["config"].judge.product is False
-    assert captured["root"] == REPO
-    assert row["avg_latency_ms"] == 15
-
-    execute_model(
-        "mistral:7b",
-        judge=True,
-        out_dir=tmp_path / "judged",
-        repo_root=REPO,
-        host="http://127.0.0.1:11434",
-    )
-    assert captured["config"].judge.enabled is True
-    assert captured["config"].judge.product is True
-    assert captured["config"].judge.adapter == "cloud"
-    assert captured["config"].judge.model == "claude-sonnet-5-5"
-
-    missing = execute_model(
-        "phi3:mini",
-        judge=False,
-        out_dir=tmp_path / "phi",
-        repo_root=REPO,
-        host="http://127.0.0.1:11434",
-    )
-    assert missing["unavailable"] is True
-    timed = execute_model(
-        "gemma2:2b",
-        judge=False,
-        out_dir=tmp_path / "gemma",
-        repo_root=REPO,
-        host="http://127.0.0.1:11434",
-    )
-    assert timed["timeout"] is True
-
-
 def test_product_adapter_uses_only_the_openrouter_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("PAYLOQ_CLOUD_BENCH", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
@@ -314,7 +243,7 @@ def test_t25_race_write_is_what_scorecards_reads(
         }
 
     monkeypatch.setattr("payloq_api.services.race.probe_models", probe)
-    monkeypatch.setattr("payloq_api.services.race.execute_model", execute)
+    _patch_execute(monkeypatch, execute)
     headers = _headers(client)
     started = client.post("/api/scorecards/race", headers=headers, json={})
     assert started.status_code == 202, started.text
@@ -397,7 +326,7 @@ def test_running_job_is_visible_after_reload(
         }
 
     monkeypatch.setattr("payloq_api.services.race.probe_models", probe)
-    monkeypatch.setattr("payloq_api.services.race.execute_model", execute)
+    _patch_execute(monkeypatch, execute)
     headers = _headers(client)
     try:
         started = client.post("/api/scorecards/race", headers=headers, json={})
@@ -434,7 +363,7 @@ def test_optional_model_runs_only_when_asked(
         return {"model": model, "unavailable": True}
 
     monkeypatch.setattr("payloq_api.services.race.probe_models", probe)
-    monkeypatch.setattr("payloq_api.services.race.execute_model", execute)
+    _patch_execute(monkeypatch, execute)
     headers = _headers(client)
     started = client.post(
         "/api/scorecards/race",
@@ -508,7 +437,7 @@ def test_judge_flag_follows_the_toggle_and_the_openrouter_key(
         return {"model": model, "parameter_score": 0.2, "latency_ms": 2}
 
     monkeypatch.setattr("payloq_api.services.race.probe_models", probe)
-    monkeypatch.setattr("payloq_api.services.race.execute_model", execute)
+    _patch_execute(monkeypatch, execute)
     headers = _headers(client)
 
     set_live_judging(True, username="payloq")

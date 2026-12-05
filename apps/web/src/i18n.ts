@@ -346,6 +346,25 @@ const dict = {
   liveJudgingToggle: { fi: "Live-tuomarointi", en: "Live judging" },
   judgeChanged: { fi: "Muutos: {name}, {time}.", en: "Changed by {name} at {time}." },
   runComparison: { fi: "Aja vertailu", en: "Run comparison" },
+  pickModelsTitle: { fi: "Vertailtavat mallit", en: "Models to compare" },
+  pickModelsHelp: {
+    fi: "Valitse asennetuista malleista ne, joita haluat verrata. Mallit ajetaan yksi kerrallaan, ja kukin poistetaan muistista ennen seuraavaa.",
+    en: "Tick the installed models you want to compare. They run one at a time, and each is cleared from memory before the next one starts.",
+  },
+  modelServerDown: {
+    fi: "Mallipalvelimeen ei saada yhteyttä, joten asennettuja malleja ei voi näyttää.",
+    en: "The model server cannot be reached, so the installed models cannot be shown.",
+  },
+  depthTitle: { fi: "Vertailun laajuus", en: "How thorough" },
+  depthQuick: {
+    fi: "Pikatesti: jokainen valmis skenaario kerran (noin 5–10 min mallia kohden)",
+    en: "Quick test: each ready-made scenario once (about 5–10 min per model)",
+  },
+  depthFull: {
+    fi: "Täysi vertailu: jokainen skenaario viidellä eri datalla (noin 25–50 min mallia kohden)",
+    en: "Full comparison: each scenario with five different datasets (about 25–50 min per model)",
+  },
+  pickAtLeastOne: { fi: "Valitse vähintään yksi malli.", en: "Tick at least one model." },
   includeOptionalGemma: {
     fi: "Sisällytä gemma2:9b (valinnainen, oletuksena pois)",
     en: "Include gemma2:9b (optional, off by default)",

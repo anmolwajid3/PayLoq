@@ -817,16 +817,18 @@ class OllamaAdapter(LlmAdapter):
                     raise RuntimeError(
                         f"Ollama timed out after {self.timeout_s}s at {self.host}."
                     ) from exc
+                detail = _ollama_error_detail(exc)
                 self.last_call_metrics = {
                     "latency_ms": (time.perf_counter() - t0) * 1000,
                     "adapter": self.name,
                     "model": self.model,
-                    "error": str(exc),
+                    "error": detail or str(exc),
                 }
                 raise RuntimeError(
                     f"Ollama unavailable at {self.host} (model={self.model}). "
                     f"Install/start Ollama and pull the configured model. "
                     f"Underlying error: {exc}"
+                    + (f" ({detail})" if detail else "")
                 ) from exc
             else:
                 tokens_in = data.get("prompt_eval_count")
@@ -838,12 +840,97 @@ class OllamaAdapter(LlmAdapter):
                     "adapter": self.name,
                     "model": self.model,
                 }
+                add_usage(self, self.last_call_metrics)
                 return data.get("message", {}).get("content", "") or ""
 
         # Unreachable: loop either returns or raises; keep type-checkers happy.
         raise RuntimeError(
             f"Ollama timed out after {self.timeout_s}s at {self.host}."
         ) from last_timeout
+
+
+def _ollama_error_detail(exc: BaseException) -> str:
+    """The error text Ollama sent back (e.g. "model requires more system memory ...")."""
+    if not isinstance(exc, urllib.error.HTTPError):
+        return ""
+    try:
+        raw = exc.read().decode("utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        return ""
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return raw.strip()[:300]
+    if isinstance(parsed, dict) and parsed.get("error"):
+        return str(parsed["error"])[:300]
+    return raw.strip()[:300]
+
+
+def add_usage(adapter: Any, metrics: dict[str, Any]) -> None:
+    """Add one call's tokens and time to ``adapter.usage`` (kept across calls)."""
+    usage = getattr(adapter, "usage", None)
+    if not isinstance(usage, dict):
+        usage = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "latency_ms": 0.0}
+    usage["calls"] = int(usage.get("calls") or 0) + 1
+    usage["tokens_in"] = int(usage.get("tokens_in") or 0) + int(metrics.get("tokens_in") or 0)
+    usage["tokens_out"] = int(usage.get("tokens_out") or 0) + int(metrics.get("tokens_out") or 0)
+    usage["latency_ms"] = float(usage.get("latency_ms") or 0.0) + float(
+        metrics.get("latency_ms") or 0.0
+    )
+    try:
+        adapter.usage = usage
+    except AttributeError:  # pragma: no cover - read-only adapters
+        pass
+
+
+def take_usage(adapter: Any) -> dict[str, Any]:
+    """Return and reset the tokens and time recorded on ``adapter`` since the last call."""
+    usage = getattr(adapter, "usage", None)
+    out = dict(usage) if isinstance(usage, dict) else {}
+    try:
+        adapter.usage = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "latency_ms": 0.0}
+    except AttributeError:  # pragma: no cover
+        pass
+    return out
+
+
+def ollama_unload(host: str, model: str, *, timeout_s: float = 30.0) -> bool:
+    """Ask Ollama to drop ``model`` from memory now (keep_alive 0). True when it answered."""
+    body = json.dumps({"model": model, "keep_alive": 0}).encode("utf-8")
+    req = urllib.request.Request(
+        f"{host.rstrip('/')}/api/generate",
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            resp.read()
+    except Exception:  # noqa: BLE001
+        return False
+    return True
+
+
+def ollama_loaded_models(host: str, *, timeout_s: float = 10.0) -> list[dict[str, Any]]:
+    """Models Ollama has in memory now, with the memory each uses (``/api/ps``)."""
+    try:
+        with urllib.request.urlopen(f"{host.rstrip('/')}/api/ps", timeout=timeout_s) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception:  # noqa: BLE001
+        return []
+    out: list[dict[str, Any]] = []
+    for item in data.get("models") or []:
+        if not isinstance(item, dict):
+            continue
+        out.append(
+            {
+                "model": str(item.get("name") or item.get("model") or ""),
+                "memory_bytes": int(item.get("size") or 0),
+                "gpu_memory_bytes": int(item.get("size_vram") or 0),
+                "context_length": item.get("context_length"),
+            }
+        )
+    return out
 
 
 def _is_timeout_urlerror(exc: urllib.error.URLError) -> bool:

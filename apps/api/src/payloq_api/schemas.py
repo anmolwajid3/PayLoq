@@ -409,12 +409,17 @@ class RaceJobOut(BaseModel):
     error: str | None = None
     judge_enabled: bool
     include_optional: bool
+    depth: str = "full"
     judge_note: str | None = None
     models: list[RaceModelProgress] = Field(default_factory=list)
 
 
 class RaceStartIn(BaseModel):
     include_optional: bool = False
+    # Installed models the user ticked. Empty: the default list.
+    models: list[str] = Field(default_factory=list, max_length=20)
+    # "quick": one seed per scenario (a short test run). "full": every seed.
+    depth: str = "full"
 
 
 class JudgeToggleIn(BaseModel):

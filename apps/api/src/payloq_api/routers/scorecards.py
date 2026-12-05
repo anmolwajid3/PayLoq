@@ -59,6 +59,8 @@ def post_race(
             host=settings.ollama_host,
             username=user.username,
             include_optional=body.include_optional,
+            models=body.models,
+            depth=body.depth,
         )
     except RaceBusy as exc:
         raise HTTPException(status_code=409, detail="A comparison is already running.") from exc
@@ -107,6 +109,17 @@ def post_cost_settings(
     except CostSettingsError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return scorecard_payload(settings.artifact_dir)
+
+
+@router.get("/scorecards/installed-models")
+def get_installed_models(
+    _: Annotated[User, Depends(get_current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, Any]:
+    """Every model installed on the model server, grouped by size and purpose."""
+    from payloq_api.services.model_choice import installed_models
+
+    return installed_models(settings.ollama_host)
 
 
 @router.get("/scorecards/lineup")

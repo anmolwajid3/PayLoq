@@ -726,6 +726,7 @@ export type RaceJob = {
   error: string | null;
   judge_enabled: boolean;
   include_optional: boolean;
+  depth?: string;
   judge_note: string | null;
   models: { model: string; state: string }[];
 };
@@ -766,7 +767,28 @@ export async function getRace() {
   return request<RaceJob>("/api/scorecards/race");
 }
 
-export async function startRace(body: { include_optional: boolean }) {
+export type InstalledModels = {
+  server_reachable: boolean;
+  models: {
+    model: string;
+    group: string;
+    group_label_en: string;
+    group_label_fi: string;
+    parameters_billion: number | null;
+    disk_gb: number | null;
+  }[];
+  groups: { group: string; label_en: string; label_fi: string }[];
+};
+
+export async function getInstalledModels() {
+  return request<InstalledModels>("/api/scorecards/installed-models");
+}
+
+export async function startRace(body: {
+  include_optional?: boolean;
+  models?: string[];
+  depth?: "quick" | "full";
+}) {
   return request<RaceJob>("/api/scorecards/race", {
     method: "POST",
     body: JSON.stringify(body),

@@ -31,16 +31,11 @@ get_settings.cache_clear()
 from fastapi.testclient import TestClient
 from payloq_api.main import app
 from payloq_api.services.judge_toggle import reset_judge_toggle
-from payloq_api.services.model_compare import _composite
-from payloq_api.services.race import fingpt_record_path, job_path, selected_models
+from payloq_api.services.race import fingpt_record_path, job_path
 from payloq_api.services.scorecards import board_path, scorecard_payload
 from payloq_api.services.spotcheck import hidden_path, spotcheck_payload, state_path
-from payloq_benchmark.graders import DEFAULT_PROBES
-from payloq_benchmark.runner import BenchmarkResult, ModelRunMetrics
 from payloq_benchmark.spotcheck_review import (
-    FIXED_SEEDS,
     answer_overlays_for_runs,
-    build_catalog,
 )
 
 REPO = Path(__file__).resolve().parents[1]
@@ -166,126 +161,3 @@ def test_board_composite_can_exist_while_answers_are_empty(tmp_path: Path) -> No
     assert not hidden_path(tmp_path).exists()
     cards = _cards(scorecard_payload(tmp_path))
     assert cards["mistral:7b"]["composite"] == 0.55
-
-
-def test_finished_race_fills_spotcheck_answers(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls: list[tuple[str, int, bool, bool]] = []
-
-    def fake_run(config, *, scenarios_root=None):
-        _ = scenarios_root
-        spec = config.models[0]
-        model = str(spec.model)
-        seed = int(config.seed)
-        calls.append((model, seed, bool(config.write_spotcheck), bool(config.judge.enabled)))
-        runs = []
-        for scenario_id in config.scenario_ids:
-            probes = {
-                probe.id: _answer(model, scenario_id, seed, probe.id) for probe in DEFAULT_PROBES
-            }
-            runs.append(
-                ModelRunMetrics(
-                    model=str(spec.id),
-                    scenario_id=scenario_id,
-                    adapter="ollama",
-                    detail={
-                        "interpretation_answer": _answer(
-                            model, scenario_id, seed, "interpretation"
-                        ),
-                        "probe_answers": probes,
-                        "interpretation_score": 0.25,
-                        "judge_score": 0.9,
-                    },
-                )
-            )
-        return BenchmarkResult(
-            batch_id="race-answers",
-            runs=runs,
-            summary={
-                "by_model": [
-                    {
-                        "model": model,
-                        "avg_parameter": 0.5,
-                        "avg_reading": 0.25,
-                        "avg_mom": 0.25,
-                        "avg_interpretation": 0.25,
-                        "avg_latency_ms": 12,
-                        "timeout": False,
-                        "timeout_count": 0,
-                    }
-                ],
-                "skipped_models": [],
-            },
-            out_dir=config.out_dir,
-        )
-
-    monkeypatch.setattr("payloq_benchmark.runner.run_benchmark", fake_run)
-    monkeypatch.setattr(
-        "payloq_api.services.race.probe_models",
-        lambda models, host: {model: True for model in models},
-    )
-    headers = _headers(client)
-    started = client.post("/api/scorecards/race", headers=headers, json={})
-    assert started.status_code == 202, started.text
-    job = _wait_job(client, headers)
-    assert job["status"] == "done", job
-    assert job["judge_enabled"] is False
-    assert "ANTHROPIC_API_KEY" not in json.dumps(job)
-
-    models = selected_models(include_optional=False)
-    assert {model for model, _seed, _flag, _judge in calls} == set(models)
-    for model in models:
-        seeds = {seed for name, seed, _flag, _judge in calls if name == model}
-        assert seeds == set(FIXED_SEEDS)
-    assert calls
-    assert all(flag is False for _model, _seed, flag, _judge in calls)
-    assert all(judge is False for _model, _seed, _flag, judge in calls)
-
-    artifact = get_settings().artifact_dir
-    work = artifact / "scorecards" / "race_work"
-    if work.exists():
-        shutil.rmtree(work)
-
-    stored = json.loads(hidden_path(artifact).read_text(encoding="utf-8"))
-    catalog = build_catalog(get_settings().repo_root)
-    assert set(stored["rows"]) == {row["row_id"] for row in catalog}
-    for extra in stored["rows"].values():
-        assert set(extra) == {"model_answer"}
-        assert "judge_score" not in extra
-        assert extra["model_answer"].strip()
-
-    response = client.get("/api/spotcheck", headers=headers)
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["submitted"] is False
-    assert body["judge"]["live"] is False
-    assert "ANTHROPIC_API_KEY" not in response.text
-    fixed = [row for row in body["rows"] if row["set"] == "fixed"]
-    random_rows = [row for row in body["rows"] if row["set"] == "random"]
-    assert fixed
-    assert len(random_rows) == 10 * len(models)
-    for row in body["rows"]:
-        assert row["model_answer"] == _answer(
-            row["model"], row["scenario_id"], row["seed"], row["question_id"]
-        )
-        assert "No stored answer yet" not in row["model_answer"]
-    assert {item["status"] for item in body["models"]} == {"decision_pending"}
-
-    board = client.get("/api/scorecards", headers=headers)
-    assert board.status_code == 200, board.text
-    cards = _cards(board.json())
-    expected = _composite(
-        {
-            "parameter_score": 0.5,
-            "reading_score": 0.25,
-            "mom_score": 0.25,
-            "interpretation_score": 0.25,
-            "fi_quality_score": None,
-        }
-    )
-    for model in models:
-        assert cards[model]["composite"] == expected
-        assert cards[model]["parameter_score"] == 0.5
-        assert cards[model]["status"] == "decision_pending"
-    assert "ANTHROPIC_API_KEY" not in board.text

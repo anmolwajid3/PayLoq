@@ -7,6 +7,7 @@ import { JudgePanel } from "../components/JudgePanel";
 import { t } from "../i18n";
 import { CostPanel } from "../components/CostPanel";
 import { LineupPanel } from "../components/LineupPanel";
+import { ModelPicker, type Depth } from "../components/ModelPicker";
 import { formatEuroSmall, formatLatencyMs, formatScore, formatTokens } from "../lib/scoreFormat";
 
 function showValue(value: number | string | null | undefined): string {
@@ -119,7 +120,8 @@ export function ScorecardsPage() {
   const { lang } = useAuth();
   const [board, setBoard] = useState<ScorecardBoard | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [includeOptional, setIncludeOptional] = useState(false);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [depth, setDepth] = useState<Depth>("quick");
   const [busy, setBusy] = useState(false);
   const [watching, setWatching] = useState(false);
 
@@ -176,11 +178,15 @@ export function ScorecardsPage() {
   async function onRun() {
     const hasResults =
       (board?.top_count ?? 0) > 0 || board?.race_job?.status === "done";
+    if (!chosen.length) {
+      setError(t("pickAtLeastOne", lang));
+      return;
+    }
     if (hasResults && !window.confirm(t("replaceComparison", lang))) return;
     setBusy(true);
     setError(null);
     try {
-      const job = await api.startRace({ include_optional: includeOptional });
+      const job = await api.startRace({ models: chosen, depth });
       setBoard((current) => (current ? { ...current, race_job: job } : current));
       if (job.status === "running") setWatching(true);
       else {
@@ -301,6 +307,14 @@ export function ScorecardsPage() {
             {t("liveJudgingToggle", lang)}
           </label>
           {changedText(board.judge_toggle, lang) && <p>{changedText(board.judge_toggle, lang)}</p>}
+          <ModelPicker
+            lang={lang}
+            disabled={busy || board.race_job?.status === "running"}
+            selected={chosen}
+            onSelected={setChosen}
+            depth={depth}
+            onDepth={setDepth}
+          />
           <div className="race-actions">
             <button
               type="button"
@@ -312,15 +326,6 @@ export function ScorecardsPage() {
             >
               {t("runComparison", lang)}
             </button>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={includeOptional}
-                disabled={busy || board.race_job?.status === "running"}
-                onChange={(event) => setIncludeOptional(event.target.checked)}
-              />
-              {t("includeOptionalGemma", lang)}
-            </label>
           </div>
           <p>{progressText(board.race_job, lang)}</p>
           {board.race_job?.judge_note && <p>{board.race_job.judge_note}</p>}

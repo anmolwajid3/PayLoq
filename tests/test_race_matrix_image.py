@@ -1,7 +1,7 @@
 """The in-app race must find the Task B matrix inside the API image.
 
-``execute_model`` passes ``repo_root`` through as ``scenarios_root``.
-When the cloud judge is on, ``run_benchmark`` calls ``estimate_full_scorecard``
+The command-line bench passes the repository root on. When the cloud judge is on,
+``run_benchmark`` calls ``estimate_full_scorecard``
 on that root before any model call. ``find_repo_root`` raises
 ``benchmarks/matrix.task_b.json not found`` unless that file is under the
 API image root (``PAYLOQ_REPO_ROOT=/app``).
@@ -20,7 +20,6 @@ from payloq_benchmark.cloud_cost import estimate_full_scorecard, find_repo_root
 REPO = Path(__file__).resolve().parents[1]
 DOCKERFILE = REPO / "apps" / "api" / "Dockerfile"
 MATRIX_REL = Path("benchmarks") / "matrix.task_b.json"
-RACE_SOURCE = REPO / "apps" / "api" / "src" / "payloq_api" / "services" / "race.py"
 RUNNER_SOURCE = REPO / "packages" / "benchmark" / "src" / "payloq_benchmark" / "runner.py"
 
 
@@ -30,9 +29,7 @@ def test_race_matrix_is_packaged_in_the_api_image(
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     assert "WORKDIR /app\n" in dockerfile
     assert "ENV PAYLOQ_REPO_ROOT=/app\n" in dockerfile
-    race = RACE_SOURCE.read_text(encoding="utf-8")
     runner = RUNNER_SOURCE.read_text(encoding="utf-8")
-    assert "run_benchmark(config, scenarios_root=Path(repo_root))" in race
     assert "estimate_full_scorecard(root)" in runner
 
     image = tmp_path / "app"

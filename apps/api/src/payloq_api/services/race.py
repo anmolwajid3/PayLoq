@@ -16,9 +16,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from payloq_benchmark.config import BenchmarkConfig, JudgeConfig, ModelSpec
 from payloq_benchmark.ranking import (
     FINGPT_TAG,
+    JUDGE_NAME,
     OPTIONAL_OFF,
     RACE_ON,
     RANKING_STATUSES,
@@ -26,12 +26,6 @@ from payloq_benchmark.ranking import (
     whole_milliseconds,
 )
 from payloq_benchmark.runner import _ollama_tag_present
-from payloq_benchmark.spotcheck_review import (
-    FIXED_SEEDS,
-    answer_overlays_for_runs,
-    build_catalog,
-    ready_made_scenario_ids,
-)
 from payloq_llm.adapters import list_ollama_models
 from payloq_llm.cloud_anthropic import mask_secrets, product_openrouter_ready
 
@@ -145,9 +139,17 @@ def start_race(
     host: str,
     username: str,
     include_optional: bool = False,
+    models: list[str] | None = None,
+    depth: str = "full",
 ) -> dict[str, Any]:
-    """Record a running job and continue it after the caller returns."""
-    models = selected_models(include_optional=include_optional)
+    """Record a running job and continue it after the caller returns.
+
+    ``models`` are the installed models the user ticked. Without a choice the
+    default list is used. ``depth`` is "quick" (one seed) or "full" (every seed).
+    """
+    chosen = [str(tag).strip() for tag in (models or []) if str(tag).strip()]
+    models = list(dict.fromkeys(chosen)) or selected_models(include_optional=include_optional)
+    depth = depth if depth in {"quick", "full"} else "full"
     judge_enabled, judge_note = race_judge_request()
     started_at = _now()
     job = idle_job()
@@ -164,6 +166,7 @@ def start_race(
             "started_at": started_at,
             "judge_enabled": judge_enabled,
             "include_optional": include_optional,
+            "depth": depth,
             "judge_note": judge_note,
             "models": [{"model": model, "state": "pending"} for model in models],
         }
@@ -182,6 +185,7 @@ def start_race(
                 "host": host,
                 "models": models,
                 "judge_enabled": judge_enabled,
+                "depth": depth,
             },
             name="payloq-race",
             daemon=True,
@@ -243,95 +247,38 @@ def probe_fingpt_pull(artifact_dir: Path, *, host: str) -> bool:
     return verified
 
 
-def execute_model(
-    model: str,
+def execute_all(
+    models: list[str],
     *,
     judge: bool,
-    out_dir: Path,
     repo_root: Path,
     host: str,
-    artifact_dir: Path | None = None,
-) -> dict[str, Any]:
-    """Run one approved model through the bench and return its summary row.
+    artifact_dir: Path,
+    depth: str = "full",
+    on_progress: Any | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Run the chosen models through the benchmark. Returns (board rows, scenario cells).
 
-    The full Task B shell script is not invoked. One live model, the ready-made
-    scenarios, and the in-app judge switch. Each fixed spot-check seed is run
-    so the answer text exists. The scorecard row stays the seed-42 summary.
-    Answer text is written to the hidden store Spot-check reads. The bench CSV
-    flag stays off: that file is not the in-app sheet, and it has no seed.
+    Same scoring as the comparison on Generate, over every ready-made scenario and
+    seed, with the side-by-side judge when it is on. Every answer is saved for
+    Spot-check and the results report.
     """
-    from payloq_benchmark.runner import run_benchmark
+    from payloq_api.services.benchmark import run_matrix, save_answers, seeds_for
 
-    from payloq_api.services.judge_config import race_judge_settings
-    from payloq_api.services.spotcheck import findings_for, merge_hidden_answers
-
-    scenarios = ready_made_scenario_ids(repo_root)
-    store = _answers_artifact_dir(Path(out_dir), artifact_dir)
-    judge_name, instructions, provider_model = race_judge_settings(
-        store, findings_for(store) if store is not None else None
+    result = run_matrix(
+        repo_root=Path(repo_root),
+        models=models,
+        host=host,
+        seeds=seeds_for(depth),
+        use_judge=judge,
+        on_progress=on_progress,
     )
-    wanted = {
-        str(row["row_id"])
-        for row in build_catalog(Path(repo_root))
-        if str(row.get("model") or "") == model
-    }
-    overlays: dict[str, dict[str, str]] = {}
-    summary: dict[str, Any] | None = None
-    scenario_cells: list[dict[str, Any]] = []
-    for seed in FIXED_SEEDS:
-        config = BenchmarkConfig(
-            scenario_ids=scenarios,
-            models=[
-                ModelSpec(
-                    id=model,
-                    adapter="ollama",
-                    model=model,
-                    host=host,
-                    fallback_stub=False,
-                )
-            ],
-            out_dir=Path(out_dir),
-            scenarios_root=Path(repo_root),
-            seed=int(seed),
-            judge=JudgeConfig(
-                enabled=judge,
-                adapter="cloud" if judge else "stub",
-                model=judge_name if judge else None,
-                product=judge,
-                instructions=instructions if judge else None,
-                provider_model=provider_model if judge else None,
-            ),
-            write_spotcheck=False,
-            skip_unavailable=True,
-        )
-        result = run_benchmark(config, scenarios_root=Path(repo_root))
-        if _model_was_skipped(result.summary, model):
-            return {"model": model, "unavailable": True}
-        if summary is None or int(seed) == 42:
-            summary = result.summary
-            scenario_cells = _scenario_cells(model, result.runs)
-        overlays.update(
-            answer_overlays_for_runs(
-                model=model,
-                seed=int(seed),
-                runs=result.runs,
-                scenario_ids=scenarios,
-            )
-        )
-    if summary is None:
-        return {"model": model, "unavailable": True}
-    match = _summary_match(summary, model)
-    if match is None:
-        return {"model": model, "unavailable": True}
-    kept = {row_id: extra for row_id, extra in overlays.items() if row_id in wanted}
-    store = _answers_artifact_dir(Path(out_dir), artifact_dir)
-    if kept and store is not None:
-        merge_hidden_answers(store, kept)
-        logger.info("race stored spot-check answers model=%s rows=%s", model, len(kept))
-    outcome = dict(match)
-    outcome["model"] = model
-    outcome["by_scenario"] = scenario_cells
-    return outcome
+    save_answers(
+        artifact_dir,
+        result,
+        {"depth": depth, "finished_at": _now(), "judge": JUDGE_NAME if judge else None},
+    )
+    return list(result.get("by_model") or []), list(result.get("by_scenario") or [])
 
 
 def _run(
@@ -341,6 +288,7 @@ def _run(
     host: str,
     models: list[str],
     judge_enabled: bool,
+    depth: str = "full",
 ) -> None:
     try:
         from payloq_api.services.judge_config import load_config
@@ -355,7 +303,7 @@ def _run(
         )
         _write_progress(
             artifact_dir,
-            percent=8,
+            percent=4,
             stage="availability",
             label_en="Checking which models are available.",
             label_fi="Tarkistetaan, mitkä mallit ovat käytettävissä.",
@@ -364,56 +312,74 @@ def _run(
         available = probe_models(models, host=host)
         if FINGPT_TAG in available:
             write_fingpt_verified(artifact_dir, bool(available.get(FINGPT_TAG)))
-        total = len(models)
-        for index, model in enumerate(models):
-            _set_model_state(artifact_dir, model, "running")
-            percent = 8 + int(((index) / max(total, 1)) * 88)
+        runnable = [model for model in models if available.get(model, False)]
+        for model in models:
+            if model not in runnable:
+                _store_outcome(artifact_dir, {"model": model, "unavailable": True})
+                _set_model_state(artifact_dir, model, "unavailable")
+
+        def progress(info: dict[str, Any]) -> None:
+            done = int(info.get("done") or 0)
+            total = max(1, int(info.get("total") or 1))
+            model = info.get("model")
+            stage = str(info.get("stage") or "")
+            if stage == "model" and model:
+                _set_model_state(artifact_dir, str(model), "running")
+            if stage == "judge":
+                label_en = (
+                    f"The judge compares the answers for {info.get('scenario_id')} "
+                    f"(seed {info.get('seed')})."
+                )
+                label_fi = (
+                    f"Tuomari vertaa vastauksia: {info.get('scenario_id')} "
+                    f"(siemen {info.get('seed')})."
+                )
+                percent = 92
+            else:
+                label_en = f"Running {model}: {done} of {total} answer sets done."
+                label_fi = f"Ajetaan {model}: {done}/{total} vastauskokonaisuutta valmiina."
+                percent = 6 + int(done / total * 84)
             _write_progress(
                 artifact_dir,
                 percent=percent,
-                stage="model",
-                label_en=f"Running {model}.",
-                label_fi=f"Ajetaan {model}.",
-                current_model=model,
+                stage=stage or "model",
+                label_en=label_en,
+                label_fi=label_fi,
+                current_model=str(model) if model else None,
             )
-            if not available.get(model, False):
-                _store_outcome(artifact_dir, {"model": model, "unavailable": True})
-                _set_model_state(artifact_dir, model, "unavailable")
-                continue
-            try:
-                raw = execute_model(
-                    model,
-                    judge=judge_enabled,
-                    out_dir=artifact_dir / "scorecards" / "race_work" / _safe(model),
-                    repo_root=repo_root,
-                    host=host,
-                    artifact_dir=artifact_dir,
-                )
-            except TimeoutError:
-                raw = {"model": model, "timeout": True}
-            except Exception as exc:  # noqa: BLE001
-                text = mask_secrets(str(exc))
-                if _is_timeout_message(text):
-                    raw = {"model": model, "timeout": True}
-                else:
-                    raw = {
-                        "model": model,
-                        "excluded_from_ranking": True,
-                        "run_status": "failed",
-                        "error": text[:500],
-                    }
+
+        outcomes: list[dict[str, Any]] = []
+        cells: list[dict[str, Any]] = []
+        if runnable:
+            outcomes, cells = execute_all(
+                runnable,
+                judge=judge_enabled,
+                repo_root=repo_root,
+                host=host,
+                artifact_dir=artifact_dir,
+                depth=depth,
+                on_progress=progress,
+            )
+        by_model = {canonical_model(str(item.get("model") or "")): item for item in outcomes}
+        for index, model in enumerate(runnable):
+            raw = dict(by_model.get(canonical_model(model)) or {"model": model, "unavailable": True})
+            raw["by_scenario"] = [
+                cell
+                for cell in cells
+                if canonical_model(str(cell.get("model") or "")) == canonical_model(model)
+            ]
             outcome = normalize_outcome(model, raw)
+            outcome["by_scenario"] = raw["by_scenario"]
             _store_outcome(artifact_dir, outcome)
             _set_model_state(artifact_dir, model, _progress_state(outcome))
-            done = index + 1
             _write_progress(
                 artifact_dir,
-                percent=8 + int((done / max(total, 1)) * 88),
-                stage="model",
-                label_en=f"Finished {done} of {total}.",
-                label_fi=f"Valmis {done}/{total}.",
+                percent=96,
+                stage="saving",
+                label_en=f"Saved {index + 1} of {len(runnable)} results.",
+                label_fi=f"Tallennettu {index + 1}/{len(runnable)} tulosta.",
                 current_model=model,
-                models_done=done,
+                models_done=index + 1,
             )
         _finish(artifact_dir, status="done", error=None)
     except Exception as exc:
@@ -507,6 +473,9 @@ def normalize_outcome(model: str, raw: dict[str, Any]) -> dict[str, Any]:
         "tokens_total",
         "tokens_in",
         "tokens_out",
+        "tokens_per_answer_set",
+        "withheld_answer_count",
+        "interpretation_code_score",
     ):
         if extra in raw and raw.get(extra) is not None:
             row[extra] = raw.get(extra)

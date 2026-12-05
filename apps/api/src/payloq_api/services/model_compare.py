@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,14 @@ from payloq_benchmark.scorecard import (
     fi_band_label,
     is_timeout_text,
 )
-from payloq_llm.adapters import LlmAdapter, get_adapter, list_ollama_models
+from payloq_llm.adapters import (
+    LlmAdapter,
+    get_adapter,
+    list_ollama_models,
+    ollama_loaded_models,
+    ollama_unload,
+    take_usage,
+)
 from payloq_llm.answer_checker import answer_for_display, attach_week_tables, figures_for_answer
 from payloq_llm.cloud_anthropic import (
     CLOUD_REFERENCE_MODEL,
@@ -437,6 +445,15 @@ def _composite(row: dict[str, Any]) -> float:
     return round(total / weight_sum, 4) if weight_sum else 0.0
 
 
+def resource_use(loaded: dict[str, Any] | None, row: dict[str, Any]) -> dict[str, Any]:
+    """Memory the model used (as the model server reports it) and the tokens it used."""
+    out: dict[str, Any] = {"tokens_total": row.get("tokens_total")}
+    if loaded:
+        out["memory_gb"] = round(float(loaded.get("memory_bytes") or 0) / 1024**3, 2)
+        out["gpu_memory_gb"] = round(float(loaded.get("gpu_memory_bytes") or 0) / 1024**3, 2)
+    return out
+
+
 def apply_judge_to_interpretation(row: dict[str, Any]) -> None:
     """Set the explanation score and the overall score from what is known about the answer.
 
@@ -470,9 +487,31 @@ def _stop_kind(exc: BaseException) -> str | None:
     text = str(exc)
     if isinstance(exc, TimeoutError) or is_timeout_text(text):
         return "timeout"
+    if is_memory_text(text):
+        return "memory"
     if "unavailable" in text.lower() or "connection refused" in text.lower():
         return "server"
     return None
+
+
+_MEMORY_RE = re.compile(
+    r"requires more system memory \(([\d.]+)\s*GiB\) than is available \(([\d.]+)\s*GiB\)",
+    re.I,
+)
+
+
+def is_memory_text(text: str) -> bool:
+    """True when Ollama said the model does not fit in memory."""
+    low = (text or "").lower()
+    return "more system memory" in low or "out of memory" in low or "insufficient memory" in low
+
+
+def memory_numbers(text: str) -> tuple[float, float] | None:
+    """(needed GiB, available GiB) from Ollama's memory error, when it gives them."""
+    match = _MEMORY_RE.search(text or "")
+    if not match:
+        return None
+    return float(match.group(1)), float(match.group(2))
 
 
 def failure_reason(
@@ -502,6 +541,24 @@ def failure_reason(
                 "Malli ei vastannut ajoissa, joten se pysäytettiin eikä sille esitetty "
                 "loppuja kysymyksiä."
             ),
+        )
+    if stop == "memory":
+        numbers = memory_numbers(str(row.get("notes") or ""))
+        if numbers:
+            need, have = numbers
+            return (
+                (
+                    f"The model does not fit in memory: it needs about {need:.1f} GB and "
+                    f"{have:.1f} GB was free. It was skipped."
+                ),
+                (
+                    f"Malli ei mahdu muistiin: se tarvitsee noin {need:.1f} Gt ja vapaana oli "
+                    f"{have:.1f} Gt. Se ohitettiin."
+                ),
+            )
+        return (
+            "The model does not fit in the memory that is free. It was skipped.",
+            "Malli ei mahdu vapaana olevaan muistiin. Se ohitettiin.",
         )
     if stop == "server":
         return (
@@ -544,6 +601,7 @@ def score_model_on_pack(
 ) -> dict[str, Any]:
     """Extract + read + interpret one model against the same code-owned pack."""
     notes: list[str] = []
+    take_usage(adapter)  # count only this pack's calls
     t0 = time.perf_counter()
     predicted: dict[str, Any] = {}
     # After a timeout or a server error the model is not asked again: each further
@@ -782,8 +840,15 @@ def score_model_on_pack(
         # English prompt: Finnish quality does not apply and is not counted.
         row["fi_quality_score"] = None
         row["fi_band"] = "n/a"
-    if stopped == "server" and not timed_out:
+    if stopped in {"server", "memory"} and not timed_out:
         row["excluded_from_ranking"] = True
+    usage = take_usage(adapter)
+    tokens_in = int(usage.get("tokens_in") or 0)
+    tokens_out = int(usage.get("tokens_out") or 0)
+    row["tokens_in"] = tokens_in if usage.get("calls") else None
+    row["tokens_out"] = tokens_out if usage.get("calls") else None
+    row["tokens_total"] = tokens_in + tokens_out if usage.get("calls") else None
+    row["model_calls"] = int(usage.get("calls") or 0)
     row["_stop_kind"] = stopped
     row["status"] = "timeout" if timed_out else ("failed" if stopped else "ok")
     row["timeout"] = timed_out
@@ -886,19 +951,23 @@ def run_model_comparison(
                 # One try per question: a retry after a timeout doubles the wait.
                 http_timeout_retries=0,
             )
-            rows.append(
-                score_model_on_pack(
-                    adapter=adapter,
-                    model=tag,
-                    description_fi=desc_fi,
-                    description_en=desc_en,
-                    options=options,
-                    parameter_key=key,
-                    pack_summary=summary,
-                    language=language,
-                    judge_model=judge_model_used,
-                )
+            row = score_model_on_pack(
+                adapter=adapter,
+                model=tag,
+                description_fi=desc_fi,
+                description_en=desc_en,
+                options=options,
+                parameter_key=key,
+                pack_summary=summary,
+                language=language,
+                judge_model=judge_model_used,
             )
+            server = host or DEFAULT_OLLAMA_HOST
+            loaded = [m for m in ollama_loaded_models(server) if m["model"] == tag]
+            row["resource_use"] = resource_use(loaded[0] if loaded else None, row)
+            rows.append(row)
+            # Free the memory before the next model loads.
+            ollama_unload(server, tag)
         except Exception as exc:  # noqa: BLE001
             if is_timeout_text(str(exc)) or isinstance(exc, TimeoutError):
                 rows.append(
