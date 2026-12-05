@@ -16,9 +16,11 @@ COPY scenarios ./scenarios
 COPY benchmarks ./benchmarks
 
 RUN uv sync --package payloq-api --no-dev
+# Start from the environment built above. Without --no-sync, `uv run` would try to
+# download the development tools (ruff, pytest) every time the container starts.
 
 ENV PAYLOQ_ARTIFACT_DIR=/data/artifacts
 ENV PAYLOQ_REPO_ROOT=/app
 EXPOSE 8000
 
-CMD ["uv", "run", "uvicorn", "payloq_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uv", "run", "--no-dev", "--no-sync", "uvicorn", "payloq_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
