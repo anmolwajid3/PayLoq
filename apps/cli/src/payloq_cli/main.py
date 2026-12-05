@@ -81,7 +81,7 @@ def generate(
             "or label small/medium/large (FR-A-02 / FR-A-06)."
         ),
     ),
-    months: int = typer.Option(12, "--months", help="Months of history for --from-text (1–60)."),
+    months: int = typer.Option(12, "--months", help="Months of history for --from-text (12–24)."),
     out: Path = typer.Option(Path("out"), "--out", "-o", help="Output directory."),
     seed: int = typer.Option(42, "--seed", help="Deterministic seed."),
     xlsx: bool = typer.Option(True, "--xlsx/--no-xlsx", help="Also write Excel workbook."),
@@ -129,8 +129,10 @@ def generate(
         if language not in {"fi", "en"}:
             typer.echo("--language must be fi or en", err=True)
             raise typer.Exit(2)
-        if months < 1 or months > 60:
-            typer.echo("Months must be between 1 and 60.", err=True)
+        from payloq_schemas.constants import MONTHS_MAX, MONTHS_MIN
+
+        if months < MONTHS_MIN or months > MONTHS_MAX:
+            typer.echo(f"Months must be between {MONTHS_MIN} and {MONTHS_MAX}.", err=True)
             raise typer.Exit(2)
 
         from payloq_schemas.company_size import parse_company_size

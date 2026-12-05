@@ -8,6 +8,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from payloq_schemas.company_size import parse_company_size
+from payloq_schemas.constants import MONTHS_MAX, MONTHS_MIN
 
 
 class LoginRequest(BaseModel):
@@ -103,7 +104,7 @@ class GenerateFromTextRequest(BaseModel):
             "small/medium/large (case-insensitive; FI: pieni/keskikokoinen/suuri)."
         ),
     )
-    months: int = Field(default=12, ge=1, le=60)
+    months: int = Field(default=12, ge=MONTHS_MIN, le=MONTHS_MAX)
     seed: int = Field(default=42, ge=SEED_MIN, le=SEED_MAX)
     write_xlsx: bool = True
     ollama_model: Optional[str] = None

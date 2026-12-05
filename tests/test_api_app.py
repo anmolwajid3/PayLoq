@@ -913,7 +913,7 @@ def test_preset_can_be_generated_with_user_changes(client: TestClient):
         "compare": False,
         "overrides": {
             "parameters_from_language_model.monthly_revenue_start_eur": start * 1.1,
-            "options.months": 9,
+            "options.months": 18,
             "parameters_from_language_model.dso_days": "",  # empty means keep
         },
     }
@@ -926,7 +926,7 @@ def test_preset_can_be_generated_with_user_changes(client: TestClient):
         "options.months",
     }
     used = client.get(f"/api/runs/{run['id']}/artifacts/input.json", headers=headers).json()
-    assert used["options"]["months"] == 9
+    assert used["options"]["months"] == 18
     assert used["parameters_from_language_model"]["monthly_revenue_start_eur"] == start * 1.1
 
     same = client.post(

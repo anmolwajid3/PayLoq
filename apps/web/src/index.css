@@ -2226,6 +2226,11 @@ textarea {
   color: var(--ink-muted);
 }
 
+.gen-bad {
+  font-size: 0.76rem;
+  color: var(--danger, #e5534b);
+}
+
 .gen-scale {
   font-size: 0.82rem;
   color: var(--ink-muted);

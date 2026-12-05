@@ -6,6 +6,7 @@ Figures here are synthetic. They are not copied from a benchmark run.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from payloq_api.schemas import GenerateFromTextRequest
@@ -67,16 +68,16 @@ def test_custom_prompt_is_what_the_next_race_uses(tmp_path) -> None:
     assert DEFAULT_JUDGE_INSTRUCTIONS.startswith("You are scoring")
 
 
-def test_months_accept_1_and_60_and_reject_the_edges() -> None:
-    low = GenerateFromTextRequest(text="Regional bakery", company_size="large", months=1, seed=7)
-    high = GenerateFromTextRequest(text="Regional bakery", company_size="420", months=60)
-    assert low.months == 1
-    assert high.months == 60
+def test_months_accept_12_and_24_and_reject_the_edges() -> None:
+    low = GenerateFromTextRequest(text="Regional bakery", company_size="large", months=12, seed=7)
+    high = GenerateFromTextRequest(text="Regional bakery", company_size="420", months=24)
+    assert low.months == 12
+    assert high.months == 24
     assert high.company_size.startswith("420")
     with pytest.raises(ValueError):
-        GenerateFromTextRequest(text="Regional bakery", company_size="small", months=0)
+        GenerateFromTextRequest(text="Regional bakery", company_size="small", months=11)
     with pytest.raises(ValueError):
-        GenerateFromTextRequest(text="Regional bakery", company_size="small", months=61)
+        GenerateFromTextRequest(text="Regional bakery", company_size="small", months=25)
 
 
 def test_finished_race_replaces_the_board_only_after_commit(tmp_path) -> None:
@@ -126,3 +127,25 @@ def test_finished_race_replaces_the_board_only_after_commit(tmp_path) -> None:
     assert after["by_scenario"][0]["scenario_id"] == "good"
     assert after["by_scenario"][0]["model"] == "phi3:mini"
     assert after["ranking_advisory"] is True
+
+
+def test_scenarios_broken_on_purpose_do_not_score_models(tmp_path) -> None:
+    from payloq_benchmark.spotcheck_review import ready_made_scenario_ids
+    from payloq_schemas.broken import is_broken_on_purpose
+
+    root = Path(__file__).resolve().parents[1]
+    ids = ready_made_scenario_ids(root)
+    assert "good" in ids
+    assert "invoices_out_of_balance" not in ids
+
+    # A new test scenario only needs the flag in its own file.
+    folder = tmp_path / "scenarios" / "my_new_test_case"
+    folder.mkdir(parents=True)
+    (folder / "input.json").write_text(
+        json.dumps({"meta": {"broken_on_purpose": True}, "options": {"scenario_id": "custom"}})
+    )
+    (tmp_path / "scenarios" / "plain").mkdir()
+    (tmp_path / "scenarios" / "plain" / "input.json").write_text(json.dumps({"options": {}}))
+    assert ready_made_scenario_ids(tmp_path) == ["plain"]
+    assert is_broken_on_purpose({"options": {"scenario_id": "test_only_broken"}})
+    assert not is_broken_on_purpose({"meta": {"scenario": "good"}})

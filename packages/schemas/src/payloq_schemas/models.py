@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from payloq_schemas.constants import MONTHS_MAX, MONTHS_MIN
+
 ParamSource = Literal["stated", "assumed", "derived"]
 
 
@@ -18,6 +20,8 @@ class ScenarioMeta(BaseModel):
     as_of: str | None = None
     # Work order C: seed stamped into every output meta when present.
     seed: int | None = None
+    # True for test scenarios broken on purpose; they are left out of model scoring.
+    broken_on_purpose: bool = False
 
 
 class ScenarioDescription(BaseModel):
@@ -28,7 +32,7 @@ class ScenarioDescription(BaseModel):
 class Options(BaseModel):
     industry: str
     company_size: str
-    months: int = Field(ge=1, le=60)
+    months: int = Field(ge=MONTHS_MIN, le=MONTHS_MAX)
     language: Literal["fi", "en"] = "fi"
     currency: Literal["EUR"] = "EUR"
     # Optional profile hint for generator behaviour (good | weak | cash_critical | custom)
@@ -65,7 +69,7 @@ class OneOffCashEvent(BaseModel):
     amount_eur: float = Field(gt=0)
     month_index: int = Field(
         ge=1,
-        le=60,
+        le=MONTHS_MAX,
         description="1-based index into the generated monthly_reports series",
     )
     direction: Literal["inflow", "outflow"] = "outflow"

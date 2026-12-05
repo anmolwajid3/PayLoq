@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from payloq_schemas.constants import BROKEN_ON_PURPOSE_IDS
 from payloq_schemas.models import GeneratorInput, ScenarioPack
 from payloq_validate.checks import ValidationResult, validate_pack
 
@@ -113,7 +114,7 @@ def run_generation(
     require_consistent(working.parameters_from_language_model)
 
     sid = (working.options.scenario_id or working.meta.scenario or "").lower()
-    deliberate_broken = sid in {"invoices_out_of_balance", "test_only_broken"}
+    deliberate_broken = sid in BROKEN_ON_PURPOSE_IDS or working.meta.broken_on_purpose
 
     attempts: list[dict[str, Any]] = []
     last_pack: ScenarioPack | None = None

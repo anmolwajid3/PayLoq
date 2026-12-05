@@ -14,6 +14,7 @@ from typing import Any
 from payloq_generator.consistency import ParameterConsistencyError, require_consistent
 from payloq_generator.params_clamp import clamp_parameters
 from payloq_schemas.company_size import parse_company_size, size_revenue_scale
+from payloq_schemas.constants import MONTHS_MAX, MONTHS_MIN
 from payloq_schemas.field_map import load_field_map
 from payloq_schemas.models import GeneratorInput, ParametersFromLanguageModel
 
@@ -108,6 +109,10 @@ def apply_overrides(
                     raise OverrideError(str(exc)) from exc
         elif fmt == "months":
             value = int(_number(path, raw))
+            if not MONTHS_MIN <= value <= MONTHS_MAX:
+                raise OverrideError(
+                    f"Months must be between {MONTHS_MIN} and {MONTHS_MAX}."
+                )
         else:
             value = _number(path, raw)
             if fmt == "days" and value <= 0:

@@ -13,6 +13,15 @@ ANSWER_ROUNDING_TOLERANCE: float = 0.5
 
 SOFTWARE_VERSION: str = "0.1.0"
 
+# Scenarios whose data is broken on purpose to prove the checks catch it. They are
+# not used to score models. A scenario can also say so itself with
+# ``"meta": {"broken_on_purpose": true}`` in its input.json.
+BROKEN_ON_PURPOSE_IDS: frozenset[str] = frozenset({"invoices_out_of_balance", "test_only_broken"})
+
+# Work order Task A: monthly reports cover 12–24 months.
+MONTHS_MIN: int = 12
+MONTHS_MAX: int = 24
+
 # SRS §6.1-inspired ranges (mapped onto PayLoq parameter fields).
 # Ceilings cover mid-market / large manufacturing (e.g. ~€4M/mo revenue, multi-million CAPEX).
 PARAM_RANGES: dict[str, tuple[float, float]] = {

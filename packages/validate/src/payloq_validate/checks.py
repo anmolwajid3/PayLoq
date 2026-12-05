@@ -13,6 +13,7 @@ from typing import Any
 from payloq_schemas.behaviour_expectations import expectation_lines
 from payloq_schemas.cash_runway import months_of_cash_left
 from payloq_schemas.constants import (
+    BROKEN_ON_PURPOSE_IDS,
     FORBIDDEN_TEXT_WORDS,
     HISTORY_LATE_NEG_WEEK,
     LATER_CRITICAL_RUNWAY_MONTHS,
@@ -808,7 +809,7 @@ def _check_behaviour(pack: ScenarioPack, result: ValidationResult) -> None:
         if prev and abs(cur - prev) / abs(prev) >= 0.05:
             big_move = True
             break
-    if not big_move and sid not in {"invoices_out_of_balance", "test_only_broken"}:
+    if not big_move and sid not in BROKEN_ON_PURPOSE_IDS:
         result.add(
             "revenue_volatility",
             (

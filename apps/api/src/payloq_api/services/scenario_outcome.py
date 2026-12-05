@@ -17,11 +17,11 @@ from payloq_generator.engine import _infer_profile, break_receivables_mismatch, 
 from payloq_generator.params_clamp import clamp_parameters
 from payloq_schemas.behaviour_expectations import expectation_lines
 from payloq_schemas.cash_runway import months_of_cash_left
+from payloq_schemas.constants import BROKEN_ON_PURPOSE_IDS
 from payloq_schemas.field_map import build_field_summary_rows
 from payloq_schemas.models import GeneratorInput
 from payloq_validate.checks import validate_pack
 
-_BROKEN_IDS = {"invoices_out_of_balance", "test_only_broken"}
 
 
 def _expectation_rows(profile: str, issues: list[Any], broken: bool) -> list[dict[str, Any]]:
@@ -46,7 +46,7 @@ def scenario_outcome(input_json: dict[str, Any], *, seed: int = 42) -> dict[str,
     )
     require_consistent(working.parameters_from_language_model)
     sid = (working.options.scenario_id or working.meta.scenario or "").lower()
-    broken = sid in _BROKEN_IDS
+    broken = sid in BROKEN_ON_PURPOSE_IDS or working.meta.broken_on_purpose
     profile = _infer_profile(working)
 
     pack = generate_pack(working, seed=seed)

@@ -2,7 +2,8 @@
   "meta": {
     "fictional": true,
     "note": "Test case: the open sales invoices are made not to add up to the receivables on purpose. Not a realistic company.",
-    "scenario": "invoices_out_of_balance"
+    "scenario": "invoices_out_of_balance",
+    "broken_on_purpose": true
   },
   "scenario_description": {
     "fi": "Testitapaus: muuten tavallisen yrityksen avoimet myyntilaskut eivät täsmää taseen myyntisaamisiin. Tarkistuksen kuuluu huomata ero ja hylätä aineisto.",

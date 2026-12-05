@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from payloq_llm.answer_checker import found_field_names
+from payloq_schemas.broken import scenario_is_broken_on_purpose
 
 from payloq_benchmark.config import BenchmarkConfig
 from payloq_benchmark.graders import DEFAULT_PROBES, wrong_language_marker
@@ -100,12 +101,20 @@ _HIDDEN_OVERLAY_KEYS = (
 
 
 def ready_made_scenario_ids(root: Path) -> list[str]:
-    """Preset directories that ship an input file. Sorted, so the sample is stable."""
+    """Preset directories that ship an input file and can score models.
+
+    Sorted, so the sample is stable. Test scenarios broken on purpose are left out:
+    their data is wrong by design, so it says nothing about how well a model reads.
+    """
     base = Path(root) / "scenarios"
     if not base.is_dir():
         return []
     return sorted(
-        path.name for path in base.iterdir() if path.is_dir() and (path / "input.json").is_file()
+        path.name
+        for path in base.iterdir()
+        if path.is_dir()
+        and (path / "input.json").is_file()
+        and not scenario_is_broken_on_purpose(path)
     )
 
 

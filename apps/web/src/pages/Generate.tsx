@@ -4,7 +4,15 @@ import * as api from "../api";
 import type { OllamaModel, Run } from "../api";
 import { useAuth } from "../auth";
 import { t } from "../i18n";
-import { SEED_MAX, SEED_MIN, parseSeed, randomSeed, startSeed } from "../lib/seed";
+import {
+  MONTHS_MAX,
+  MONTHS_MIN,
+  SEED_MAX,
+  SEED_MIN,
+  parseSeed,
+  randomSeed,
+  startSeed,
+} from "../lib/seed";
 
 const FI_DESC_PLACEHOLDER =
   "Pieni konepaja, kassa on kriittinen kolmen viikon päästä.";
@@ -123,7 +131,7 @@ export function GeneratePage() {
       setError(t("companySizeMissing", lang));
       return;
     }
-    if (!Number.isInteger(months) || months < 1 || months > 60) {
+    if (!Number.isInteger(months) || months < MONTHS_MIN || months > MONTHS_MAX) {
       setError(t("monthsRange", lang));
       return;
     }
@@ -321,8 +329,8 @@ export function GeneratePage() {
                 {t("months", lang)}
                 <input
                   type="number"
-                  min={1}
-                  max={60}
+                  min={MONTHS_MIN}
+                  max={MONTHS_MAX}
                   step={1}
                   value={months}
                   onChange={(e) => setMonths(Number(e.target.value))}

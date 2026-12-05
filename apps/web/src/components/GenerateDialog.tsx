@@ -3,7 +3,16 @@ import * as api from "../api";
 import type { EditableField, Run, ScenarioOutcome, ScenarioOverrides } from "../api";
 import { t } from "../i18n";
 import { fmtEur } from "../lib/format";
-import { SEED_DEFAULT, SEED_MAX, SEED_MIN, parseSeed, randomSeed, startSeed } from "../lib/seed";
+import {
+  MONTHS_MAX,
+  MONTHS_MIN,
+  SEED_DEFAULT,
+  SEED_MAX,
+  SEED_MIN,
+  parseSeed,
+  randomSeed,
+  startSeed,
+} from "../lib/seed";
 
 type Lang = "fi" | "en";
 type SizeChoice = "keep" | "small" | "medium" | "large" | "custom";
@@ -136,7 +145,10 @@ export function GenerateDialog({
   const seed = parsedSeed ?? SEED_DEFAULT;
   const badNumbers = fields.filter((f) => {
     const text = values[f.path] ?? "";
-    return f.format !== "text" && text.trim() !== "" && !Number.isFinite(Number(text.replace(",", ".")));
+    if (f.format === "text" || text.trim() === "") return false;
+    const number = Number(text.replace(",", "."));
+    if (!Number.isFinite(number)) return true;
+    return f.format === "months" && (!Number.isInteger(number) || number < MONTHS_MIN || number > MONTHS_MAX);
   });
   const previewKey = JSON.stringify({ seed, overrides, scale: sizeChanged && scaleMoney });
 
@@ -277,6 +289,7 @@ export function GenerateDialog({
             {unit && <span className="gen-unit">{unit}</span>}
           </span>
         </label>
+        {bad && f.format === "months" && <span className="gen-bad">{t("monthsRange", lang)}</span>}
         {changed && (
           <span className="gen-was">
             {t("genWas", lang)} {changeValue(f.value, lang)}

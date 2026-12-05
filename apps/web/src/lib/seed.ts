@@ -3,6 +3,10 @@ export const SEED_MIN = 0;
 export const SEED_MAX = 100;
 export const SEED_DEFAULT = 42;
 
+/** Monthly reports cover 12–24 months (work order Task A; the API checks the same). */
+export const MONTHS_MIN = 12;
+export const MONTHS_MAX = 24;
+
 export function parseSeed(text: string): number | null {
   const trimmed = text.trim();
   if (!/^\d+$/.test(trimmed)) return null;

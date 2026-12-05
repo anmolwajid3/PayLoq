@@ -100,8 +100,8 @@ const dict = {
   language: { fi: "Kieli", en: "Language" },
   months: { fi: "Kuukaudet", en: "Months" },
   monthsHint: {
-    fi: "Sallittu alue 1–60. Oletus on 12 kuukautta.",
-    en: "Allowed range 1–60. The default is 12 months.",
+    fi: "Sallittu alue 12–24. Oletus on 12 kuukautta.",
+    en: "Allowed range 12–24. The default is 12 months.",
   },
   industry: { fi: "Toimiala", en: "Industry" },
   industryHint: {
@@ -559,8 +559,8 @@ const dict = {
     en: "The seed must be a whole number from 0 to 100.",
   },
   monthsRange: {
-    fi: "Kuukausien on oltava välillä 1–60.",
-    en: "Months must be between 1 and 60.",
+    fi: "Kuukausien on oltava välillä 12–24.",
+    en: "Months must be between 12 and 24.",
   },
   packSection: { fi: "Datapaketti", en: "Datapack" },
   packSectionHint: {
