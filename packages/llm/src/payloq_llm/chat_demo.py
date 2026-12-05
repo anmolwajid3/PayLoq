@@ -154,7 +154,27 @@ def build_chat_figures(pack: ScenarioPack) -> dict[str, Any]:
     months_to_covenant = None
     if covenant is not None and monthly_fall > 0 and cash_end > covenant:
         months_to_covenant = round((cash_end - float(covenant)) / monthly_fall, 1)
+    # Highest and lowest points, worked out by code so a model does not have to
+    # scan the tables ("when was cash at its best?").
+    hist_high = max(hist, key=lambda p: p.balance) if hist else None
+    hist_low = min(hist, key=lambda p: p.balance) if hist else None
+    month_high = max(months, key=lambda m: m.balance_sheet.assets.cash)
+    month_low = min(months, key=lambda m: m.balance_sheet.assets.cash)
     return {
+        "highest_weekly_cash": (
+            {"date": hist_high.date, "balance": hist_high.balance} if hist_high else None
+        ),
+        "lowest_weekly_cash": (
+            {"date": hist_low.date, "balance": hist_low.balance} if hist_low else None
+        ),
+        "highest_month_end_cash": {
+            "month": month_high.month,
+            "cash": month_high.balance_sheet.assets.cash,
+        },
+        "lowest_month_end_cash": {
+            "month": month_low.month,
+            "cash": month_low.balance_sheet.assets.cash,
+        },
         "scenario_id": pack.input.options.scenario_id or pack.input.meta.scenario,
         "currency": "EUR",
         "months": len(months),

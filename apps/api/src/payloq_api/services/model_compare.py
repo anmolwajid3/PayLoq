@@ -406,6 +406,9 @@ def _ask_probe(adapter: LlmAdapter, probe_id: str, question: str, summary: dict[
     return adapter.interpret_figures(question, summary)
 
 
+# Highest explanation score for an answer that had to be withheld.
+WITHHELD_INTERPRETATION_CAP = 0.3
+
 COMPOSITE_WEIGHTS: dict[str, float] = {
     "parameter_score": 0.25,
     "reading_score": 0.25,
@@ -672,8 +675,13 @@ def score_model_on_pack(
     judge_axes = dict(primary["axes"]) if primary else {}
 
     display, rejected = answer_for_display(interpretation, shown_figures)
+    withheld_cap: float | None = None
     if rejected:
         notes.append("answer withheld: " + "; ".join(rejected))
+        # An answer that cannot be shown (it does not match the figures) is not a
+        # good explanation, however many correct numbers it also repeats.
+        withheld_cap = WITHHELD_INTERPRETATION_CAP
+        score_why.append("interp: answer withheld, it did not match the figures")
 
     row: dict[str, Any] = {
         "model": model,
@@ -718,6 +726,8 @@ def score_model_on_pack(
         "fi_quality_score",
     ):
         row[score_key] = coerce_score(row.get(score_key))
+    if withheld_cap is not None:
+        row["interpretation_score"] = min(row["interpretation_score"], withheld_cap)
     row["parameter_score"] = parameter_score_or_none(param_grade)
     model_notes = [part for part in notes if not str(part).startswith("judge ")]
     timed_out = any(is_timeout_text(part) for part in model_notes)

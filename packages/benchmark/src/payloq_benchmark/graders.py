@@ -939,6 +939,27 @@ def _language_marker(text: str, expected_language: str) -> str | None:
     return None
 
 
+REPEAT_LIMIT = 0.4
+
+
+def repeated_share(text: str) -> float:
+    """Share of sentences that already appeared earlier in the text (0 = none)."""
+    parts = [
+        re.sub(r"\s+", " ", p).strip().lower()
+        for p in re.split(r"(?<=[.!?])\s+|\n+", text or "")
+    ]
+    parts = [p for p in parts if len(p) >= 12]
+    if len(parts) < 4:
+        return 0.0
+    seen: set[str] = set()
+    repeated = 0
+    for part in parts:
+        if part in seen:
+            repeated += 1
+        seen.add(part)
+    return repeated / len(parts)
+
+
 def grade_interpretation(
     text: str,
     pack_summary: dict[str, Any],
@@ -984,6 +1005,10 @@ def grade_interpretation(
         understand = 0.5
     else:
         understand = 1.0
+    repeats = repeated_share(text)
+    if repeats >= REPEAT_LIMIT:
+        # A model stuck in a loop writes the same sentences again and again.
+        understand = 0.0
     per_field["understandable"] = understand
 
     # Factual: cite at least one figure from the summary
@@ -1011,7 +1036,10 @@ def grade_interpretation(
     dims = (understand, factual, grounded, no_invent, no_contra)
     overall = sum(dims) / len(dims)
     notes = "ok"
-    if invented_hits:
+    if repeats >= REPEAT_LIMIT:
+        notes = "repeats itself"
+        overall = min(overall, 0.4)
+    elif invented_hits:
         notes = f"invented-cause patterns: {invented_hits[:3]}"
     elif no_contra < 1.0 and contra_note:
         notes = contra_note

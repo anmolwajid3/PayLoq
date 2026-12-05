@@ -88,6 +88,11 @@ _SMALL_RANGE = re.compile(
     r"(?<![\d.,\-])(\d{1,3})-(\d{1,3})(?![\d]|[.,]\d|[ \u00a0\u202f]\d{3}(?!\d))"
 )
 _LOWEST_WORD = re.compile(r"\b(lowest|alin|pienin|matalin)\b", re.IGNORECASE)
+_CASH_WORD = re.compile(r"\b(cash|balance|kassa\w*|saldo\w*)\b", re.IGNORECASE)
+_HIGHEST_WORD = re.compile(
+    r"\b(highest|best|peak|maximum|korkein|korkeimmillaan|paras|parhaimmillaan|huippu\w*)\b",
+    re.IGNORECASE,
+)
 _HISTORY_WORD = re.compile(r"\b(history|historia|kassahistoria)\b", re.IGNORECASE)
 _PROJECTION_WORD = re.compile(
     r"\b(projection|projected|ennuste|ennustettu)\b",
@@ -795,11 +800,63 @@ def field_name_problems(answer: str, figures: dict[str, Any] | None = None) -> l
     return [f"Answer shows field names: {', '.join(found)}."]
 
 
+def _monthly_cash_values(figures: dict[str, Any]) -> list[float]:
+    reports = figures.get("monthly_reports")
+    months = reports.get("months") if isinstance(reports, dict) else None
+    values: list[float] = []
+    for month in months if isinstance(months, list) else []:
+        sheet = month.get("balance_sheet") if isinstance(month, dict) else None
+        assets = sheet.get("assets") if isinstance(sheet, dict) else None
+        cash = _as_float(assets.get("cash")) if isinstance(assets, dict) else None
+        if cash is not None:
+            values.append(cash)
+    high = figures.get("highest_month_end_cash")
+    if isinstance(high, dict) and _as_float(high.get("cash")) is not None:
+        values.append(float(high["cash"]))
+    return values
+
+
+def highest_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
+    """"Highest / best cash" must name the real highest point of a table.
+
+    The highest weekly history balance, the highest projected balance, and the
+    highest month-end cash are all correct answers; any other amount is not.
+    """
+    history = _normalized_rows(figures.get("balance_history") or [])
+    projection = _normalized_rows(figures.get("projection_from_open_invoices") or [])
+    highs = [max(float(r["balance"]) for r in rows) for rows in (history, projection) if rows]
+    month_values = _monthly_cash_values(figures)
+    if month_values:
+        highs.append(max(month_values))
+    weekly = figures.get("highest_weekly_cash")
+    if isinstance(weekly, dict) and _as_float(weekly.get("balance")) is not None:
+        highs.append(float(weekly["balance"]))
+    if not highs:
+        return []
+    everywhere = numbers_outside_dates(answer or "")
+    for sentence in _SENTENCE.split(answer or ""):
+        if not sentence.strip() or _HIGHEST_WORD.search(sentence) is None:
+            continue
+        # Only claims about cash; "the best month for sales" is another figure.
+        if _CASH_WORD.search(sentence) is None:
+            continue
+        amounts = numbers_outside_dates(sentence)
+        pool = amounts or everywhere
+        if not pool:
+            continue
+        if any(within_rounding(amount, high) for amount in pool for high in highs):
+            continue
+        best = max(highs)
+        return [f"The highest cash balance is {best:.2f}; the answer names a different amount."]
+    return []
+
+
 def check_answer(answer: str, figures: dict[str, Any]) -> list[str]:
     """E-12: problems for E-09, E-10, and E-11. Empty means the answer may be shown."""
     return [
         *date_balance_problems(answer, figures),
         *lowest_balance_problems(answer, figures),
+        *highest_balance_problems(answer, figures),
         *ungrounded_number_problems(answer, figures),
         *field_name_problems(answer, figures),
     ]

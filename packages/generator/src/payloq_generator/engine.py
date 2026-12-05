@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import itertools
 import math
 import random
 import re
@@ -334,6 +335,13 @@ def generate_pack(
         language=inp.options.language,
         seed=noise,
         texts=invoice_texts,
+        history_step=max(
+            (
+                abs(b.balance_sheet.assets.cash - a.balance_sheet.assets.cash)
+                for a, b in itertools.pairwise(months)
+            ),
+            default=0.0,
+        ),
     )
 
     projection = _project_from_invoices(
@@ -476,6 +484,7 @@ def _generate_months(
         "opening_fixed_assets_eur": fixed_assets0,
     }
 
+    season_phase = random.Random(f"season:{seed}").uniform(0.0, 2.0 * math.pi)
     for i in range(n):
         month_date = _add_months(first_month, i)
         month_index_1based = i + 1
@@ -489,7 +498,9 @@ def _generate_months(
         else:
             from payloq_schemas.constants import REVENUE_NOISE_BAND_FRACTION
 
-            seasonal = 1.0 + REVENUE_NOISE_BAND_FRACTION * math.sin((i + seed % 7) * 0.9)
+            # Every seed gets its own wiggle. (A phase taken from seed % 7 gave only
+            # seven different monthly histories, so many seeds repeated the same months.)
+            seasonal = 1.0 + REVENUE_NOISE_BAND_FRACTION * math.sin(i * 0.9 + season_phase)
             if i == max(2, n // 3):
                 seasonal *= 0.92
         # revenue_monthly_start_eur ≡ month 1 revenue (i=0).
@@ -636,7 +647,7 @@ def _history_from_month_cash(
             return float(pts[0][1])
         if d >= pts[-1][0]:
             return float(pts[-1][1])
-        for (d0, v0), (d1, v1) in zip(pts, pts[1:]):
+        for (d0, v0), (d1, v1) in itertools.pairwise(pts):
             if d0 <= d <= d1:
                 span = (d1 - d0).days or 1
                 return float(v0) + (float(v1) - float(v0)) * (d - d0).days / span
@@ -697,6 +708,74 @@ def _spread_weeks(n: int, first: int, last: int) -> list[int]:
     return [first + (i * (span - 1)) // (n - 1) for i in range(n)]
 
 
+def _cap_parts(parts: list[float], cap: float) -> list[float]:
+    """Lower parts above ``cap`` and spread the excess over the others; sum unchanged.
+
+    When the parts cannot all fit under the cap, they are made as even as possible.
+    """
+    total = _r(sum(parts))
+    n = len(parts)
+    if n == 0 or cap <= 0:
+        return list(parts)
+    if cap * n <= total:
+        even = [_r(total / n)] * n
+        even[-1] = _r(even[-1] + total - sum(even))
+        return even
+    out = [float(x) for x in parts]
+    for _ in range(n):
+        over = [i for i, x in enumerate(out) if x > cap]
+        if not over:
+            break
+        excess = sum(out[i] - cap for i in over)
+        for i in over:
+            out[i] = cap
+        room = [i for i, x in enumerate(out) if x < cap]
+        weight = sum(out[i] for i in room)
+        for i in room:
+            out[i] += excess * (out[i] / weight if weight else 1.0 / len(room))
+    rounded = [_r(x) for x in out]
+    # Put the rounding cent on the smallest part so no part crosses the cap.
+    j = min(range(n), key=lambda i: rounded[i])
+    rounded[j] = _r(rounded[j] + total - sum(rounded))
+    return rounded
+
+
+def _balanced_weeks(
+    sales: list[float],
+    purchases: list[float],
+    *,
+    sales_range: tuple[int, int],
+    purchase_range: tuple[int, int],
+    week1_load: float = 0.0,
+) -> tuple[list[int], list[int]]:
+    """Projection week for each open invoice, keeping every week's net move small.
+
+    Largest invoices are placed first, each in the allowed week where the week's
+    net cash move (sales in, purchases out) stays closest to zero. Same amounts,
+    same weeks. Without this, a few large invoices could land in one week and make
+    that week's move many times bigger than anything in the cash history.
+    """
+    load: dict[int, float] = {1: float(week1_load)}
+    items = [(float(a), "s", i) for i, a in enumerate(sales)] + [
+        (-float(a), "p", i) for i, a in enumerate(purchases)
+    ]
+    items.sort(key=lambda item: (-abs(item[0]), item[1], item[2]))
+    sales_w = [sales_range[0]] * len(sales)
+    purch_w = [purchase_range[0]] * len(purchases)
+    for amount, kind, idx in items:
+        first, last = sales_range if kind == "s" else purchase_range
+        week = min(
+            range(first, last + 1),
+            key=lambda w: (abs(load.get(w, 0.0) + amount), w),
+        )
+        load[week] = load.get(week, 0.0) + amount
+        if kind == "s":
+            sales_w[idx] = week
+        else:
+            purch_w[idx] = week
+    return sales_w, purch_w
+
+
 def _generate_invoices(
     *,
     as_of: date,
@@ -708,6 +787,7 @@ def _generate_invoices(
     language: str,
     seed: int,
     texts: InvoiceDescriptiveTexts,
+    history_step: float = 0.0,
 ) -> list[OpenInvoice]:
     # FR-A-23: 15–25 invoices total, split sales/purchases. The draw depends on the
     # seed and on the company's own figures, so two scenarios do not share one ledger.
@@ -717,9 +797,23 @@ def _generate_invoices(
     n_purch = total_n - n_sales
     sales_amts = _split_amounts(receivables, n_sales, f"{seed}:{profile}:sales")
     purch_amts = _split_amounts(payables, n_purch, f"{seed}:{profile}:purchases")
+    if profile not in ("cash_critical", "weak") and history_step > 0:
+        # One invoice should not move cash far more than the company's biggest
+        # month-to-month cash change; larger shares are spread over the others.
+        from payloq_schemas.constants import PROJECTION_HISTORY_SCALE_RATIO
+
+        cap = 0.6 * PROJECTION_HISTORY_SCALE_RATIO * history_step
+        sales_amts = _cap_parts(sales_amts, cap)
+        purch_amts = _cap_parts(purch_amts, cap)
     # Slower payers leave more sales invoices overdue: one, plus one per 15 days of
     # DSO above 30 days, at most a quarter of the sales invoices.
     n_over = max(1, min(n_sales // 4, 1 + int(max(0.0, float(dso) - 30.0) // 15)))
+    if profile not in ("cash_critical", "weak"):
+        # Overdue invoices are all assumed to come in during week 1, so the
+        # smallest ones are the overdue ones; that keeps week 1 in scale too.
+        order = sorted(range(len(sales_amts)), key=lambda i: (sales_amts[i], i))
+        overdue_first = order[:n_over] + sorted(order[n_over:])
+        sales_amts = [sales_amts[i] for i in overdue_first]
 
     def _shuffled(items) -> list[str]:
         items = list(items)
@@ -757,6 +851,19 @@ def _generate_invoices(
     purch_last_w = min(8, max(4, int(math.ceil(float(dpo) / 7.0))))
     sales_weeks = _spread_weeks(max(0, n_sales - n_over), 2, sales_last_w)
     purch_weeks = _spread_weeks(n_purch, 2, purch_last_w)
+    if profile not in ("cash_critical", "weak"):
+        # Good / default and turning-critical-later: no week should jump far above
+        # the history's scale. (cash_critical keeps its intended week-3 cliff.)
+        purch_hi = (
+            min(7, purch_last_w) if profile == "cash_turning_critical_later" else purch_last_w
+        )
+        sales_weeks, purch_weeks = _balanced_weeks(
+            sales_amts[n_over:],
+            purch_amts,
+            sales_range=(2, sales_last_w),
+            purchase_range=(2, max(2, purch_hi)),
+            week1_load=sum(sales_amts[:n_over]),
+        )
 
     invoices: list[OpenInvoice] = []
 
