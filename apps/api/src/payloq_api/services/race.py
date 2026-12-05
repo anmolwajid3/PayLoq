@@ -142,6 +142,7 @@ def start_race(
     models: list[str] | None = None,
     depth: str = "full",
     languages: str = "scenario",
+    reference: bool = False,
 ) -> dict[str, Any]:
     """Record a running job and continue it after the caller returns.
 
@@ -170,6 +171,7 @@ def start_race(
             "include_optional": include_optional,
             "depth": depth,
             "languages": languages,
+            "reference": bool(reference),
             "judge_note": judge_note,
             "models": [{"model": model, "state": "pending"} for model in models],
         }
@@ -190,6 +192,7 @@ def start_race(
                 "judge_enabled": judge_enabled,
                 "depth": depth,
                 "languages": languages,
+                "reference": bool(reference),
             },
             name="payloq-race",
             daemon=True,
@@ -261,6 +264,7 @@ def execute_all(
     depth: str = "full",
     on_progress: Any | None = None,
     languages: str = "scenario",
+    reference: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Run the chosen models through the benchmark. Returns (board rows, scenario cells).
 
@@ -278,6 +282,7 @@ def execute_all(
         use_judge=judge,
         on_progress=on_progress,
         languages=languages,
+        reference=reference,
     )
     from payloq_api.services.hardware import machine_details
 
@@ -310,6 +315,7 @@ def _run(
     judge_enabled: bool,
     depth: str = "full",
     languages: str = "scenario",
+    reference: bool = False,
 ) -> None:
     try:
         from payloq_api.services.judge_config import load_config
@@ -346,6 +352,24 @@ def _run(
             stage = str(info.get("stage") or "")
             if stage == "model" and model:
                 _set_model_state(artifact_dir, str(model), "running")
+            if stage == "reference":
+                label_en = (
+                    f"The cloud reference {model} answers {info.get('scenario_id')} "
+                    f"(seed {info.get('seed')})."
+                )
+                label_fi = (
+                    f"Pilvivertailukohta {model} vastaa: {info.get('scenario_id')} "
+                    f"(siemen {info.get('seed')})."
+                )
+                _write_progress(
+                    artifact_dir,
+                    percent=91,
+                    stage=stage,
+                    label_en=label_en,
+                    label_fi=label_fi,
+                    current_model=None,
+                )
+                return
             if stage == "judge":
                 label_en = (
                     f"The judge compares the answers for {info.get('scenario_id')} "
@@ -381,6 +405,7 @@ def _run(
                 depth=depth,
                 on_progress=progress,
                 languages=languages,
+                reference=reference,
             )
         by_model = {canonical_model(str(item.get("model") or "")): item for item in outcomes}
         for index, model in enumerate(runnable):

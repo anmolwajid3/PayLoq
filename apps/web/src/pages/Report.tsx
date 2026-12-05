@@ -6,7 +6,13 @@ import { useAuth } from "../auth";
 import { MachineDetails } from "../components/MachineDetails";
 import { t } from "../i18n";
 import { exportReportPdf } from "../lib/exportReportPdf";
-import { findingLines, modelCells, modelColumns, spotCheckLines } from "../lib/reportText";
+import {
+  findingLines,
+  modelCells,
+  modelColumns,
+  referenceCells,
+  spotCheckLines,
+} from "../lib/reportText";
 
 function downloadJson(report: Report) {
   const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
@@ -106,9 +112,19 @@ export function ReportPage() {
                       ))}
                     </tr>
                   ))}
+                  {report.reference && (
+                    <tr className="reference-row">
+                      {referenceCells(report.reference, lang).map((cell, index) => (
+                        <td key={columns[index]} className={index > 2 ? "num" : undefined}>
+                          {cell}
+                        </td>
+                      ))}
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
+            {report.reference && <p className="field-hint">{t("reportRefNote", lang)}</p>}
           </div>
           {report.by_scenario.length > 0 && (
             <div className="report-section">

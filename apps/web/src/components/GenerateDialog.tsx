@@ -13,7 +13,8 @@ import {
   randomSeed,
   startSeed,
 } from "../lib/seed";
-import { AdvancedOutput, DEFAULT_OUTPUT, outputRequest, outputValid } from "./AdvancedOutput";
+import { DEFAULT_OUTPUT, outputRequest, outputValid } from "../lib/outputOptions";
+import { AdvancedOutput } from "./AdvancedOutput";
 import { JudgeChoice } from "./JudgeChoice";
 
 type Lang = "fi" | "en";

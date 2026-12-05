@@ -2836,3 +2836,7 @@ textarea {
 .checklist .check-skipped td {
   color: var(--ink-muted);
 }
+.reference-row td {
+  font-style: italic;
+  color: var(--ink-muted);
+}

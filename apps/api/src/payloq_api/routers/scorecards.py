@@ -62,6 +62,7 @@ def post_race(
             models=body.models,
             depth=body.depth,
             languages=body.languages,
+            reference=body.reference,
         )
     except RaceBusy as exc:
         raise HTTPException(status_code=409, detail="A comparison is already running.") from exc

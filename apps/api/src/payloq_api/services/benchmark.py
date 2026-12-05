@@ -117,8 +117,16 @@ def run_matrix(
     judge_factory: Callable[[Any], Any] | None = None,
     unload: bool = True,
     languages: str = "scenario",
+    reference: bool = False,
+    reference_factory: Callable[[], Any] | None = None,
 ) -> dict[str, Any]:
-    """Score ``models`` on every pack, then let the judge compare each pack's answers."""
+    """Score ``models`` on every pack, then let the judge compare each pack's answers.
+
+    With ``reference`` a cloud model (the one chosen as judge on Scorecards) answers
+    the same questions as a reference point. It is scored the same way, judged on
+    its own so it cannot shift the local models' ratings, and kept out of the
+    ranking.
+    """
     packs = build_packs(repo_root, seeds, languages)
     models = [tag for tag in models if not mc.is_judge_model(tag)]
     rows: list[dict[str, Any]] = []
@@ -213,6 +221,12 @@ def run_matrix(
         result["language"] = item["language"]
         side_by_side.append(result)
 
+    reference_result = (
+        _run_reference(packs, factory=reference_factory, use_judge=use_judge, tell=tell)
+        if reference
+        else None
+    )
+
     for row in rows:
         reason = mc.failure_reason(row, timeout_s=mc._effective_timeout(timeout_s))
         if reason:
@@ -231,7 +245,105 @@ def run_matrix(
         "by_model": [summarize_model(model, rows, memory.get(model)) for model in models],
         "by_scenario": scenario_cells(rows),
         "judge_used": bool(use_judge),
+        "reference": reference_result,
     }
+
+
+def _reference_adapter(scenario_id: str | None) -> Any:
+    """The model chosen as judge on Scorecards, through OpenRouter, for one scenario."""
+    from payloq_llm.cloud_anthropic import build_product_cloud_adapter
+
+    from payloq_api.config import get_settings
+    from payloq_api.services.judge_config import race_judge_settings
+
+    name, _instructions, provider = race_judge_settings(get_settings().artifact_dir)
+    return build_product_cloud_adapter(model=name, provider_model=provider, scenario_id=scenario_id)
+
+
+def _run_reference(
+    packs: list[dict[str, Any]],
+    *,
+    factory: Callable[[], Any] | None,
+    use_judge: bool,
+    tell: Callable[..., None],
+) -> dict[str, Any]:
+    """The cloud reference answers every pack. Its rows never enter the ranking."""
+    rows: list[dict[str, Any]] = []
+    name = "cloud reference"
+    try:
+        adapter = factory() if factory is not None else _reference_adapter(None)
+        name = str(getattr(adapter, "model", None) or name)
+    except Exception as exc:  # noqa: BLE001 - no key or no access: say so, run the rest
+        logger.warning("cloud reference unavailable: %s", mask_secrets(str(exc)))
+        no_key = "key" in str(exc).lower()
+        return {
+            "model": name,
+            "status": "unavailable",
+            "reason": (
+                "The cloud reference could not be used: no OpenRouter key is set."
+                if no_key
+                else "The cloud reference could not be used: the cloud service did not answer."
+            ),
+            "reason_fi": (
+                "Pilvivertailukohtaa ei voitu käyttää: OpenRouter-avainta ei ole asetettu."
+                if no_key
+                else "Pilvivertailukohtaa ei voitu käyttää: pilvipalvelu ei vastannut."
+            ),
+        }
+    cost = 0.0
+    for item in packs:
+        sid = mc.judge_scenario_id(item["pack"])
+        tell(stage="reference", model=name, scenario_id=item["scenario_id"], seed=item["seed"])
+        if sid is None:
+            continue  # the cloud only ever sees the ready-made synthetic scenarios
+        if hasattr(adapter, "bind_scenario"):
+            adapter.bind_scenario(sid)
+        before = float(getattr(adapter, "cost_eur_total", 0.0) or 0.0)
+        row = mc.score_model_on_pack(
+            adapter=adapter,
+            model=name,
+            description_fi=item["description_fi"],
+            description_en=item["description_en"],
+            options=item["options"],
+            parameter_key={},
+            pack_summary=item["summary"],
+            language=item["language"],
+        )
+        cost += float(getattr(adapter, "cost_eur_total", 0.0) or 0.0) - before
+        judge_adapter = None
+        skip = mc.JUDGE_NOT_CHOSEN_REASON
+        if use_judge:
+            try:
+                judge_adapter = mc._product_judge_adapter(sid)
+            except Exception as exc:  # noqa: BLE001
+                skip = mask_secrets(f"judge unavailable: {exc}")
+        mc._apply_side_by_side(
+            [row],
+            judge_adapter=judge_adapter,
+            judge_skip=skip,
+            pack_summary=item["summary"],
+            language=item["language"],
+        )
+        row["scenario_id"] = item["scenario_id"]
+        row["seed"] = item["seed"]
+        row["language"] = item["language"]
+        row["question"] = row.pop("_question", None)
+        row["answer_raw"] = row.pop("_interpretation_raw", None)
+        row.pop("_stop_kind", None)
+        row["reference"] = True
+        rows.append(row)
+        if row.get("status") != "ok":
+            break  # a refused or failed cloud call: stop spending on it
+    summary = summarize_model(name, rows)
+    summary.update(
+        {
+            "reference": True,
+            "status": "ok" if rows and all(r.get("status") == "ok" for r in rows) else "partial",
+            "cost_eur": round(cost, 4),
+            "rows": rows,
+        }
+    )
+    return summary
 
 
 def _avg(values: list[Any]) -> float | None:
@@ -355,6 +467,14 @@ def save_answers(artifact_dir: Path, result: dict[str, Any], meta: dict[str, Any
         *_SCORE_KEYS,
     )
     rows = [{key: row.get(key) for key in keep} for row in result.get("rows") or []]
+    reference = result.get("reference")
+    if isinstance(reference, dict):
+        reference = {
+            **{key: value for key, value in reference.items() if key != "rows"},
+            "rows": [
+                {key: row.get(key) for key in keep} for row in reference.get("rows") or []
+            ],
+        }
     payload = {
         **meta,
         "models": result.get("models"),
@@ -364,6 +484,7 @@ def save_answers(artifact_dir: Path, result: dict[str, Any], meta: dict[str, Any
         "judge_used": result.get("judge_used"),
         "side_by_side": result.get("side_by_side"),
         "rows": rows,
+        "reference": reference,
     }
     path = answers_path(artifact_dir)
     path.parent.mkdir(parents=True, exist_ok=True)

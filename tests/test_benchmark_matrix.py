@@ -171,3 +171,61 @@ def test_both_languages_give_a_separate_finnish_score() -> None:
     assert row["runs_fi"] == row["runs_en"] == len(scenarios)
     assert row["composite_fi"] is not None and row["composite_en"] is not None
     assert row["fi_quality_score"] is not None
+
+
+class _Cloud(_Good):
+    def __init__(self) -> None:
+        super().__init__("cloud-ref")
+        self.bound: list[str] = []
+        self.cost_eur_total = 0.0
+
+    def bind_scenario(self, scenario_id: str | None) -> None:
+        self.bound.append(str(scenario_id))
+
+    def interpret_figures(self, question, figures):
+        self.cost_eur_total += 0.01
+        return super().interpret_figures(question, figures)
+
+
+def test_the_cloud_reference_answers_too_but_is_never_ranked(monkeypatch) -> None:
+    cloud = _Cloud()
+    monkeypatch.setattr(bm.mc, "_product_judge_adapter", lambda _sid: _Judge())
+    result = bm.run_matrix(
+        repo_root=ROOT,
+        models=["a:3b"],
+        host="http://unused",
+        seeds=bm.QUICK_SEEDS,
+        use_judge=True,
+        adapter_factory=_Good,
+        judge_factory=lambda _pack: _Judge(),
+        reference=True,
+        reference_factory=lambda: cloud,
+    )
+    assert [row["model"] for row in result["by_model"]] == ["a:3b"]
+    assert all(row["model"] == "a:3b" for row in result["rows"])
+    ref = result["reference"]
+    assert ref["reference"] is True and ref["status"] == "ok"
+    assert ref["runs"] == len(result["scenarios"])
+    assert ref["composite"] is not None
+    assert ref["cost_eur"] > 0
+    # Only the ready-made synthetic scenarios are sent to the cloud.
+    assert set(cloud.bound) <= set(result["scenarios"])
+
+
+def test_without_a_key_the_reference_is_reported_as_unavailable() -> None:
+    def no_key():
+        raise RuntimeError("OPENROUTER_API_KEY is not set")
+
+    result = bm.run_matrix(
+        repo_root=ROOT,
+        models=["a:3b"],
+        host="http://unused",
+        seeds=bm.QUICK_SEEDS,
+        use_judge=False,
+        adapter_factory=_Good,
+        reference=True,
+        reference_factory=no_key,
+    )
+    assert result["by_model"][0]["composite"] is not None
+    assert result["reference"]["status"] == "unavailable"
+    assert "could not be used" in result["reference"]["reason"]

@@ -14,6 +14,8 @@ type Props = {
   onDepth: (depth: Depth) => void;
   languages?: Languages;
   onLanguages?: (languages: Languages) => void;
+  reference?: boolean;
+  onReference?: (reference: boolean) => void;
 };
 
 /** Installed models grouped by size and purpose, plus a quick / full choice. */
@@ -26,6 +28,8 @@ export function ModelPicker({
   onDepth,
   languages = "scenario",
   onLanguages,
+  reference = false,
+  onReference,
 }: Props) {
   const [data, setData] = useState<api.InstalledModels | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -133,6 +137,20 @@ export function ModelPicker({
             />
             {t("languagesBoth", lang)}
           </label>
+        </div>
+      )}
+      {onReference && (
+        <div className="model-group">
+          <strong>{t("referenceTitle", lang)}</strong>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={reference}
+              onChange={(e) => onReference(e.target.checked)}
+            />
+            {t("referenceToggle", lang)}
+          </label>
+          <span className="field-hint">{t("referenceHint", lang)}</span>
         </div>
       )}
     </fieldset>

@@ -546,6 +546,25 @@ const dict = {
   },
   reportOverallFi: { fi: "Kokonais suomeksi", en: "Overall in Finnish" },
   reportOverallEn: { fi: "Kokonais englanniksi", en: "Overall in English" },
+  referenceTitle: { fi: "Pilvivertailukohta", en: "Cloud reference" },
+  referenceToggle: {
+    fi: "Myös tuomariksi valittu pilvimalli vastaa samoihin kysymyksiin",
+    en: "The cloud model chosen as judge also answers the same questions",
+  },
+  referenceHint: {
+    fi: "Näyttää, mihin iso pilvimalli pääsee samalla datalla. Sitä ei rankata eikä suositella. Vaatii OpenRouter-avaimen ja maksaa; pilveen lähtee vain valmiiden skenaarioiden synteettistä dataa.",
+    en: "Shows what a large cloud model reaches on the same data. It is not ranked or recommended. Needs the OpenRouter key and costs money; only the ready-made scenarios' synthetic data is sent.",
+  },
+  reportRefPlace: { fi: "vertailu", en: "ref." },
+  reportRefGroup: { fi: "Pilvi (ei rankattu)", en: "Cloud (not ranked)" },
+  reportRefNote: {
+    fi: "Viimeinen rivi on pilvivertailukohta: sama data, samat kysymykset ja sama pisteytys, mutta sitä ei rankata. Hinta on tämän vertailun todellinen kulu.",
+    en: "The last row is the cloud reference: same data, same questions and same scoring, but it is not ranked. Its cost is what this comparison actually spent.",
+  },
+  reportFindReference: {
+    fi: "Pilvivertailukohta {ref} sai {value}; paras paikallinen malli {model} sai {local}.",
+    en: "The cloud reference {ref} scored {value}; the best local model {model} scored {local}.",
+  },
   report: { fi: "Raportti", en: "Report" },
   openReport: { fi: "Avaa raportti", en: "Open the report" },
   reportWhat: {

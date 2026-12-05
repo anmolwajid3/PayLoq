@@ -3,7 +3,13 @@ import autoTable from "jspdf-autotable";
 import type { Report } from "../api";
 import type { Lang } from "../i18n";
 import { t } from "../i18n";
-import { findingLines, modelCells, modelColumns, spotCheckLines } from "./reportText";
+import {
+  findingLines,
+  modelCells,
+  modelColumns,
+  referenceCells,
+  spotCheckLines,
+} from "./reportText";
 
 type Doc = jsPDF & { lastAutoTable?: { finalY: number } };
 
@@ -65,8 +71,12 @@ export function exportReportPdf(report: Report, lang: Lang): void {
     title(t("reportModels", lang));
     table(
       modelColumns(lang),
-      report.models.map((m) => modelCells(m, lang)),
+      [
+        ...report.models.map((m) => modelCells(m, lang)),
+        ...(report.reference ? [referenceCells(report.reference, lang)] : []),
+      ],
     );
+    if (report.reference) para(t("reportRefNote", lang), 8);
     if (report.by_scenario.length) {
       title(t("reportByScenario", lang));
       table(

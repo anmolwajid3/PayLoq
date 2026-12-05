@@ -56,6 +56,11 @@ METHOD_EN = [
         "them, on the machine described below. Cost per run uses the cost settings."
     ),
 ]
+METHOD_EN.append(
+    "Optional: every scenario asked in Finnish and in English, with a separate score per "
+    "language; and a cloud model answering the same questions as a reference point, scored "
+    "the same way but never ranked or recommended."
+)
 METHOD_FI = [
     (
         "Koodi laskee, kielimalli tulkitsee: kaikki luvut ja tarkistukset tulevat tavallisesta "
@@ -90,6 +95,13 @@ METHOD_FI = [
         "kuvatulla koneella. Ajon hinta lasketaan kustannusasetuksista."
     ),
 ]
+
+
+METHOD_FI.append(
+    "Valinnaisesti: jokainen skenaario kysytään suomeksi ja englanniksi, ja kumpikin kieli "
+    "saa oman pisteensä; sekä pilvimalli vastaa samoihin kysymyksiin vertailukohtana, "
+    "pisteytetään samoin, mutta sitä ei rankata eikä suositella."
+)
 
 
 def _num(value: Any) -> float | None:
@@ -179,7 +191,9 @@ def build_report(artifact_dir: Path) -> dict[str, Any]:
         for item in answers.get("side_by_side") or []
         if item.get("status") == "ok"
     ]
+    reference = _reference(answers, costs)
     return {
+        "reference": reference,
         "title_en": "PayLoq pilot – benchmark results",
         "title_fi": "PayLoq-pilotti – vertailun tulokset",
         "disclaimer_en": (
@@ -223,6 +237,40 @@ def build_report(artifact_dir: Path) -> dict[str, Any]:
     }
 
 
+def _reference(answers: dict[str, Any], costs: Any) -> dict[str, Any] | None:
+    """The cloud reference: what a large cloud model scores on the same questions."""
+    ref = answers.get("reference")
+    if not isinstance(ref, dict):
+        return None
+    if ref.get("status") == "unavailable":
+        return {
+            "model": ref.get("model"),
+            "available": False,
+            "reason": ref.get("reason"),
+            "reason_fi": ref.get("reason_fi") or ref.get("reason"),
+        }
+    resource = ref.get("resource_use") if isinstance(ref.get("resource_use"), dict) else {}
+    _ = costs
+    return {
+        "model": ref.get("model"),
+        "available": True,
+        "complete": ref.get("status") == "ok",
+        "overall": _num(ref.get("composite")),
+        "parameters": _num(ref.get("parameter_score")),
+        "reading": _num(ref.get("reading_score")),
+        "changes": _num(ref.get("mom_score")),
+        "interpretation": _num(ref.get("interpretation_score")),
+        "finnish": _num(ref.get("fi_quality_score")),
+        "overall_fi": _num(ref.get("composite_fi")),
+        "overall_en": _num(ref.get("composite_en")),
+        "latency_ms": _num(ref.get("latency_ms")),
+        "tokens_per_answer_set": _num(ref.get("tokens_per_answer_set")),
+        "tokens_total": _num((resource or {}).get("tokens_total")),
+        "answer_sets": ref.get("runs"),
+        "cost_eur": _num(ref.get("cost_eur")),
+    }
+
+
 def limitations(answers: dict[str, Any], summary: dict[str, Any], lang: str) -> list[str]:
     fi = lang == "fi"
     out: list[str] = []
@@ -244,6 +292,26 @@ def limitations(answers: dict[str, Any], summary: dict[str, Any], lang: str) -> 
             else "Each scenario was asked in its own language only, so Finnish and English "
             "results cannot be compared directly. Choose “in Finnish and in English” for a "
             "separate Finnish score."
+        )
+    ref = answers.get("reference")
+    if isinstance(ref, dict) and ref.get("status") != "unavailable" and answers.get("judge_used"):
+        same = str(ref.get("model") or "") == str(answers.get("judge") or "")
+        out.append(
+            (
+                "Pilvivertailukohtaa arvioi sama malli, joka vastasi, joten sen "
+                "tulkintapisteet voivat olla liian hyvät."
+                if same
+                else "Pilvivertailukohta ja tuomari ovat samaa mallisarjaa, mikä voi "
+                "suosia vertailukohtaa tulkinnassa."
+            )
+            if fi
+            else (
+                "The cloud reference was judged by the same model that wrote it, so its "
+                "interpretation score may be too kind."
+                if same
+                else "The cloud reference and the judge come from the same model family, "
+                "which may favour the reference on interpretation."
+            )
         )
     if not answers.get("judge_used"):
         out.append(

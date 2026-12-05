@@ -117,6 +117,7 @@ export function ScorecardsPage() {
   const [chosen, setChosen] = useState<string[]>([]);
   const [depth, setDepth] = useState<Depth>("quick");
   const [languages, setLanguages] = useState<Languages>("scenario");
+  const [reference, setReference] = useState(false);
   const [busy, setBusy] = useState(false);
   const [watching, setWatching] = useState(false);
 
@@ -181,7 +182,12 @@ export function ScorecardsPage() {
     setBusy(true);
     setError(null);
     try {
-      const job = await api.startRace({ models: chosen, depth, languages });
+      const job = await api.startRace({
+        models: chosen,
+        depth,
+        languages,
+        ...(reference ? { reference: true } : {}),
+      });
       setBoard((current) => (current ? { ...current, race_job: job } : current));
       if (job.status === "running") setWatching(true);
       else {
@@ -280,6 +286,8 @@ export function ScorecardsPage() {
             onDepth={setDepth}
             languages={languages}
             onLanguages={setLanguages}
+            reference={reference}
+            onReference={setReference}
           />
           <div className="race-actions">
             <button

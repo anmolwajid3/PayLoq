@@ -103,8 +103,9 @@ def _patch_execute(monkeypatch: pytest.MonkeyPatch, execute) -> None:
         depth="full",
         on_progress=None,
         languages="scenario",
+        reference=False,
     ):
-        _ = depth, languages
+        _ = depth, languages, reference
         outcomes = []
         for model in models:
             if on_progress is not None:

@@ -143,3 +143,26 @@ def test_the_report_says_when_finnish_was_not_run_separately(finished: Path) -> 
     assert report["languages"] == "scenario"
     assert any("own language" in line for line in report["limitations_en"])
     assert all("overall_fi" in model for model in report["models"])
+
+
+def test_the_report_shows_the_cloud_reference_apart_from_the_ranking(tmp_path: Path) -> None:
+    result = bm.run_matrix(
+        repo_root=ROOT,
+        models=["a:3b"],
+        host="http://unused",
+        seeds=bm.QUICK_SEEDS,
+        use_judge=False,
+        adapter_factory=_Model,
+        reference=True,
+        reference_factory=lambda: _Model("cloud-ref"),
+    )
+    bm.save_answers(tmp_path, result, {"depth": "quick"})
+    board_path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+    board_path(tmp_path).write_text(
+        json.dumps({"rows": [{**row, "race_included": True} for row in result["by_model"]]}),
+        encoding="utf-8",
+    )
+    report = build_report(tmp_path)
+    assert report["reference"]["model"] == "cloud-ref"
+    assert report["reference"]["overall"] is not None
+    assert [m["model"] for m in report["models"]] == ["a:3b"]

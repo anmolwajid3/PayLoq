@@ -26,7 +26,7 @@ from typing import Any
 
 from payloq_schemas.models import InvoiceDescriptiveTexts
 
-from payloq_llm.adapters import LlmAdapter
+from payloq_llm.adapters import LlmAdapter, add_usage
 from payloq_llm.prompts import (
     INTERPRETATION_SYSTEM,
     descriptive_texts_prompt,
@@ -454,6 +454,7 @@ class AnthropicCloudAdapter(LlmAdapter):
             "scenario_id": self.scenario_id,
             **self._extra_metrics(),
         }
+        add_usage(self, self.last_call_metrics)
         logger.info(
             "cloud reference transport=%s model=%s scenario=%s tokens_in=%s "
             "tokens_out=%s latency_ms=%.1f est_cost_eur=%.6f",

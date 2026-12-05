@@ -13,7 +13,8 @@ import {
   randomSeed,
   startSeed,
 } from "../lib/seed";
-import { AdvancedOutput, DEFAULT_OUTPUT, outputRequest, outputValid } from "../components/AdvancedOutput";
+import { AdvancedOutput } from "../components/AdvancedOutput";
+import { DEFAULT_OUTPUT, outputRequest, outputValid } from "../lib/outputOptions";
 import { JudgeChoice } from "../components/JudgeChoice";
 
 const FI_DESC_PLACEHOLDER =

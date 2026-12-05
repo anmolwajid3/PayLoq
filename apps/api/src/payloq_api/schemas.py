@@ -416,6 +416,7 @@ class RaceJobOut(BaseModel):
     include_optional: bool
     depth: str = "full"
     languages: str = "scenario"
+    reference: bool = False
     judge_note: str | None = None
     models: list[RaceModelProgress] = Field(default_factory=list)
 
@@ -428,6 +429,8 @@ class RaceStartIn(BaseModel):
     depth: str = "full"
     # "scenario": each scenario in its own language. "both": Finnish and English.
     languages: str = "scenario"
+    # A cloud model (the judge chosen above) answers too, as a reference; not ranked.
+    reference: bool = False
 
 
 class JudgeToggleIn(BaseModel):

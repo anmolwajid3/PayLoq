@@ -1,4 +1,4 @@
-import type { Report, ReportModel } from "../api";
+import type { Report, ReportModel, ReportReference } from "../api";
 import type { Lang } from "../i18n";
 import { t } from "../i18n";
 import { fmtEur } from "./format";
@@ -58,6 +58,37 @@ export function modelCells(model: ReportModel, lang: Lang): string[] {
   ];
 }
 
+/** The cloud reference as a row of the models table (not ranked). */
+export function referenceCells(ref: ReportReference, lang: Lang): string[] {
+  if (!ref.available) {
+    return [
+      t("reportRefPlace", lang),
+      ref.model || "—",
+      t("reportRefGroup", lang),
+      (lang === "fi" ? ref.reason_fi : ref.reason) || t("reportNotFinished", lang),
+      ...Array(10).fill("—"),
+    ];
+  }
+  return [
+    t("reportRefPlace", lang),
+    ref.model || "—",
+    t("reportRefGroup", lang),
+    score(ref.overall),
+    score(ref.parameters),
+    score(ref.reading),
+    score(ref.changes),
+    score(ref.interpretation),
+    score(ref.finnish),
+    score(ref.overall_fi),
+    score(ref.overall_en),
+    seconds(ref.latency_ms),
+    ref.tokens_per_answer_set != null ? String(Math.round(ref.tokens_per_answer_set)) : "—",
+    "—",
+    euros(ref.cost_eur, lang),
+    "—",
+  ];
+}
+
 /** Plain sentences for the findings, from the numbers only. */
 export function findingLines(report: Report, lang: Lang): string[] {
   const f = report.findings;
@@ -85,6 +116,17 @@ export function findingLines(report: Report, lang: Lang): string[] {
   if (f.best_finnish) say("reportFindFinnish", f.best_finnish.model, score(f.best_finnish.value));
   if (f.fastest) say("reportFindFastest", f.fastest.model, seconds(f.fastest.value));
   if (f.best_value) say("reportFindValue", f.best_value.model, euros(f.best_value.value, lang));
+  const ref = report.reference;
+  const best = report.models.find((m) => m.model === f.best_overall);
+  if (ref?.available && ref.overall != null && best?.overall != null) {
+    lines.push(
+      t("reportFindReference", lang)
+        .replace("{ref}", ref.model || "—")
+        .replace("{value}", score(ref.overall))
+        .replace("{model}", best.model)
+        .replace("{local}", score(best.overall)),
+    );
+  }
   return lines;
 }
 
