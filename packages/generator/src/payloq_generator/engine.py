@@ -324,6 +324,7 @@ def generate_pack(
             purchase_descriptions=list(PURCHASE_DESCRIPTIONS_FI),
             language=inp.options.language,
             notes="built-in invoice texts",
+            source="built_in",
         )
     # VR-13 / FR-A-32: never emit digits in free-text invoice fields (ids stay numeric).
     invoice_texts = sanitize_invoice_texts_for_pack(invoice_texts)

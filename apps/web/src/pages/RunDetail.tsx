@@ -51,6 +51,20 @@ function ColumnHelp({ lang }: { lang: Lang }) {
   );
 }
 
+function textsOrigin(
+  texts: NonNullable<NonNullable<Run["pack_summary"]>["descriptive_texts"]>,
+  lang: "fi" | "en",
+): string {
+  const model = texts.written_by ?? "—";
+  if (texts.source === "model") return t("textsByModel", lang).replace("{model}", model);
+  if (texts.source === "mixed")
+    return t("textsMixed", lang)
+      .replace("{model}", model)
+      .replace("{n}", String(texts.replaced));
+  if (texts.source === "saved") return t("textsSaved", lang);
+  return texts.reason ? t("textsModelFailed", lang) : t("textsBuiltIn", lang);
+}
+
 export function RunDetailPage() {
   const { id = "" } = useParams();
   const { lang } = useAuth();
@@ -638,6 +652,13 @@ export function RunDetailPage() {
                     ))}
                   </ul>
                 )}
+              </div>
+            )}
+
+            {summary?.descriptive_texts && (
+              <div className="panel">
+                <h3>{t("textsTitle", lang)}</h3>
+                <p>{textsOrigin(summary.descriptive_texts, lang)}</p>
               </div>
             )}
 

@@ -69,6 +69,12 @@ export type Run = {
       source?: string | null;
       format?: string;
     }[];
+    descriptive_texts?: {
+      source: "model" | "mixed" | "built_in" | "saved";
+      written_by: string | null;
+      replaced: number;
+      reason: string | null;
+    };
     nl_soft_warnings?: {
       code: string;
       severity?: string;

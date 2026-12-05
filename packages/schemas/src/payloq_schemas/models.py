@@ -315,6 +315,14 @@ class InvoiceDescriptiveTexts(BaseModel):
     purchase_descriptions: list[str] = Field(min_length=1)
     language: Literal["fi", "en"] = "fi"
     notes: str | None = None
+    # Who wrote the texts (work order: the language model writes the descriptive
+    # texts). "model": all by the model; "mixed": some model texts broke the text
+    # rules and were cleaned or replaced by built-in ones (``replaced`` counts
+    # them); "built_in": the model was not used or could not write them.
+    source: Literal["model", "mixed", "built_in"] | None = None
+    written_by: str | None = None
+    replaced: int = 0
+    reason: str | None = None
 
 
 class GeneratorInput(BaseModel):

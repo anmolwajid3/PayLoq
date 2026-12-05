@@ -1242,6 +1242,7 @@ def input_from_text(
 
         opts["scenario_id"] = scenario_id_from_shape(str(shape))
 
+    model_name = getattr(adapter, "model", None) or getattr(adapter, "name", "ollama")
     invoice_texts: InvoiceDescriptiveTexts | None = None
     if with_invoice_texts:
         try:
@@ -1255,15 +1256,26 @@ def input_from_text(
                 description_fi=description_fi,
                 description_en=description_en,
             )
-        except Exception:
-            # Descriptive texts may fall back to built-in FI defaults (texts only).
+            invoice_texts = invoice_texts.model_copy(
+                update={
+                    "written_by": str(model_name),
+                    "source": "mixed" if invoice_texts.replaced else "model",
+                }
+            )
+        except Exception as exc:  # noqa: BLE001 - texts only; the reason is recorded
+            # Descriptive texts may fall back to built-in defaults (texts only).
             from payloq_llm.invoice_text_defaults import default_invoice_texts
 
             invoice_texts = default_invoice_texts(
                 language=str(opts.get("language", language)),
+            ).model_copy(
+                update={
+                    "source": "built_in",
+                    "written_by": None,
+                    "reason": f"{model_name} could not write the invoice texts: {exc}"[:300],
+                }
             )
 
-    model_name = getattr(adapter, "model", None) or getattr(adapter, "name", "ollama")
     note = f"parameters via ollama ({model_name})"
 
     return GeneratorInput(

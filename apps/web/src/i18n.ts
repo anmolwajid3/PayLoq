@@ -514,6 +514,27 @@ const dict = {
   checkWarning: { fi: "! huomio (ei estä)", en: "! noted (does not stop the run)" },
   checkFail: { fi: "✗ ei läpäisty", en: "✗ failed" },
   checkSkipped: { fi: "– ei koske tätä ajoa", en: "– does not apply to this run" },
+  textsTitle: { fi: "Laskujen nimet ja kuvaukset", en: "Invoice names and descriptions" },
+  textsByModel: {
+    fi: "Kielimalli {model} kirjoitti ne. Summat ja päivämäärät tulevat koodista.",
+    en: "Written by the language model {model}. Amounts and dates come from code.",
+  },
+  textsMixed: {
+    fi: "Kielimalli {model} kirjoitti ne; {n} tekstiä rikkoi tekstisääntöjä (esim. sisälsi lukuja), joten koodi siisti ne tai korvasi ne valmiilla teksteillä.",
+    en: "Written by the language model {model}; {n} texts broke the text rules (for example, contained figures), so code cleaned them or replaced them with built-in ones.",
+  },
+  textsBuiltIn: {
+    fi: "Valmiit tekstit (tässä ajossa kielimalli ei kirjoittanut tekstejä).",
+    en: "Built-in texts (no language model wrote texts in this run).",
+  },
+  textsModelFailed: {
+    fi: "Valmiit tekstit: kielimalli ei pystynyt kirjoittamaan tekstejä tässä ajossa.",
+    en: "Built-in texts: the language model could not write the texts in this run.",
+  },
+  textsSaved: {
+    fi: "Tallennetusta skenaariosta (kirjoittajaa ei kirjattu).",
+    en: "From the saved scenario (the writer was not recorded).",
+  },
   report: { fi: "Raportti", en: "Report" },
   openReport: { fi: "Avaa raportti", en: "Open the report" },
   reportWhat: {

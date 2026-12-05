@@ -150,6 +150,19 @@ def sanitize_invoice_texts(
         suffix = "sanitized digits for VR-13"
         note = f"{note}; {suffix}" if note else suffix
 
+    original = (
+        list(texts.sales_counterparties)
+        + list(texts.purchase_counterparties)
+        + list(texts.sales_descriptions)
+        + list(texts.purchase_descriptions)
+    )
+    cleaned = sales_cp + purch_cp + sales_desc + purch_desc
+    # Texts the rules had to clean (figures removed) or replace with built-in ones.
+    replaced = sum(
+        1
+        for before, after in zip(original, cleaned, strict=False)
+        if (before or "").strip() != after
+    )
     return InvoiceDescriptiveTexts(
         sales_counterparties=sales_cp,
         purchase_counterparties=purch_cp,
@@ -157,4 +170,8 @@ def sanitize_invoice_texts(
         purchase_descriptions=purch_desc,
         language=language,  # type: ignore[arg-type]
         notes=note or None,
+        source=texts.source,
+        written_by=texts.written_by,
+        replaced=texts.replaced + replaced,
+        reason=texts.reason,
     )

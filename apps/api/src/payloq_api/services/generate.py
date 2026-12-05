@@ -68,7 +68,25 @@ def _pack_summary(
             params=params_dict, options=options, lang=str(lang)
         ),
         "nl_soft_warnings": nl_soft_warnings or [],
+        "descriptive_texts": _texts_origin(pack),
         **build_run_summary(pack),
+    }
+
+
+def _texts_origin(pack: ScenarioPack) -> dict[str, Any]:
+    """Who wrote the invoice names and descriptions (work order: the model does)."""
+    texts = pack.input.invoice_texts
+    if texts is None:
+        return {"source": "built_in", "written_by": None, "replaced": 0, "reason": None}
+    source = texts.source
+    if source is None:
+        # Inputs saved before this was recorded (ready-made scenarios included).
+        source = "built_in" if "built-in" in (texts.notes or "") else "saved"
+    return {
+        "source": source,
+        "written_by": texts.written_by,
+        "replaced": texts.replaced,
+        "reason": texts.reason,
     }
 
 
