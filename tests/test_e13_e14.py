@@ -373,9 +373,10 @@ def test_one_finnish_word_in_english_is_not_zeroed() -> None:
         "reading_score",
         "mom_score",
         "interpretation_score",
-        "fi_quality_score",
     ):
         assert flagged[axis] == 0.0
+    # English question: the Finnish score does not apply at all.
+    assert flagged["fi_quality_score"] is None
     assert flagged["flagged_answer_count"] == 1
     assert flagged["failure_count"] == 1
     assert flagged["language_marker"] is not None
@@ -453,7 +454,9 @@ def test_timeout_is_marked_and_left_out_of_ranking(monkeypatch: pytest.MonkeyPat
     assert payload["judge_in_comparison_set"] is False
     assert by_name["slow-model"]["timeout"] is True
     assert by_name["slow-model"]["excluded_from_ranking"] is True
-    assert by_name["slow-model"]["parameter_score"] == 0.0
+    # A model that never finished shows no scores ("—"), not zeros.
+    assert by_name["slow-model"]["parameter_score"] is None
+    assert by_name["slow-model"]["composite_score"] is None
     assert payload["recommended_model"] == "steady-model"
     ranked = local_recommendation_candidates(payload["models"])
     assert [row["model"] for row in ranked] == ["steady-model"]

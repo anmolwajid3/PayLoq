@@ -770,6 +770,16 @@ const dict = {
     en: "Generate a pack first — the PDF is made from the latest run.",
   },
   notScored: { fi: "ei arvioitu", en: "not scored" },
+  notApplicable: { fi: "ei koske", en: "not applicable" },
+  judgeNotUsed: {
+    fi: "Tuomaria ei käytetty: live-tuomarointi oli pois päältä tätä ajoa tehtäessä. Kytke se päälle Tulostaulu-sivulla ja generoi uudelleen.",
+    en: "Judge not used: live judging was off when this run was made. Turn it on on the Scorecards page and generate again.",
+  },
+  srcStated: { fi: "mainittu tekstissä", en: "stated in the text" },
+  srcScenario: { fi: "skenaarion asetus", en: "set in the scenario" },
+  srcDerived: { fi: "laskettu", en: "worked out" },
+  srcAssumed: { fi: "oletettu", en: "assumed" },
+  srcDefault: { fi: "oletusarvo", en: "default value" },
   sourcePreset: { fi: "Valmis skenaario", en: "Ready-made scenario" },
   sourceFromText: { fi: "Kirjoitettu kuvaus", en: "Written description" },
   sourceOther: { fi: "Muu lähde", en: "Other source" },
@@ -800,12 +810,12 @@ const dict = {
     en: "Judge: Claude reads all answers side by side without model names and scores them. Shown only when live judging is on.",
   },
   helpFi: {
-    fi: "FI: kuinka hyvää kieli on (korkea / keski / matala).",
-    en: "FI: how good the language is (high / mid / low).",
+    fi: "FI: kuinka hyvää suomi on (korkea / keski / matala). 'ei koske', kun kysymys oli englanniksi – silloin sarake jätetään pois kokonaispisteistä.",
+    en: "FI: how good the Finnish is (high / mid / low). 'not applicable' when the question was in English – the column is then left out of the overall score.",
   },
   helpComposite: {
-    fi: "Kokonaispisteet: Param 25 %, Luku 25 %, Kuukausimuutokset 15 %, Tulkinta 25 %, FI 10 %.",
-    en: "Overall: Param 25%, Read 25%, Month changes 15%, Interp 25%, FI 10%.",
+    fi: "Kokonaispisteet: Param 25 %, Luku 25 %, Kuukausimuutokset 15 %, Tulkinta 25 %, FI 10 %. Arvioimatta jätetyt sarakkeet jätetään pois ja muiden painot kasvavat. '—' tarkoittaa, että malli ei saanut vastausta valmiiksi.",
+    en: "Overall: Param 25%, Read 25%, Month changes 15%, Interp 25%, FI 10%. Columns that are not scored are left out and the others weigh more. '—' means the model did not finish.",
   },
   scorecardsWhatTitle: { fi: "Mihin tätä sivua käytetään?", en: "What is this page for?" },
   scorecardsWhat: {

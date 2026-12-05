@@ -97,7 +97,9 @@ def _infer_profile(inp: GeneratorInput) -> str:
     if sid in _PRESET_IDS:
         return "invoices_out_of_balance" if sid == "test_only_broken" else sid
     # Prefer model scenario_shape (pilot fix §D).
-    shape = (getattr(inp.parameters_from_language_model, "scenario_shape", None) or "").strip().lower()
+    shape = (
+        (getattr(inp.parameters_from_language_model, "scenario_shape", None) or "").strip().lower()
+    )
     if shape:
         try:
             from payloq_schemas.scenario_shape_ranges import profile_for_shape
@@ -126,7 +128,7 @@ def _infer_profile(inp: GeneratorInput) -> str:
 
 def _slugify(text: str, *, fallback: str = "custom") -> str:
     slug = re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")
-    return (slug[:48] or fallback)
+    return slug[:48] or fallback
 
 
 def _pack_label(inp: GeneratorInput, profile: str) -> str:
@@ -195,7 +197,9 @@ def _final_dso(params) -> float:
     return float(end) if end is not None else float(params.days_sales_outstanding)
 
 
-def _events_for_month(events: list[OneOffCashEvent], month_index_1based: int) -> list[OneOffCashEvent]:
+def _events_for_month(
+    events: list[OneOffCashEvent], month_index_1based: int
+) -> list[OneOffCashEvent]:
     return [e for e in events if e.month_index == month_index_1based]
 
 
@@ -260,44 +264,29 @@ def generate_pack(
         early_inflow_est = max(abs(receivables) * 0.30, last_rev * 0.15)
         need_payables = _r(last_cash + early_inflow_est + 12_000.0)
         if payables < need_payables:
+            # The extra supplier invoices are goods bought on credit: stock goes up by
+            # the same amount. Cash, equity and loans stay as the months left them, so
+            # the balance sheet still balances without a jump in any other line.
+            extra = _r(need_payables - payables)
             payables = need_payables
             last_m = months[-1]
-            fa_b, loans_b, other_cl_b = _balance_sheet_plug(
-                fa=last_m.balance_sheet.assets.fixed_assets,
-                inventory=last_m.balance_sheet.assets.inventory,
-                receivables=last_m.balance_sheet.assets.receivables,
-                cash=last_cash,
-                equity=last_m.balance_sheet.equity_and_liabilities.equity,
-                loans=last_m.balance_sheet.equity_and_liabilities.loans,
-                payables=payables,
-            )
-            total_assets = _r(
-                fa_b
-                + last_m.balance_sheet.assets.inventory
-                + last_m.balance_sheet.assets.receivables
-                + last_cash
-            )
-            total_el = _r(
-                last_m.balance_sheet.equity_and_liabilities.equity
-                + loans_b
-                + payables
-                + other_cl_b
-            )
+            bs = last_m.balance_sheet
+            inventory_b = _r(bs.assets.inventory + extra)
+            total_assets = _r(bs.assets.total_assets + extra)
+            total_el = _r(bs.equity_and_liabilities.total_equity_and_liabilities + extra)
             months[-1] = last_m.model_copy(
                 update={
-                    "balance_sheet": last_m.balance_sheet.model_copy(
+                    "balance_sheet": bs.model_copy(
                         update={
-                            "assets": last_m.balance_sheet.assets.model_copy(
+                            "assets": bs.assets.model_copy(
                                 update={
-                                    "fixed_assets": fa_b,
+                                    "inventory": inventory_b,
                                     "total_assets": total_assets,
                                 }
                             ),
-                            "equity_and_liabilities": last_m.balance_sheet.equity_and_liabilities.model_copy(
+                            "equity_and_liabilities": bs.equity_and_liabilities.model_copy(
                                 update={
-                                    "loans": loans_b,
                                     "payables": payables,
-                                    "other_current_liabilities": other_cl_b,
                                     "total_equity_and_liabilities": total_el,
                                 }
                             ),
@@ -313,9 +302,7 @@ def generate_pack(
         (_month_end(_add_months(first_month, i)), m.balance_sheet.assets.cash)
         for i, m in enumerate(months)
     ]
-    history = _history_from_month_cash(
-        as_of=as_of, weeks=26, month_points=month_cash_points
-    )
+    history = _history_from_month_cash(as_of=as_of, weeks=26, month_points=month_cash_points)
     # Enforce exact link to last month cash (VR-07)
     history[-1] = BalanceHistoryPoint(
         week=len(history),
@@ -358,9 +345,8 @@ def generate_pack(
 
     currency = inp.options.currency
     # Sorted keys so assumption text order never depends on dict insertion quirks.
-    proj_note = (
-        "Balance history is weekly for the past 26 weeks. "
-        + " ".join(PROJECTION_ASSUMPTIONS[k] for k in sorted(PROJECTION_ASSUMPTIONS))
+    proj_note = "Balance history is weekly for the past 26 weeks. " + " ".join(
+        PROJECTION_ASSUMPTIONS[k] for k in sorted(PROJECTION_ASSUMPTIONS)
     )
     monthly = MonthlyReports(
         meta=ScenarioMeta(
@@ -425,47 +411,6 @@ def generate_pack(
     return pack
 
 
-def _balance_sheet_plug(
-    *,
-    fa: float,
-    inventory: float,
-    receivables: float,
-    cash: float,
-    equity: float,
-    loans: float,
-    payables: float,
-    loan_floor: float = 100_000.0,
-) -> tuple[float, float, float]:
-    """Balance the BS while holding equity and cash fixed.
-
-    Returns ``(fixed_assets, loans, other_current_liabilities)``.
-    Negative plug → reduce loans toward ``loan_floor``, then raise FA.
-    """
-    total_assets = _r(fa + inventory + receivables + cash)
-    other_cl = _r(total_assets - equity - loans - payables)
-    if other_cl >= -0.5:
-        return _r(fa), _r(loans), max(0.0, other_cl) if other_cl < 0 else other_cl
-
-    deficit = _r(-other_cl)
-    reducible = max(0.0, loans - loan_floor)
-    take = min(deficit, reducible)
-    loans = _r(loans - take)
-    deficit = _r(deficit - take)
-    if deficit > 0.5:
-        fa = _r(fa + deficit)
-        deficit = 0.0
-    total_assets = _r(fa + inventory + receivables + cash)
-    other_cl = _r(total_assets - equity - loans - payables)
-    if other_cl < -0.5:
-        # Cent-level leftover after loan floor: raise FA so the identity holds.
-        fa = _r(fa - other_cl)
-        total_assets = _r(fa + inventory + receivables + cash)
-        other_cl = _r(total_assets - equity - loans - payables)
-    if other_cl < 0:
-        other_cl = 0.0
-    return _r(fa), _r(loans), _r(other_cl)
-
-
 def _generate_months(
     *,
     first_month: date,
@@ -508,8 +453,10 @@ def _generate_months(
 
     recv_prev = _r(start_rev * (params.days_sales_outstanding / 30.0) * vat)
     pay_prev = _r(
-        start_rev * (shares.materials + shares.services)
-        * (params.days_payables_outstanding / 30.0) * vat
+        start_rev
+        * (shares.materials + shares.services)
+        * (params.days_payables_outstanding / 30.0)
+        * vat
     )
     inv_prev = _r(start_rev * shares.materials * 0.40)
     fa_prev = fixed_assets0
@@ -559,9 +506,7 @@ def _generate_months(
 
         materials_and_services = materials + services
         depreciation = _r(dep_monthly * (0.99**i))
-        operating_profit = _r(
-            revenue - materials_and_services - personnel - other - depreciation
-        )
+        operating_profit = _r(revenue - materials_and_services - personnel - other - depreciation)
         interest_expense = _r(loans_prev * interest_annual_rate / 12.0)
         profit_before_tax = _r(operating_profit - interest_expense)
         income_tax = _r(max(0.0, profit_before_tax) * CORPORATE_TAX_RATE)
@@ -802,6 +747,7 @@ def _generate_invoices(
         if issue <= as_of:
             return issue
         return min(as_of - timedelta(days=1 + i % 7), due)
+
     sales_id0 = 2600 + rng.randint(0, 40) * 10
     purch_id0 = sales_id0 + 500 + rng.randint(0, 40) * 10
 

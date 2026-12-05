@@ -9,7 +9,7 @@ import { resolveFieldSummary } from "./fieldSummary";
 import { issueExplanation, issueTitle } from "./issueText";
 import { changeLabel, formatChangeValue } from "./runChanges";
 import { formatLlmLabel } from "./llmLabel";
-import { sourceLabel } from "./runSource";
+import { fiBandLabel, fieldSourceLabel, isJudgeOff, sourceLabel } from "./runSource";
 
 export type RGB = [number, number, number];
 type Series = { label: string; values: number[]; color: RGB };
@@ -708,7 +708,10 @@ function comparisonSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
       (cmp.recommended_model ? ` · ${t("recommended", lang)}: ${cmp.recommended_model}` : ""),
     y,
   );
-  if (cmp.judge_model || cmp.judge_models?.length || cmp.judge_skipped) {
+  const judgeOff = isJudgeOff(cmp.judge_skipped);
+  if (judgeOff) {
+    y = bodyText(doc, `${t("judgeModel", lang)}: ${cmp.judge_name || cmp.judge_model || "—"} – ${t("judgeNotUsed", lang)}`, y);
+  } else if (cmp.judge_model || cmp.judge_models?.length || cmp.judge_skipped) {
     const judges =
       cmp.judge_models && cmp.judge_models.length > 0
         ? cmp.judge_models.join(", ")
@@ -777,7 +780,7 @@ function comparisonSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
       f(row.mom_score),
       f(row.interpretation_score),
       f(row.judge_score),
-      row.fi_band || f(row.fi_quality_score),
+      fiBandLabel(row.fi_band, lang) || f(row.fi_quality_score),
       f(row.composite_score),
     ]),
     styles: { ...TABLE_BASE.styles, fontSize: 7 },
@@ -1350,12 +1353,18 @@ export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF 
   const fieldRows = resolveFieldSummary(summary, lang);
   if (fieldRows.length || params) {
     y = sectionTitle(doc, t("extractedParams", lang), y);
-    const rows: string[][] = fieldRows.map((row) => [row.label, row.display, row.source ?? ""]);
+    const rows: string[][] = fieldRows.map((row) => [
+      row.label,
+      row.display,
+      fieldSourceLabel(row.source, lang, run.source),
+    ]);
     if (params?.notes != null && String(params.notes).trim()) {
       rows.push([t("paramNotes", lang), String(params.notes), ""]);
     }
     for (const row of summary?.assumed_values ?? []) {
-      if (!rows.some((r) => r[0] === row.field)) rows.push([row.field, String(row.value ?? "—"), row.source]);
+      if (!rows.some((r) => r[0] === row.field)) {
+        rows.push([row.field, String(row.value ?? "—"), fieldSourceLabel(row.source, lang, run.source)]);
+      }
     }
     autoTable(doc, {
       ...TABLE_BASE,

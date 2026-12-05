@@ -11,6 +11,7 @@ from payloq_benchmark.graders import (
     DEFAULT_PROBES,
     NO_STATED_FIELDS,
     classify_answer_failure,
+    fi_applicable,
     coerce_score,
     grade_fi_quality,
     grade_interpretation,
@@ -327,14 +328,15 @@ def _composite(row: dict[str, Any]) -> float:
     """Weighted overall score.
 
     The parameter score is left out when it was not scored (None: the description
-    stated no figures) and the other weights are scaled up to fill its share.
+    stated no figures), and so is the Finnish score on an English prompt. The other
+    weights are scaled up to fill their share.
     Other missing scores count as 0.
     """
     total = 0.0
     weight_sum = 0.0
     for field, weight in COMPOSITE_WEIGHTS.items():
         value = row.get(field)
-        if value is None and field == "parameter_score":
+        if value is None and field in ("parameter_score", "fi_quality_score"):
             continue
         total += float(value or 0.0) * weight
         weight_sum += weight
@@ -646,6 +648,10 @@ def score_model_on_pack(
             "fi_quality_score",
         ):
             row[score_key] = 0.0
+    if not fi_applicable(fi_grade):
+        # English prompt: Finnish quality does not apply and is not counted.
+        row["fi_quality_score"] = None
+        row["fi_band"] = "n/a"
     if stopped == "server" and not timed_out:
         row["excluded_from_ranking"] = True
     row["_stop_kind"] = stopped
@@ -655,6 +661,11 @@ def score_model_on_pack(
     if timed_out and "timeout" not in row["notes"]:
         row["notes"] = (row["notes"] + "; timeout").strip("; ")
     row["composite_score"] = _composite(row)
+    if stopped:
+        # The model never finished: show no scores rather than zeros.
+        for score_key in (*COMPOSITE_WEIGHTS, "composite_score"):
+            row[score_key] = None
+        row["fi_band"] = None
     return row
 
 
@@ -756,17 +767,17 @@ def run_model_comparison(
                         "status": "timeout",
                         "timeout": True,
                         "excluded_from_ranking": True,
-                        "parameter_score": 0.0,
-                        "reading_score": 0.0,
-                        "mom_score": 0.0,
-                        "interpretation_score": 0.0,
-                        "fi_quality_score": 0.0,
+                        "parameter_score": None,
+                        "reading_score": None,
+                        "mom_score": None,
+                        "interpretation_score": None,
+                        "fi_quality_score": None,
                         "judge_model": JUDGE_NAME,
                         "judge_name": JUDGE_NAME,
                         "judge_score": None,
                         "failed_judge_count": 0,
                         "notes": "timeout",
-                        "composite_score": 0.0,
+                        "composite_score": None,
                     }
                 )
             else:

@@ -11,7 +11,7 @@ import { changeLabel, formatChangeValue } from "../lib/runChanges";
 import { fmtEur } from "../lib/format";
 import { resolveFieldSummary } from "../lib/fieldSummary";
 import { formatLlmLabel } from "../lib/llmLabel";
-import { sourceLabel } from "../lib/runSource";
+import { fiBandLabel, fieldSourceLabel, isJudgeOff, sourceLabel } from "../lib/runSource";
 import { t, type Lang } from "../i18n";
 
 function normText(s: string | null | undefined): string {
@@ -133,6 +133,7 @@ export function RunDetailPage() {
   const showDescription = Boolean(descFi || descEn);
 
   // Ready-made presets are built by code from stored parameters; no model is called.
+  const judgeOff = isJudgeOff(run?.comparison?.judge_skipped);
   const llmLabel =
     run && run.source !== "preset" ? formatLlmLabel(run.llm_adapter, run.llm_model) : "";
 
@@ -279,16 +280,19 @@ export function RunDetailPage() {
                   <code>
                     {run.comparison.judge_name || run.comparison.judge_model || "—"}
                   </code>
-                  {run.comparison.judge_skipped
-                    ? ` (${run.comparison.judge_skipped})`
-                    : ""}
-                  {typeof run.comparison.failed_judge_count === "number"
+                  {judgeOff
+                    ? ` – ${t("judgeNotUsed", lang)}`
+                    : run.comparison.judge_skipped
+                      ? ` (${run.comparison.judge_skipped})`
+                      : ""}
+                  {!judgeOff && typeof run.comparison.failed_judge_count === "number"
                     ? ` · ${t("failedJudges", lang)}: ${run.comparison.failed_judge_count}`
                     : ""}
                 </p>
                 <SideBySidePanel comparison={run.comparison} lang={lang} />
                 <p className="muted">{t("judgePanelHint", lang)}</p>
-                {run.comparison.judge_dashboard &&
+                {!judgeOff &&
+                  run.comparison.judge_dashboard &&
                   run.comparison.judge_dashboard.length > 0 && (
                     <div className="table-wrap" style={{ marginBottom: "1rem" }}>
                       <h4>{t("judgeDashboard", lang)}</h4>
@@ -393,7 +397,7 @@ export function RunDetailPage() {
                                   {fmtScore(panelByTag[j]?.score ?? null)}
                                 </td>
                               ))}
-                              <td>{row.fi_band || fmtScore(row.fi_quality_score)}</td>
+                              <td>{fiBandLabel(row.fi_band, lang) || fmtScore(row.fi_quality_score)}</td>
                               <td className="num">
                                 {row.latency_ms != null
                                   ? `${Math.round(row.latency_ms)} ms`
@@ -500,8 +504,11 @@ export function RunDetailPage() {
                       <div className="summary-label">{row.label}</div>
                       <div className="summary-value">
                         {row.display}
-                        {row.source != null && (
-                          <span className="summary-hint"> · {row.source}</span>
+                        {row.source != null && row.source !== "" && (
+                          <span className="summary-hint">
+                            {" "}
+                            · {fieldSourceLabel(row.source, lang, run?.source)}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -597,7 +604,7 @@ export function RunDetailPage() {
                   <ul>
                     {summary.assumed_values.map((row) => (
                       <li key={row.field}>
-                        <code>{row.field}</code>: {String(row.value)} · {row.source}
+                        <code>{row.field}</code>: {String(row.value)} · {fieldSourceLabel(row.source, lang, run?.source)}
                       </li>
                     ))}
                   </ul>

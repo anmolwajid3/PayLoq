@@ -86,6 +86,15 @@ _MONEY_NUMBER_RE = re.compile(
     r"(-?\d{1,3}(?:[ \u00a0]\d{3})+(?:[.,]\d+)?|-?\d+[.,]\d+|-?\d{3,})"
 )
 
+_DATE_RE = re.compile(
+    r"\b(?:19|20)\d{2}-\d{1,2}(?:-\d{1,2})?\b"  # 2026-11-21, 2026-11
+    r"|\b\d{1,2}\.\d{1,2}\.(?:19|20)\d{2}\b"  # 21.11.2026
+    r"|\b\d{1,2}/\d{1,2}/(?:19|20)\d{2}\b"  # 11/21/2026
+    # A bare year: not part of a longer number and not followed by a currency.
+    r"|(?<![\d.,€$-])(?<!\d[ \u00a0])(?:19|20)\d{2}(?![\d]|[.,]\d|\s?(?:€|eur|euro))",
+    re.IGNORECASE,
+)
+
 # Stub reading/interpretation can score 1.0 by echoing pack_summary — that only
 # proves harness wiring, not model understanding (see docs/evaluation.md).
 STUB_PERFECT_SCORE_MEANS_WIRING_ONLY = True
@@ -155,6 +164,11 @@ def parameter_score_or_none(grade: GradeDetail) -> float | None:
     if grade.notes == NO_STATED_FIELDS:
         return None
     return coerce_score(grade.score)
+
+
+def fi_applicable(grade: GradeDetail) -> bool:
+    """False when the prompt was not Finnish, so the Finnish quality band does not apply."""
+    return float((grade.per_field or {}).get("applicable", 1.0)) > 0.0
 
 
 def coerce_score(value: Any) -> float:
@@ -414,6 +428,8 @@ def extract_money_like_numbers(text: str) -> list[float]:
     """
     if not text:
         return []
+    # Dates and years are not amounts ("2026-11-21", "21.11.2026", "in 2026").
+    text = _DATE_RE.sub(" ", text)
     found: list[float] = []
     for m in _MONEY_NUMBER_RE.finditer(text):
         val = _parse_number_token(m.group(1))

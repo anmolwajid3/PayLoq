@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -136,3 +137,73 @@ def test_judge_on_generate_needs_only_the_switch_and_the_key(monkeypatch) -> Non
     )
     assert len(built) == 1
     assert "Cloud reference is off" not in (payload["judge_skipped"] or "")
+
+
+def test_dates_and_years_are_not_counted_as_invented_amounts() -> None:
+    from payloq_benchmark.graders import extract_money_like_numbers
+
+    text = "Cash is -87,960 € in week 3 (2026-11-21, i.e. 21.11.2026) in 2026."
+    assert extract_money_like_numbers(text) == [-87960.0]
+    assert extract_money_like_numbers("a 2026 € fee") == [2026.0]
+
+
+def test_finnish_score_does_not_apply_to_an_english_prompt() -> None:
+    from payloq_benchmark.pack_summary import build_pack_summary
+    from payloq_llm.adapters import StubLlmAdapter
+
+    inp, pack = _pack()
+    row = mc.score_model_on_pack(
+        adapter=StubLlmAdapter(preset=pack.input.parameters_from_language_model),
+        model="stub",
+        description_fi=inp.scenario_description.fi,
+        description_en=inp.scenario_description.en,
+        options=inp.options.model_dump(),
+        parameter_key=pack.input.parameters_from_language_model.model_dump(),
+        pack_summary=build_pack_summary(pack),
+        language="en",
+    )
+    assert row["fi_quality_score"] is None
+    assert row["fi_band"] == "n/a"
+    scores = {"reading_score": 1.0, "mom_score": 1.0, "interpretation_score": 1.0}
+    assert mc._composite({**scores, "fi_quality_score": None}) == pytest.approx(
+        mc._composite({**scores, "fi_quality_score": 1.0})
+    )
+
+
+def test_a_timed_out_model_shows_no_scores(monkeypatch) -> None:
+    inp, pack = _pack()
+    monkeypatch.setattr(mc, "get_adapter", lambda _n, **kw: _Slow(kw["model"]))
+    monkeypatch.setattr(mc, "product_judge_enabled", lambda: False)
+    payload = mc.run_model_comparison(
+        pack=pack, text="x", language="en", options=inp.options.model_dump(), models=["s:7b"]
+    )
+    row = payload["models"][0]
+    for key in ("parameter_score", "reading_score", "mom_score", "composite_score"):
+        assert row[key] is None
+    assert row["fi_band"] is None
+
+
+@pytest.mark.parametrize("seed", [1, 7, 39, 99])
+def test_cash_critical_last_month_keeps_loans_on_their_path(seed: int) -> None:
+    inp = load_input(ROOT / "scenarios" / "cash_critical" / "input.json")
+    pack = generate_pack(inp, seed=seed)
+    months = pack.monthly_reports.months
+    loans = [m.balance_sheet.equity_and_liabilities.loans for m in months]
+    steps = [round(a - b, 2) for a, b in pairwise(loans)]
+    # Loans only fall by the regular repayment (or not at all near the floor).
+    assert max(steps) <= max(steps[:-1]) + 0.01
+    for m in months:
+        bs = m.balance_sheet
+        assets = bs.assets
+        el = bs.equity_and_liabilities
+        assert (
+            abs(
+                assets.fixed_assets
+                + assets.inventory
+                + assets.receivables
+                + assets.cash
+                - assets.total_assets
+            )
+            < 0.02
+        )
+        assert abs(assets.total_assets - el.total_equity_and_liabilities) < 0.02
