@@ -13,6 +13,7 @@ import {
   randomSeed,
   startSeed,
 } from "../lib/seed";
+import { AdvancedOutput, DEFAULT_OUTPUT, outputRequest, outputValid } from "../components/AdvancedOutput";
 import { JudgeChoice } from "../components/JudgeChoice";
 
 const FI_DESC_PLACEHOLDER =
@@ -51,6 +52,7 @@ export function GeneratePage() {
   const [model, setModel] = useState("");
   const [language, setLanguage] = useState<"fi" | "en">(lang);
   const [months, setMonths] = useState(12);
+  const [output, setOutput] = useState(DEFAULT_OUTPUT);
   const [industry, setIndustry] = useState("");
   const [sizeChoice, setSizeChoice] = useState<SizeChoice>("small");
   const [customSize, setCustomSize] = useState("");
@@ -143,6 +145,10 @@ export function GeneratePage() {
       setError(t("seedInvalid", lang));
       return;
     }
+    if (!outputValid(output)) {
+      setError(t("advInvalid", lang));
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -158,6 +164,7 @@ export function GeneratePage() {
         compare: compareModels,
         judge: compareModels ? judgeChoice : false,
         background: true,
+        output: outputRequest(output),
       });
       // Navigate immediately; Run detail polls progress while status is running.
       navigate(`/runs/${run.id}`);
@@ -370,6 +377,8 @@ export function GeneratePage() {
               </label>
             </div>
           </section>
+
+          <AdvancedOutput lang={lang} value={output} onChange={setOutput} />
 
           <label className="check-row gen-compare">
             <input

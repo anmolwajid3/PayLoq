@@ -61,8 +61,8 @@ _TITLES: dict[str, tuple[str, str]] = {
     ),
     # Cash history and invoices
     "history_len": (
-        "The weekly cash history does not cover 26 weeks.",
-        "Viikoittainen kassahistoria ei kata 26 viikkoa.",
+        "The weekly cash history does not cover the chosen number of weeks.",
+        "Viikoittainen kassahistoria ei kata valittua viikkomäärää.",
     ),
     "history_date_invalid": (
         "A date in the weekly cash history is not valid.",
@@ -89,8 +89,8 @@ _TITLES: dict[str, tuple[str, str]] = {
         "Avoimet ostolaskut eivät täsmää taseen ostovelkoihin.",
     ),
     "invoice_count": (
-        "The number of open invoices is outside the usual range.",
-        "Avoimia laskuja on tavallista enemmän tai vähemmän.",
+        "The number of open invoices is not the number chosen (or the usual 15–25).",
+        "Avoimia laskuja ei ole valittua määrää (tai tavallista 15–25).",
     ),
     "empty_counterparty": (
         "An invoice has no customer or supplier name.",
@@ -134,8 +134,8 @@ _TITLES: dict[str, tuple[str, str]] = {
     ),
     # Forecast
     "projection_len": (
-        "The forecast does not cover 8 weeks.",
-        "Ennuste ei kata 8 viikkoa.",
+        "The forecast does not cover the chosen number of weeks.",
+        "Ennuste ei kata valittua viikkomäärää.",
     ),
     "projection_math": (
         "The forecast balance does not follow from the inflows and outflows.",

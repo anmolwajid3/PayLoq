@@ -472,6 +472,18 @@ export async function deleteRun(id: number) {
   return request<{ deleted: boolean }>(`/api/runs/${id}`, { method: "DELETE" });
 }
 
+/** Generate → Advanced: amount and format of the data. Left out = the defaults. */
+export type OutputOptions = {
+  invoice_count?: number | null;
+  history_weeks?: number;
+  projection_weeks?: number;
+  accounting_entries?: boolean;
+  excel?: boolean;
+  csv?: boolean;
+  number_style?: "fi" | "en";
+  date_style?: "iso" | "fi" | "en";
+};
+
 export async function generatePreset(
   scenario_slug: string,
   opts?: {
@@ -483,6 +495,7 @@ export async function generatePreset(
     background?: boolean;
     overrides?: ScenarioOverrides;
     scale_money_to_size?: boolean;
+    output?: OutputOptions;
   },
 ) {
   return request<Run>("/api/generate/preset", {
@@ -498,6 +511,7 @@ export async function generatePreset(
       background: opts?.background ?? true,
       overrides: opts?.overrides,
       scale_money_to_size: opts?.scale_money_to_size ?? false,
+      output: opts?.output,
     }),
   });
 }
@@ -515,6 +529,7 @@ export async function generateFromText(body: {
   judge?: boolean | null;
   compare_models?: string[];
   background?: boolean;
+  output?: OutputOptions;
 }) {
   return request<Run>("/api/generate/from-text", {
     method: "POST",

@@ -7,6 +7,7 @@ from pathlib import Path
 from openpyxl import Workbook
 from payloq_schemas.accounting import build_journal
 from payloq_schemas.models import ScenarioPack
+from payloq_export_xlsx.formats import fmt_date, fmt_month
 from payloq_schemas.run_summary import (
     LEAVES_OUT_HEADING,
     LEAVES_OUT_LINES,
@@ -30,7 +31,8 @@ def write_scenario_xlsx(
     _history_sheet(wb.create_sheet("Balance history"), pack)
     _invoices_sheet(wb.create_sheet("Open invoices"), pack)
     _projection_sheet(wb.create_sheet("Projection"), pack)
-    _journal_sheet(wb.create_sheet("Accounting entries"), pack)
+    if pack.input.options.output.accounting_entries:
+        _journal_sheet(wb.create_sheet("Accounting entries"), pack)
     _assumptions_sheet(wb.create_sheet("Assumptions"), pack)
 
     wb.save(path)
@@ -114,7 +116,7 @@ def _income_sheet(ws, pack: ScenarioPack) -> None:
         is_ = m.income_statement
         ws.append(
             [
-                m.month,
+                fmt_month(m.month, pack.input.options.output.date_style),
                 is_.revenue,
                 is_.materials_and_services,
                 is_.personnel_costs,
@@ -149,7 +151,7 @@ def _balance_sheet(ws, pack: ScenarioPack) -> None:
         e = m.balance_sheet.equity_and_liabilities
         ws.append(
             [
-                m.month,
+                fmt_month(m.month, pack.input.options.output.date_style),
                 a.fixed_assets,
                 a.inventory,
                 a.receivables,
@@ -166,8 +168,9 @@ def _balance_sheet(ws, pack: ScenarioPack) -> None:
 
 def _history_sheet(ws, pack: ScenarioPack) -> None:
     ws.append(["Viikko / Week", "Päivä / Date", "Saldo / Balance"])
+    style = pack.input.options.output.date_style
     for p in pack.cash_and_invoices.balance_history:
-        ws.append([p.week, p.date, p.balance])
+        ws.append([p.week, fmt_date(p.date, style), p.balance])
 
 
 def _invoices_sheet(ws, pack: ScenarioPack) -> None:
@@ -185,6 +188,7 @@ def _invoices_sheet(ws, pack: ScenarioPack) -> None:
             "Tila / Status",
         ]
     )
+    style = pack.input.options.output.date_style
     for inv in pack.cash_and_invoices.open_invoices:
         ws.append(
             [
@@ -192,8 +196,8 @@ def _invoices_sheet(ws, pack: ScenarioPack) -> None:
                 inv.type,
                 inv.counterparty,
                 inv.description,
-                inv.issue_date,
-                inv.due_date,
+                fmt_date(inv.issue_date, style),
+                fmt_date(inv.due_date, style),
                 inv.amount_net_eur,
                 inv.vat_eur,
                 inv.amount_incl_vat,
@@ -213,11 +217,12 @@ def _projection_sheet(ws, pack: ScenarioPack) -> None:
             "Ennustettu saldo / Projected balance",
         ]
     )
+    style = pack.input.options.output.date_style
     for w in pack.cash_and_invoices.projection_from_open_invoices:
         ws.append(
             [
                 w.week,
-                w.week_end,
+                fmt_date(w.week_end, style),
                 w.sales_inflow,
                 w.overdue_sales_inflow,
                 w.purchase_outflow,
@@ -245,7 +250,7 @@ def _journal_sheet(ws, pack: ScenarioPack) -> None:
             ws.append(
                 [
                     entry["id"],
-                    entry["month"],
+                    fmt_month(entry["month"], pack.input.options.output.date_style),
                     f"{entry['description_fi']} / {entry['description_en']}",
                     line["account"],
                     f"{line['account_name_fi']} / {line['account_name_en']}",

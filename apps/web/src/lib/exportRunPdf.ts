@@ -103,7 +103,7 @@ export const L = {
   question: { fi: "Kysymys", en: "Question" },
   reason: { fi: "Syy", en: "Reason" },
   monthEndCash: { fi: "Kassa kuun lopussa", en: "Month-end cash" },
-  weeklyCash: { fi: "Kassa viikoittain (26 vk)", en: "Weekly cash (26 weeks)" },
+  weeklyCash: { fi: "Kassa viikoittain", en: "Weekly cash" },
   forecastNote: {
     fi: "Ennuste laskee vain avoimet laskut. Palkat ja muut toistuvat maksut eivät ole mukana.",
     en: "The forecast counts open invoices only. Payroll and other recurring payments are not included.",
@@ -120,7 +120,7 @@ export const L = {
   balanceSheet: { fi: "Tase kuukausittain", en: "Balance sheet by month" },
   balanceHistory: { fi: "Kassan historia viikoittain", en: "Cash balance history by week" },
   openInvoices: { fi: "Avoimet laskut", en: "Open invoices" },
-  projection: { fi: "8 viikon ennuste avoimista laskuista", en: "8-week forecast from open invoices" },
+  projection: { fi: "Ennuste avoimista laskuista", en: "Forecast from open invoices" },
   rawJson: { fi: "Tiedosto sellaisenaan", en: "File as written" },
   sheets: { fi: "Välilehdet", en: "Tabs" },
   sheet: { fi: "Välilehti", en: "Tab" },

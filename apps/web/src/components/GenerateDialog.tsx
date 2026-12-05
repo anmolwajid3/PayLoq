@@ -13,6 +13,7 @@ import {
   randomSeed,
   startSeed,
 } from "../lib/seed";
+import { AdvancedOutput, DEFAULT_OUTPUT, outputRequest, outputValid } from "./AdvancedOutput";
 import { JudgeChoice } from "./JudgeChoice";
 
 type Lang = "fi" | "en";
@@ -87,6 +88,7 @@ export function GenerateDialog({
   const [scaleMoney, setScaleMoney] = useState(true);
   const [compareModels, setCompareModels] = useState(true);
   const [judgeChoice, setJudgeChoice] = useState<boolean | null>(null);
+  const [output, setOutput] = useState(DEFAULT_OUTPUT);
   const [seedText, setSeedText] = useState(String(startSeed(defaultSeed)));
   const [language, setLanguage] = useState<Lang>(lang);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -199,6 +201,10 @@ export function GenerateDialog({
       setError(t("seedInvalid", lang));
       return;
     }
+    if (!outputValid(output)) {
+      setError(t("advInvalid", lang));
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -210,6 +216,7 @@ export function GenerateDialog({
         background: true,
         overrides: changedCount ? overrides : undefined,
         scale_money_to_size: sizeChanged && scaleMoney,
+        output: outputRequest(output),
       });
       onStarted(run);
     } catch (e) {
@@ -383,6 +390,7 @@ export function GenerateDialog({
             {compareModels && (
               <JudgeChoice lang={lang} value={judgeChoice} onChange={setJudgeChoice} />
             )}
+            <AdvancedOutput lang={lang} value={output} onChange={setOutput} />
           </section>
 
           {!fields.length && !loadError && <p className="muted">{t("loading", lang)}</p>}

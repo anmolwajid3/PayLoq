@@ -281,6 +281,7 @@ def _generate_preset(body, background_tasks, session, settings, scenario) -> Run
     kwargs = dict(
         seed=body.seed,
         write_xlsx=body.write_xlsx,
+        output=body.output.model_dump() if body.output else None,
         compare=body.compare,
         compare_models=body.compare_models,
         judge=body.judge,
@@ -327,6 +328,7 @@ def _generate_from_text(body, background_tasks, session, settings) -> RunOut:
         months=body.months,
         seed=body.seed,
         write_xlsx=body.write_xlsx,
+        output=body.output.model_dump() if body.output else None,
         ollama_model=body.ollama_model,
         ollama_host=body.ollama_host,
         save_as_slug=body.save_as_slug,
@@ -582,4 +584,8 @@ def download_artifact(
     media = "application/json"
     if safe.endswith(".xlsx"):
         media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    elif safe.endswith(".csv"):
+        media = "text/csv; charset=utf-8"
+    elif safe.endswith(".txt"):
+        media = "text/plain; charset=utf-8"
     return FileResponse(path, media_type=media, filename=safe)

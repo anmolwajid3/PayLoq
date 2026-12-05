@@ -22,6 +22,20 @@ BROKEN_ON_PURPOSE_IDS: frozenset[str] = frozenset({"invoices_out_of_balance", "t
 MONTHS_MIN: int = 12
 MONTHS_MAX: int = 24
 
+# Finer control of the amount and format of the data (work order). The defaults
+# are the values the pilot always used, so a run without these settings is
+# unchanged.
+HISTORY_WEEKS_DEFAULT: int = 26
+HISTORY_WEEKS_MIN: int = 8
+HISTORY_WEEKS_MAX: int = 104
+PROJECTION_WEEKS_DEFAULT: int = 8
+PROJECTION_WEEKS_MIN: int = 6
+PROJECTION_WEEKS_MAX: int = 13
+INVOICE_COUNT_MIN: int = 10
+INVOICE_COUNT_MAX: int = 60
+# Without a chosen count the generator draws one in this range from the seed.
+INVOICE_COUNT_DRAW: tuple[int, int] = (15, 25)
+
 # SRS §6.1-inspired ranges (mapped onto PayLoq parameter fields).
 # Ceilings cover mid-market / large manufacturing (e.g. ~€4M/mo revenue, multi-million CAPEX).
 PARAM_RANGES: dict[str, tuple[float, float]] = {

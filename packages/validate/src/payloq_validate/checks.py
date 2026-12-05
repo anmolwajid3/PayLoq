@@ -16,13 +16,20 @@ from payloq_schemas.constants import (
     BROKEN_ON_PURPOSE_IDS,
     FORBIDDEN_TEXT_WORDS,
     HISTORY_LATE_NEG_WEEK,
+    INVOICE_COUNT_DRAW,
     LATER_CRITICAL_RUNWAY_MONTHS,
     MONEY_TOLERANCE_EUR,
     PROJECTION_EARLY_NEG_WEEK,
     PROJECTION_HISTORY_SCALE_RATIO,
     VAT_RATE_FI,
 )
-from payloq_schemas.models import CashAndInvoices, GeneratorInput, MonthlyReports, ScenarioPack
+from payloq_schemas.models import (
+    CashAndInvoices,
+    GeneratorInput,
+    MonthlyReports,
+    OutputOptions,
+    ScenarioPack,
+)
 from payloq_schemas.text_rules import descriptive_text_has_numbers
 
 
@@ -95,12 +102,15 @@ def validate_pack(
     result = ValidationResult(ok=True)
     # F.1 Consistency (blocking)
     _check_monthly(pack.monthly_reports, result)
-    _check_cash(pack.cash_and_invoices, pack.monthly_reports, result)
+    _check_cash(
+        pack.cash_and_invoices, pack.monthly_reports, result, output=pack.input.options.output
+    )
     _check_invoices(pack.cash_and_invoices, result)
     _check_texts(pack, result)
     _check_behaviour(pack, result)
     _check_covenant(pack, result)
-    _check_accounting(pack, result)
+    if pack.input.options.output.accounting_entries:
+        _check_accounting(pack, result)
     if answer_key is not None:
         _check_answer_key(pack, answer_key, result)
     _check_error_log(pack, result)
@@ -310,11 +320,14 @@ def _check_cash(
     cash: CashAndInvoices,
     monthly: MonthlyReports,
     result: ValidationResult,
+    *,
+    output: OutputOptions | None = None,
 ) -> None:
-    if len(cash.balance_history) != 26:
+    output = output or OutputOptions()
+    if len(cash.balance_history) != output.history_weeks:
         result.add(
             "history_len",
-            f"balance_history length {len(cash.balance_history)} != 26",
+            f"balance_history length {len(cash.balance_history)} != {output.history_weeks}",
             severity="warning",
             rule_id="VR-07",
         )
@@ -391,18 +404,24 @@ def _check_cash(
         )
 
     n_inv = len(cash.open_invoices)
-    if n_inv < 15 or n_inv > 25:
+    low, high = (
+        (output.invoice_count, output.invoice_count)
+        if output.invoice_count
+        else INVOICE_COUNT_DRAW
+    )
+    if n_inv < low or n_inv > high:
         result.add(
             "invoice_count",
-            f"open invoice count {n_inv} not in 15..25",
+            f"open invoice count {n_inv} not in {low}..{high}",
             rule_id="FR-A-23",
-            numbers={"count": n_inv},
+            numbers={"count": n_inv, "low": low, "high": high},
         )
 
-    if len(cash.projection_from_open_invoices) != 8:
+    if len(cash.projection_from_open_invoices) != output.projection_weeks:
         result.add(
             "projection_len",
-            f"projection length {len(cash.projection_from_open_invoices)} != 8",
+            f"projection length {len(cash.projection_from_open_invoices)} != "
+            f"{output.projection_weeks}",
             severity="warning",
             rule_id="VR-08",
         )
@@ -427,8 +446,9 @@ def _check_cash(
             bal = week.projected_balance
 
         # Re-bucket invoices and compare week inflows/outflows
-        sales_b = [0.0] * 8
-        purch_b = [0.0] * 8
+        horizon = len(cash.projection_from_open_invoices)
+        sales_b = [0.0] * horizon
+        purch_b = [0.0] * horizon
         for inv in cash.open_invoices:
             due = date.fromisoformat(inv.due_date)
             if inv.type == "sales":
@@ -437,7 +457,7 @@ def _check_cash(
                 else:
                     delta = (due - as_of).days
                     w = int(math.ceil(delta / 7.0))
-                    if 1 <= w <= 8:
+                    if 1 <= w <= horizon:
                         sales_b[w - 1] += inv.amount_incl_vat
             else:
                 if due <= as_of:
@@ -445,7 +465,7 @@ def _check_cash(
                 else:
                     delta = (due - as_of).days
                     w = int(math.ceil(delta / 7.0))
-                    if 1 <= w <= 8:
+                    if 1 <= w <= horizon:
                         purch_b[w - 1] += inv.amount_incl_vat
         for i, week in enumerate(cash.projection_from_open_invoices):
             if not _near(week.sales_inflow, round(sales_b[i], 2), tol=1.0):

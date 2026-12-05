@@ -6,7 +6,18 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from payloq_schemas.constants import MONTHS_MAX, MONTHS_MIN
+from payloq_schemas.constants import (
+    HISTORY_WEEKS_DEFAULT,
+    HISTORY_WEEKS_MAX,
+    HISTORY_WEEKS_MIN,
+    INVOICE_COUNT_MAX,
+    INVOICE_COUNT_MIN,
+    MONTHS_MAX,
+    MONTHS_MIN,
+    PROJECTION_WEEKS_DEFAULT,
+    PROJECTION_WEEKS_MAX,
+    PROJECTION_WEEKS_MIN,
+)
 
 ParamSource = Literal["stated", "assumed", "derived"]
 
@@ -29,6 +40,33 @@ class ScenarioDescription(BaseModel):
     en: str
 
 
+class OutputOptions(BaseModel):
+    """How much data to produce and in which files and formats.
+
+    Every default is what the pilot produced before these settings existed.
+    JSON files are always written: the app reads them.
+    """
+
+    invoice_count: int | None = Field(
+        default=None,
+        ge=INVOICE_COUNT_MIN,
+        le=INVOICE_COUNT_MAX,
+        description="Open invoices to produce; None draws 15–25 from the seed.",
+    )
+    history_weeks: int = Field(
+        default=HISTORY_WEEKS_DEFAULT, ge=HISTORY_WEEKS_MIN, le=HISTORY_WEEKS_MAX
+    )
+    projection_weeks: int = Field(
+        default=PROJECTION_WEEKS_DEFAULT, ge=PROJECTION_WEEKS_MIN, le=PROJECTION_WEEKS_MAX
+    )
+    accounting_entries: bool = True
+    excel: bool = True
+    csv: bool = False
+    # Number and date style of the CSV files and of the dates in Excel.
+    number_style: Literal["fi", "en"] = "fi"
+    date_style: Literal["iso", "fi", "en"] = "iso"
+
+
 class Options(BaseModel):
     industry: str
     company_size: str
@@ -41,6 +79,7 @@ class Options(BaseModel):
         default=None,
         description="Anchor date YYYY-MM-DD for cash history / projection (default: last day of final month).",
     )
+    output: OutputOptions = Field(default_factory=OutputOptions)
 
 
 class CostShares(BaseModel):

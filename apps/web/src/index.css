@@ -2808,3 +2808,13 @@ textarea {
   font-style: italic;
   color: var(--ink-muted);
 }
+.gen-advanced {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.85rem;
+  margin: 0.75rem 0;
+}
+.gen-advanced summary {
+  cursor: pointer;
+  font-weight: 600;
+}

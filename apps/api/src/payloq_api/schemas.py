@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from payloq_schemas.company_size import parse_company_size
 from payloq_schemas.constants import MONTHS_MAX, MONTHS_MIN
+from payloq_schemas.models import OutputOptions
 
 
 class LoginRequest(BaseModel):
@@ -63,6 +64,8 @@ class GeneratePresetRequest(BaseModel):
     scenario_slug: str
     seed: int = Field(default=42, ge=SEED_MIN, le=SEED_MAX)
     write_xlsx: bool = True
+    # Generate → Advanced: amount and format of the data (None keeps the defaults).
+    output: Optional[OutputOptions] = None
     language: Literal["fi", "en"] = "fi"
     compare: bool = Field(
         default=False,
@@ -114,6 +117,8 @@ class GenerateFromTextRequest(BaseModel):
     months: int = Field(default=12, ge=MONTHS_MIN, le=MONTHS_MAX)
     seed: int = Field(default=42, ge=SEED_MIN, le=SEED_MAX)
     write_xlsx: bool = True
+    # Generate → Advanced: amount and format of the data (None keeps the defaults).
+    output: Optional[OutputOptions] = None
     ollama_model: Optional[str] = None
     ollama_host: Optional[str] = None
     save_as_slug: Optional[str] = Field(

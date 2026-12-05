@@ -303,7 +303,10 @@ def generate_pack(
         (_month_end(_add_months(first_month, i)), m.balance_sheet.assets.cash)
         for i, m in enumerate(months)
     ]
-    history = _history_from_month_cash(as_of=as_of, weeks=26, month_points=month_cash_points)
+    output = inp.options.output
+    history = _history_from_month_cash(
+        as_of=as_of, weeks=output.history_weeks, month_points=month_cash_points
+    )
     # Enforce exact link to last month cash (VR-07)
     history[-1] = BalanceHistoryPoint(
         week=len(history),
@@ -335,6 +338,8 @@ def generate_pack(
         language=inp.options.language,
         seed=noise,
         texts=invoice_texts,
+        invoice_count=output.invoice_count,
+        horizon=output.projection_weeks,
         history_step=max(
             (
                 abs(b.balance_sheet.assets.cash - a.balance_sheet.assets.cash)
@@ -348,12 +353,12 @@ def generate_pack(
         as_of=as_of,
         opening_cash=last_cash,
         invoices=invoices,
-        weeks=8,
+        weeks=output.projection_weeks,
     )
 
     currency = inp.options.currency
     # Sorted keys so assumption text order never depends on dict insertion quirks.
-    proj_note = "Balance history is weekly for the past 26 weeks. " + " ".join(
+    proj_note = f"Balance history is weekly for the past {output.history_weeks} weeks. " + " ".join(
         PROJECTION_ASSUMPTIONS[k] for k in sorted(PROJECTION_ASSUMPTIONS)
     )
     monthly = MonthlyReports(
@@ -787,12 +792,18 @@ def _generate_invoices(
     language: str,
     seed: int,
     texts: InvoiceDescriptiveTexts,
+    invoice_count: int | None = None,
+    horizon: int = 8,
     history_step: float = 0.0,
 ) -> list[OpenInvoice]:
-    # FR-A-23: 15–25 invoices total, split sales/purchases. The draw depends on the
-    # seed and on the company's own figures, so two scenarios do not share one ledger.
+    # FR-A-23: 15–25 invoices total unless a count was chosen, split sales/purchases.
+    # The draw depends on the seed and on the company's own figures, so two
+    # scenarios do not share one ledger.
+    from payloq_schemas.constants import INVOICE_COUNT_DRAW
+
     rng = random.Random(f"invoices:{seed}:{profile}:{round(receivables)}:{round(payables)}")
-    total_n = rng.randint(15, 25)
+    drawn = rng.randint(*INVOICE_COUNT_DRAW)
+    total_n = invoice_count if invoice_count else drawn
     n_sales = min(total_n - 5, max(7, round(total_n * rng.uniform(0.45, 0.6))))
     n_purch = total_n - n_sales
     sales_amts = _split_amounts(receivables, n_sales, f"{seed}:{profile}:sales")
@@ -847,15 +858,20 @@ def _generate_invoices(
 
     # Projection horizon for due staggering (keep weekly moves near history scale).
     # Start open (non-overdue) dues at week 2 so week-1 is not overdue+open piled up.
-    sales_last_w = min(8, max(4, int(math.ceil(float(dso) / 7.0))))
-    purch_last_w = min(8, max(4, int(math.ceil(float(dpo) / 7.0))))
+    # Dues stay inside the first 8 weeks (or the whole forecast when it is shorter);
+    # a longer forecast shows the weeks after the known invoices as they are.
+    due_weeks = min(8, int(horizon))
+    sales_last_w = min(due_weeks, max(4, int(math.ceil(float(dso) / 7.0))))
+    purch_last_w = min(due_weeks, max(4, int(math.ceil(float(dpo) / 7.0))))
     sales_weeks = _spread_weeks(max(0, n_sales - n_over), 2, sales_last_w)
     purch_weeks = _spread_weeks(n_purch, 2, purch_last_w)
     if profile not in ("cash_critical", "weak"):
         # Good / default and turning-critical-later: no week should jump far above
         # the history's scale. (cash_critical keeps its intended week-3 cliff.)
         purch_hi = (
-            min(7, purch_last_w) if profile == "cash_turning_critical_later" else purch_last_w
+            min(due_weeks - 1, purch_last_w)
+            if profile == "cash_turning_critical_later"
+            else purch_last_w
         )
         sales_weeks, purch_weeks = _balanced_weeks(
             sales_amts[n_over:],
@@ -881,8 +897,8 @@ def _generate_invoices(
                 due = as_of + timedelta(days=21 + i * 3)
                 status = "open"
             else:
-                # Remaining collections after the cliff, still inside 8 weeks
-                w = 5 + ((i - 3) % 4)  # weeks 5–8
+                # Remaining collections after the cliff, inside the due weeks (5–8)
+                w = 5 + ((i - 3) % max(1, due_weeks - 4))
                 due = _due_in_projection_week(as_of, w, day_in_week=2 + (i % 4))
                 issue = due - timedelta(days=int(dso))
                 status = "open"
@@ -954,7 +970,7 @@ def _generate_invoices(
         elif profile == "cash_turning_critical_later":
             # Spread supplier dues across weeks 2–7 (no early cliff before sales).
             w = purch_weeks[i] if i < len(purch_weeks) else purch_last_w
-            w = min(7, max(2, w))
+            w = min(due_weeks - 1, max(2, w))
             due = _due_in_projection_week(as_of, w, day_in_week=1 + (i % 5))
             issue = due - timedelta(days=int(dpo))
             status = "open" if due >= as_of else "overdue"
@@ -1115,10 +1131,14 @@ def write_pack(
         "answer_key.json",
         "accounting_entries.json",
     )
-    for name in _DATA_FILES:
+    from payloq_export_xlsx.csv_writer import CSV_FILES
+
+    for name in (*_DATA_FILES, *CSV_FILES):
         stale = out_dir / name
         if stale.exists():
             stale.unlink()
+    for stale in out_dir.glob("scenario*.xlsx"):
+        stale.unlink()
 
     from payloq_schemas.run_summary import build_run_summary
 
@@ -1179,18 +1199,26 @@ def write_pack(
     (out_dir / "cash_and_invoices.json").write_text(
         pack.cash_and_invoices.model_dump_json(indent=2) + "\n", encoding="utf-8"
     )
-    from payloq_schemas.accounting import build_journal
+    output = pack.input.options.output
+    if output.accounting_entries:
+        from payloq_schemas.accounting import build_journal
 
-    (out_dir / "accounting_entries.json").write_text(
-        json.dumps(build_journal(pack.monthly_reports.months), indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+        (out_dir / "accounting_entries.json").write_text(
+            json.dumps(build_journal(pack.monthly_reports.months), indent=2, ensure_ascii=False)
+            + "\n",
+            encoding="utf-8",
+        )
     if answer_key is not None:
         (out_dir / "answer_key.json").write_text(
             json.dumps(answer_key, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
 
-    if write_xlsx:
+    if output.csv:
+        from payloq_export_xlsx.csv_writer import write_scenario_csv
+
+        write_scenario_csv(pack, out_dir)
+
+    if write_xlsx and output.excel:
         from payloq_export_xlsx.writer import write_scenario_xlsx
 
         scenario = pack.input.options.scenario_id or pack.input.meta.scenario or "scenario"
@@ -1228,7 +1256,7 @@ def break_receivables_mismatch(pack: ScenarioPack, *, delta_eur: float = 2_100.0
             as_of=_date.fromisoformat(as_of_s),
             opening_cash=last_cash,
             invoices=pack.cash_and_invoices.open_invoices,
-            weeks=8,
+            weeks=pack.input.options.output.projection_weeks,
         )
     note = pack.input.meta.note or ""
     pack.input.meta.note = (

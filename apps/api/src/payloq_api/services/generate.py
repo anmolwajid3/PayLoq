@@ -17,7 +17,7 @@ from payloq_llm.answer_model import require_named_model, resolve_configured_mode
 from payloq_llm.defaults import DEFAULT_OLLAMA_HOST, DEFAULT_OLLAMA_MODEL
 from payloq_llm.nl_quality import assess_nl_params
 from payloq_schemas.field_map import build_field_summary_rows
-from payloq_schemas.models import GeneratorInput, ScenarioPack
+from payloq_schemas.models import GeneratorInput, OutputOptions, ScenarioPack
 from payloq_schemas.run_summary import build_run_summary
 from sqlmodel import Session
 
@@ -98,6 +98,12 @@ def _compare_tags(
     return [str(item["model"]) for item in lineup], lineup
 
 
+def _apply_output(inp: GeneratorInput, output: dict[str, Any] | None) -> None:
+    """The amount and format the user chose (Generate → Advanced). None keeps the defaults."""
+    if output:
+        inp.options.output = OutputOptions.model_validate(output)
+
+
 def _list_artifacts(out_dir: Path) -> list[str]:
     """Files offered for download. The pack writes the workbook twice (``scenario.xlsx``
     and ``scenario_<label>.xlsx``); list only the named copy so it is offered once."""
@@ -155,6 +161,7 @@ def execute_preset(
     scenario: Scenario,
     seed: int = 42,
     write_xlsx: bool = True,
+    output: dict[str, Any] | None = None,
     compare: bool = True,
     compare_models: list[str] | None = None,
     judge: bool | None = None,
@@ -206,6 +213,7 @@ def execute_preset(
         inp = GeneratorInput.model_validate(input_json or scenario.input_json)
         if inp.options.scenario_id is None:
             inp.options.scenario_id = scenario.slug
+        _apply_output(inp, output)
         outcome = run_generation(
             inp,
             out_dir,
@@ -302,6 +310,7 @@ def run_preset(
     scenario: Scenario,
     seed: int = 42,
     write_xlsx: bool = True,
+    output: dict[str, Any] | None = None,
     compare: bool = False,
     compare_models: list[str] | None = None,
     judge: bool | None = None,
@@ -319,6 +328,7 @@ def run_preset(
         scenario=scenario,
         seed=seed,
         write_xlsx=write_xlsx,
+        output=output,
         compare=compare,
         compare_models=compare_models,
         judge=judge,
@@ -335,6 +345,7 @@ def execute_preset_job(
     *,
     seed: int = 42,
     write_xlsx: bool = True,
+    output: dict[str, Any] | None = None,
     compare: bool = True,
     compare_models: list[str] | None = None,
     judge: bool | None = None,
@@ -359,6 +370,7 @@ def execute_preset_job(
             scenario=scenario,
             seed=seed,
             write_xlsx=write_xlsx,
+            output=output,
             compare=compare,
             compare_models=compare_models,
             judge=judge,
@@ -428,6 +440,7 @@ def execute_from_text(
     months: int = 12,
     seed: int = 42,
     write_xlsx: bool = True,
+    output: dict[str, Any] | None = None,
     ollama_model: str | None = None,
     ollama_host: str | None = None,
     save_as_slug: str | None = None,
@@ -521,6 +534,7 @@ def execute_from_text(
             "Building scenario pack (code)…",
             "Rakennetaan skenaariopakettia (koodi)…",
         )
+        _apply_output(inp, output)
         outcome = run_generation(
             inp,
             out_dir,
@@ -649,6 +663,7 @@ def run_from_text(
     months: int = 12,
     seed: int = 42,
     write_xlsx: bool = True,
+    output: dict[str, Any] | None = None,
     ollama_model: str | None = None,
     ollama_host: str | None = None,
     save_as_slug: str | None = None,
@@ -677,6 +692,7 @@ def run_from_text(
         months=months,
         seed=seed,
         write_xlsx=write_xlsx,
+        output=output,
         ollama_model=ollama_model,
         ollama_host=ollama_host,
         save_as_slug=save_as_slug,
@@ -697,6 +713,7 @@ def execute_from_text_job(
     months: int = 12,
     seed: int = 42,
     write_xlsx: bool = True,
+    output: dict[str, Any] | None = None,
     ollama_model: str | None = None,
     ollama_host: str | None = None,
     save_as_slug: str | None = None,
@@ -725,6 +742,7 @@ def execute_from_text_job(
             months=months,
             seed=seed,
             write_xlsx=write_xlsx,
+            output=output,
             ollama_model=ollama_model,
             ollama_host=ollama_host,
             save_as_slug=save_as_slug,

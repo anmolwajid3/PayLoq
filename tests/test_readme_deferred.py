@@ -8,7 +8,10 @@ from pathlib import Path
 def test_readme_has_deferred_sections() -> None:
     root = Path(__file__).resolve().parents[1]
     text = (root / "README.md").read_text(encoding="utf-8")
-    assert "### Accounting entries and finer format controls" in text
+    assert "## Accounting entries and finer format controls" in text
+    # Both optional items are built, so they are no longer listed as deferred.
+    deferred = text.split("## Deferred", 1)[1]
+    assert "Accounting entries" not in deferred.split("### Payloq server deploy")[0]
     assert "### Payloq server deploy (PL-10)" in text
     log = (root / "ERROR_LOG.md").read_text(encoding="utf-8")
     assert "## E-01" in log

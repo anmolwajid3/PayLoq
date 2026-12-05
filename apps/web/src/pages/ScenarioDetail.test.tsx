@@ -99,6 +99,6 @@ it("shows how the scenario behaves and links the latest pack", async () => {
   expect(screen.getByText("Cash is expected to fall month after month.")).toBeTruthy();
   expect(screen.getByText(/40 → 66 days/)).toBeTruthy();
   expect(screen.getByText(/4\.8 months/)).toBeTruthy();
-  expect(screen.getByText("not within the 8-week forecast")).toBeTruthy();
+  expect(screen.getByText("not within the forecast")).toBeTruthy();
   expect((await screen.findByText(/Run #7/)).closest("a")?.getAttribute("href")).toBe("/runs/7");
 });

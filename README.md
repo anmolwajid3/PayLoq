@@ -97,11 +97,18 @@ tests/
 docker-compose.yml
 ```
 
+## Accounting entries and finer format controls
+
+Both optional work-order items are in place. On Generate, open **Advanced: amount and format of the data**:
+
+- **Accounting entries**: a double-entry journal calculated by code from the monthly reports (`accounting_entries.json`, an Excel tab, and `accounting_entries.csv` when CSV is on). The checks confirm every entry balances and the journal ties to the income statement and balance sheet. Switch it off to leave it out.
+- **Amount**: number of open invoices (10–60; empty = 15–25 from the seed), weeks of cash history (8–104, default 26) and weeks of cash forecast (6–13, default 8). The checks use the chosen numbers.
+- **Files**: JSON is always written (the app reads it); Excel and CSV are optional.
+- **Format**: number style for CSV (Finnish `1234,56` with `;`, or English `1234.56` with `,`) and date style for Excel and CSV (`2026-11-21`, `21.11.2026` or `21/11/2026`).
+
+The defaults produce exactly what earlier versions produced. The choices are saved in `input.json` under `options.output`, so a run can be repeated.
+
 ## Deferred
-
-### Accounting entries and finer format controls
-
-An accounting-entries dataset, and finer controls over the amount and format of generated data, are deferred. The work order lists both as optional. They are not part of this generator.
 
 ### Payloq server deploy (PL-10)
 

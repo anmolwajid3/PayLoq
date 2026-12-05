@@ -1052,3 +1052,26 @@ def test_seed_must_be_between_0_and_100(client: TestClient):
         json={"scenario_slug": "good", "seed": 100, "compare": False},
     )
     assert ok.status_code == 200, ok.text
+
+
+def test_the_api_passes_the_choice_to_the_generator(client: TestClient) -> None:
+    login = client.post("/api/auth/login", json={"username": "payloq", "password": "payloq"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    run = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={
+            "scenario_slug": "good",
+            "seed": 42,
+            "compare": False,
+            "output": {"invoice_count": 20, "projection_weeks": 12, "csv": True},
+        },
+    )
+    assert run.status_code == 200, run.text
+    body = run.json()
+    assert body["status"] == "ok"
+    assert len(body["pack_summary"]["projection"]) == 12
+    assert "projection.csv" in body["artifacts"]
+    download = client.get(f"/api/runs/{body['id']}/artifacts/projection.csv", headers=headers)
+    assert download.status_code == 200
+    assert download.headers["content-type"].startswith("text/csv")
