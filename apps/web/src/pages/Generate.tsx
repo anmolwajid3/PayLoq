@@ -54,6 +54,7 @@ export function GeneratePage() {
   const [sizeChoice, setSizeChoice] = useState<SizeChoice>("small");
   const [customSize, setCustomSize] = useState("");
   const [seedText, setSeedText] = useState("42");
+  const [compareModels, setCompareModels] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadingModels, setLoadingModels] = useState(true);
@@ -152,7 +153,7 @@ export function GeneratePage() {
         company_size: companySize.trim(),
         months,
         seed,
-        compare: false,
+        compare: compareModels,
         background: true,
       });
       // Navigate immediately; Run detail polls progress while status is running.
@@ -366,6 +367,18 @@ export function GeneratePage() {
               </label>
             </div>
           </section>
+
+          <label className="check-row gen-compare">
+            <input
+              type="checkbox"
+              checked={compareModels}
+              onChange={(e) => setCompareModels(e.target.checked)}
+            />
+            <span>
+              {t("genCompareModels", lang)}
+              <span className="field-hint">{t("genCompareModelsHint", lang)}</span>
+            </span>
+          </label>
 
           <div className="gen-submit">
             <p className="muted small">

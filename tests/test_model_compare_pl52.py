@@ -120,7 +120,7 @@ def test_run_model_comparison_writes_artifact(tmp_path: Path) -> None:
     assert "score_weights" in payload
     assert "judge_models" in payload
     assert "judge_dashboard" in payload
-    assert payload["version"] == 4
+    assert payload["version"] == 5
     assert payload["judge_name"] == "claude-sonnet-5-5"
     assert payload["judge_in_comparison_set"] is False
     assert payload["judge_model"] == "claude-sonnet-5-5"

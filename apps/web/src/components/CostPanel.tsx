@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import * as api from "../api";
 import type { CostSettings, ScorecardBoard } from "../api";
 import { t, type MsgKey } from "../i18n";
@@ -26,7 +26,10 @@ function toNumber(text: string): number | null {
   return Number.isFinite(number) && number >= 0 ? number : null;
 }
 
-/** Cost inputs for cost-effectiveness, including licence fees for paid local models. */
+/**
+ * Cost inputs for cost-effectiveness, including licence fees for paid local models.
+ * Give it a ``key`` that changes with ``settings`` so it starts again from saved values.
+ */
 export function CostPanel({
   lang,
   settings,
@@ -38,24 +41,22 @@ export function CostPanel({
   models: string[];
   onSaved: (board: ScorecardBoard) => void;
 }) {
-  const [values, setValues] = useState<Record<string, string>>({});
-  const [licences, setLicences] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>(() => {
+    const next: Record<string, string> = {};
+    for (const field of FIELDS) next[field.key] = asText(settings?.[field.key]);
+    return next;
+  });
+  const [licences, setLicences] = useState<Record<string, string>>(() => {
+    const fees: Record<string, string> = {};
+    for (const [model, fee] of Object.entries(settings?.licence_eur_per_year ?? {})) {
+      fees[model] = asText(fee);
+    }
+    return fees;
+  });
   const [newModel, setNewModel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    if (!settings) return;
-    const next: Record<string, string> = {};
-    for (const field of FIELDS) next[field.key] = asText(settings[field.key]);
-    setValues(next);
-    const fees: Record<string, string> = {};
-    for (const [model, fee] of Object.entries(settings.licence_eur_per_year ?? {})) {
-      fees[model] = asText(fee);
-    }
-    setLicences(fees);
-  }, [settings]);
 
   const licenceModels = useMemo(() => {
     const names = new Set<string>(models);

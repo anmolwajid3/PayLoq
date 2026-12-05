@@ -136,7 +136,7 @@ export function RunsPage() {
         const created = await api.generatePreset(scenario, {
           seed: run.seed,
           language: lang,
-          compare: false,
+          compare: true,
           background: true,
         });
         navigate(`/runs/${created.id}`);
@@ -155,7 +155,7 @@ export function RunsPage() {
           company_size: String(opts.company_size || "small"),
           months: Number.isFinite(months) ? months : 12,
           seed: run.seed,
-          compare: false,
+          compare: true,
           background: true,
         });
         navigate(`/runs/${created.id}`);

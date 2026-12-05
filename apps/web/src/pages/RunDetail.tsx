@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import * as api from "../api";
-import type { Run } from "../api";
+import type { ModelComparison, Run } from "../api";
 import { useAuth } from "../auth";
 import { ArtifactViewer } from "../components/ArtifactViewer";
 import { BalanceHistoryChart, ProjectionChart } from "../components/CashChart";
@@ -259,6 +259,7 @@ export function RunDetailPage() {
                     ? ` · ${t("failedJudges", lang)}: ${run.comparison.failed_judge_count}`
                     : ""}
                 </p>
+                <SideBySidePanel comparison={run.comparison} lang={lang} />
                 <p className="muted">{t("judgePanelHint", lang)}</p>
                 {run.comparison.judge_dashboard &&
                   run.comparison.judge_dashboard.length > 0 && (
@@ -296,6 +297,7 @@ export function RunDetailPage() {
                     <thead>
                       <tr>
                         <th>{t("ollamaModel", lang)}</th>
+                        <th className="num">{t("colRank", lang)}</th>
                         <th className="num">{t("colParam", lang)}</th>
                         <th className="num">{t("colRead", lang)}</th>
                         <th className="num">{t("colMom", lang)}</th>
@@ -319,7 +321,8 @@ export function RunDetailPage() {
                         const panelByTag = Object.fromEntries(
                           (row.judge_panel || []).map((c) => [c.judge_model, c]),
                         );
-                        const colSpan = 8 + judgeCols.length;
+                        const colSpan = 9 + judgeCols.length;
+                        const slotLabel = lang === "fi" ? row.slot_label_fi : row.slot_label_en;
                         return (
                           <Fragment key={row.model}>
                             <tr className={isRec ? "row-recommended" : undefined}>
@@ -331,7 +334,9 @@ export function RunDetailPage() {
                                 {row.timeout && (
                                   <span className="pill-timeout">{t("timeoutMarked", lang)}</span>
                                 )}
+                                {slotLabel && <div className="muted small">{slotLabel}</div>}
                               </td>
+                              <td className="num">{row.side_by_side_rank ?? "—"}</td>
                               <td className="num">{fmtScore(row.parameter_score)}</td>
                               <td className="num">{fmtScore(row.reading_score)}</td>
                               <td className="num">{fmtScore(row.mom_score)}</td>
@@ -634,6 +639,52 @@ export function RunDetailPage() {
           onToggleWide={() => setChatWide((w) => !w)}
         />
       )}
+    </div>
+  );
+}
+
+function SideBySidePanel({
+  comparison,
+  lang,
+}: {
+  comparison: ModelComparison;
+  lang: "fi" | "en";
+}) {
+  const result = comparison.side_by_side;
+  if (!result) return null;
+  if (result.status !== "ok") {
+    return (
+      <p className="muted">
+        <strong>{t("sideBySideSkipped", lang)}</strong>
+        {result.status === "failed" ? ` — ${t("sideBySideFailed", lang)}` : ""}
+        {result.status === "skipped" && result.reason ? ` — ${result.reason}` : ""}
+      </p>
+    );
+  }
+  const rows = new Map(comparison.models.map((row) => [row.model, row]));
+  return (
+    <div className="side-by-side">
+      <h4>{t("sideBySideTitle", lang)}</h4>
+      <p className="muted">{t("sideBySideHint", lang)}</p>
+      <ol>
+        {result.ranking.map((model) => {
+          const row = rows.get(model);
+          const slot = lang === "fi" ? row?.slot_label_fi : row?.slot_label_en;
+          return (
+            <li key={model}>
+              <code>{model}</code>
+              {slot ? <span className="muted"> · {slot}</span> : null}
+              {row?.judge_score != null ? (
+                <span className="muted">
+                  {" "}
+                  · {t("colJudgeMean", lang)} {fmtScore(row.judge_score)}
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+      {result.reason ? <p>{result.reason}</p> : null}
     </div>
   );
 }

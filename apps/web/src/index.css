@@ -2654,3 +2654,38 @@ textarea {
 .cost-grid label.is-bad input {
   border-color: var(--danger);
 }
+
+.gen-compare,
+.form label.gen-compare {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin: 0.5rem 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+}
+
+.gen-compare input[type="checkbox"] {
+  margin-top: 0.2rem;
+  padding: 0;
+  width: auto;
+  flex: none;
+}
+
+.gen-compare .field-hint {
+  display: block;
+}
+
+.side-by-side {
+  margin: 0.75rem 0 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--accent);
+  background: rgba(212, 160, 23, 0.06);
+}
+
+.side-by-side ol {
+  margin: 0.4rem 0;
+  padding-left: 1.4rem;
+}

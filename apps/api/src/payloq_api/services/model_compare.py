@@ -151,6 +151,141 @@ def resolve_compare_models(
     return [t for t in ordered if _present(t)]
 
 
+def resolve_compare_lineup(
+    *,
+    host: str | None = None,
+    board_rows: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """The three compared models (small, mid-size, finance-tuned) among installed ones.
+
+    Each slot takes the model with the best scorecard result; see
+    ``payloq_benchmark.lineup``. Empty when the model server cannot be reached.
+    """
+    from payloq_benchmark.judge import judge_ids
+    from payloq_benchmark.lineup import choose_lineup
+
+    payload = list_ollama_models(host or DEFAULT_OLLAMA_HOST)
+    if not payload.get("available"):
+        return []
+    return choose_lineup(
+        payload.get("models") or [],
+        board_rows or [],
+        exclude=[*sorted(_JUDGE_TAGS), *sorted(judge_ids())],
+    )
+
+
+def _code_findings(row: dict[str, Any], language: str) -> list[str]:
+    """What code already checked about one model's answers, for the side-by-side judge."""
+    fi = language == "fi"
+    lines = [
+        (
+            f"Luvut luettu oikein: {float(row.get('reading_score') or 0):.0%}"
+            if fi
+            else f"Figures read correctly: {float(row.get('reading_score') or 0):.0%}"
+        ),
+        (
+            f"Kuukausimuutokset laskettu oikein: {float(row.get('mom_score') or 0):.0%}"
+            if fi
+            else f"Month-to-month changes worked out correctly: {float(row.get('mom_score') or 0):.0%}"
+        ),
+    ]
+    axes = row.get("interpretation_axes") or {}
+    if float(axes.get("grounded", 1.0) or 0.0) < 1.0:
+        lines.append(
+            "Vastauksessa on summia, joita luvuissa ei ole."
+            if fi
+            else "The answer cites amounts that are not in the figures."
+        )
+    if float(axes.get("no_invented_causes", 1.0) or 0.0) < 1.0:
+        lines.append(
+            "Vastaus mainitsee syitä, joita luvut eivät tue."
+            if fi
+            else "The answer mentions causes the figures do not support."
+        )
+    return lines
+
+
+def _apply_side_by_side(
+    rows: list[dict[str, Any]],
+    *,
+    judge_adapter: LlmAdapter | None,
+    judge_skip: str | None,
+    pack_summary: dict[str, Any],
+    language: str,
+) -> dict[str, Any]:
+    """One judge call over all answers; scores go back onto each row."""
+    eligible = [
+        row
+        for row in rows
+        if not row.get("answer_flag")
+        and not row.get("timeout")
+        and str(row.get("_interpretation_raw") or "").strip()
+    ]
+    if judge_adapter is None:
+        return {"status": "skipped", "reason": judge_skip or "", "ranking": [], "judge": JUDGE_NAME}
+    if not eligible:
+        return {
+            "status": "skipped",
+            "reason": "No model gave an answer the judge could compare.",
+            "ranking": [],
+            "judge": JUDGE_NAME,
+        }
+    from payloq_benchmark.judge import run_side_by_side_judge
+
+    question = str(eligible[0].get("_question") or "")
+    result = run_side_by_side_judge(
+        judge_adapter,
+        question=question,
+        answers={str(row["model"]): str(row["_interpretation_raw"]) for row in eligible},
+        findings={str(row["model"]): _code_findings(row, language) for row in eligible},
+        pack_summary=pack_summary,
+    )
+    failed = result.get("status") != "ok"
+    for row in eligible:
+        model = str(row["model"])
+        cell = (result.get("scores") or {}).get(model)
+        if failed or cell is None:
+            row["judge_panel"] = [
+                {
+                    "judge_model": JUDGE_NAME,
+                    "score": 0.0,
+                    "axes": {},
+                    "notes": str(result.get("reason") or "judge failed"),
+                    "status": "failed",
+                    "included_in_average": False,
+                }
+            ]
+            row["judge_score"] = None
+            row["failed_judge_count"] = 1
+            continue
+        notes = cell["notes"]
+        if cell["capped"]:
+            notes = (notes + "; " if notes else "") + "capped: code found ungrounded amounts"
+        row["judge_panel"] = [
+            {
+                "judge_model": JUDGE_NAME,
+                "score": coerce_score(cell["score"]),
+                "axes": cell["axes"],
+                "notes": notes,
+                "status": "ok",
+                "included_in_average": True,
+            }
+        ]
+        row["judge_score"] = coerce_score(cell["score"])
+        row["judge_axes"] = cell["axes"]
+        row["judge_notes"] = notes
+        row["judge_cap_count"] = 1 if cell["capped"] else 0
+        row["failed_judge_count"] = 0
+        row["side_by_side_rank"] = result["ranking"].index(model) + 1
+    return {
+        "status": "failed" if failed else "ok",
+        "reason": str(result.get("reason") or ""),
+        "ranking": list(result.get("ranking") or []),
+        "judge": JUDGE_NAME,
+        "compared": [str(row["model"]) for row in eligible],
+    }
+
+
 def _ask_probe(adapter: LlmAdapter, probe_id: str, question: str, summary: dict[str, Any]) -> str:
     if hasattr(adapter, "answer_numeric_probe"):
         return adapter.answer_numeric_probe(probe_id, question, summary)  # type: ignore[attr-defined]
@@ -354,6 +489,8 @@ def score_model_on_pack(
         "fi_band": fi_band_label(fi_grade.score),
         "latency_ms": whole_milliseconds(latency_ms),
         "interpretation_answer": display,
+        "_interpretation_raw": interpretation,
+        "_question": question,
         "answer_rejected": bool(rejected),
         "predicted_parameters": predicted,
         "probe_answers": answers,
@@ -426,9 +563,14 @@ def run_model_comparison(
     out_dir: Path | None = None,
     on_progress: Any | None = None,
     judge_adapter: LlmAdapter | None = None,
+    lineup: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     Score each model on the same code-built pack.
+
+    Code grades the figures each model reads and works out. The judge then sees all
+    interpretations side by side (without model names) in one call and scores and
+    ranks them against each other.
 
     Parameter key = pack.input.parameters_from_language_model (stated + assumed).
     Figures = build_pack_summary(pack). Models only extract/interpret.
@@ -493,7 +635,6 @@ def run_model_comparison(
                     parameter_key=key,
                     pack_summary=summary,
                     language=language,
-                    judge_panel=judge_panel_adapters,
                     judge_model=judge_model_used,
                 )
             )
@@ -521,11 +662,40 @@ def run_model_comparison(
             else:
                 skipped.append({"model": tag, "reason": str(exc)})
 
+    if on_progress is not None and judge_panel_adapters:
+        on_progress(
+            96,
+            "compare",
+            "The judge compares the answers side by side",
+            "Tuomari vertaa vastauksia rinnakkain",
+        )
+    side_by_side = _apply_side_by_side(
+        rows,
+        judge_adapter=judge_panel_adapters[0][1] if judge_panel_adapters else None,
+        judge_skip=judge_skip,
+        pack_summary=summary,
+        language=language,
+    )
+    slots = {str(item.get("model")): item for item in lineup or []}
+    for row in rows:
+        row.pop("_interpretation_raw", None)
+        row.pop("_question", None)
+        slot = slots.get(str(row.get("model")))
+        if slot:
+            row["slot"] = slot.get("slot")
+            row["slot_label_en"] = slot.get("slot_label_en")
+            row["slot_label_fi"] = slot.get("slot_label_fi")
+
     rankable = [row for row in rows if not excluded_from_ranking(row)]
     recommended = None
     if rankable:
+        # Code scores first; where they tie, the judge's side-by-side order decides.
         recommended = max(
-            rankable, key=lambda r: float(r.get("composite_score") or 0.0)
+            rankable,
+            key=lambda r: (
+                float(r.get("composite_score") or 0.0),
+                -int(r.get("side_by_side_rank") or 999),
+            ),
         )["model"]
 
     judge_dashboard: list[dict[str, Any]] = []
@@ -548,7 +718,7 @@ def run_model_comparison(
         )
 
     payload: dict[str, Any] = {
-        "version": 4,
+        "version": 5,
         "principle": "code calculates; models extract/interpret only",
         "pack_model": pack_model or DEFAULT_OLLAMA_MODEL,
         "judge_model": judge_model_used,
@@ -561,11 +731,14 @@ def run_model_comparison(
         ),
         "judge_role": (
             f"The only judge is {JUDGE_NAME}. It is named and is not in the comparison "
-            "set. Failed judges score 0 and are left out of the average; the failed "
+            "set. It reads all answers side by side, without model names, and ranks them "
+            "against each other. Failed judges score 0 and are left out of the average; the failed "
             "count is reported. Timeouts are marked and left out of the ranking. "
             "The judge stays off unless the cloud bench flag and a key are set."
         ),
         "judge_skipped": judge_skip,
+        "side_by_side": side_by_side,
+        "lineup": list(lineup or []),
         "models": rows,
         "skipped": skipped,
         "recommended_model": recommended,

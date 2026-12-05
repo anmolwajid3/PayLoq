@@ -732,9 +732,22 @@ function comparisonSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
     const w = cmp.score_weights;
     y = bodyText(
       doc,
-      `${t("scoreWeights", lang)}: param ${w.parameter ?? "—"} · read ${w.reading ?? "—"} · MoM ${w.mom ?? "—"} · interp ${w.interpretation ?? "—"} · FI ${w.fi_quality ?? "—"}`,
+      `${t("scoreWeights", lang)}: param ${w.parameter ?? "—"} · read ${w.reading ?? "—"} · ${t("colMom", lang)} ${w.mom ?? "—"} · interp ${w.interpretation ?? "—"} · FI ${w.fi_quality ?? "—"}`,
       y,
     );
+  }
+  const sbs = cmp.side_by_side;
+  if (sbs?.status === "ok" && sbs.ranking.length) {
+    y = subTitle(doc, t("sideBySideTitle", lang), y);
+    y = bodyText(doc, t("sideBySideHint", lang), y);
+    const slots = new Map(
+      cmp.models.map((row) => [row.model, lang === "fi" ? row.slot_label_fi : row.slot_label_en]),
+    );
+    sbs.ranking.forEach((model, index) => {
+      const slot = slots.get(model);
+      y = bodyText(doc, `${index + 1}. ${model}${slot ? ` (${slot})` : ""}`, y);
+    });
+    if (sbs.reason) y = bodyText(doc, sbs.reason, y);
   }
   const f = (v: number | null | undefined) => (v != null ? v.toFixed(2) : "—");
   autoTable(doc, {
@@ -743,6 +756,7 @@ function comparisonSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
     head: [
       [
         t("ollamaModel", lang),
+        t("colRank", lang),
         t("colParam", lang),
         t("colRead", lang),
         t("colMom", lang),
@@ -754,6 +768,7 @@ function comparisonSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
     ],
     body: cmp.models.map((row) => [
       row.model === cmp.recommended_model ? `${row.model} *` : row.model,
+      row.side_by_side_rank != null ? String(row.side_by_side_rank) : "—",
       f(row.parameter_score),
       f(row.reading_score),
       f(row.mom_score),

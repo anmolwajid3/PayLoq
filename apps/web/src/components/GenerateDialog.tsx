@@ -84,6 +84,7 @@ export function GenerateDialog({
   const [sizeChoice, setSizeChoice] = useState<SizeChoice>("keep");
   const [customSize, setCustomSize] = useState("");
   const [scaleMoney, setScaleMoney] = useState(true);
+  const [compareModels, setCompareModels] = useState(true);
   const [seedText, setSeedText] = useState(String(startSeed(defaultSeed)));
   const [language, setLanguage] = useState<Lang>(lang);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -202,7 +203,7 @@ export function GenerateDialog({
       const run = await api.generatePreset(slug, {
         seed,
         language,
-        compare: false,
+        compare: compareModels,
         background: true,
         overrides: changedCount ? overrides : undefined,
         scale_money_to_size: sizeChanged && scaleMoney,
@@ -364,6 +365,17 @@ export function GenerateDialog({
                 <option value="fi">FI</option>
                 <option value="en">EN</option>
               </select>
+            </label>
+            <label className="check-row gen-compare">
+              <input
+                type="checkbox"
+                checked={compareModels}
+                onChange={(e) => setCompareModels(e.target.checked)}
+              />
+              <span>
+                {t("genCompareModels", lang)}
+                <span className="field-hint">{t("genCompareModelsHint", lang)}</span>
+              </span>
             </label>
           </section>
 

@@ -6,6 +6,7 @@ import { useAuth } from "../auth";
 import { JudgePanel } from "../components/JudgePanel";
 import { t } from "../i18n";
 import { CostPanel } from "../components/CostPanel";
+import { LineupPanel } from "../components/LineupPanel";
 import { formatEuroSmall, formatLatencyMs, formatScore, formatTokens } from "../lib/scoreFormat";
 
 function showValue(value: number | string | null | undefined): string {
@@ -228,7 +229,9 @@ export function ScorecardsPage() {
       {board && (
         <>
           <p>{reviewLabel(board.review_status, lang)}</p>
+          <LineupPanel lang={lang} />
           <CostPanel
+            key={JSON.stringify(board.cost_settings ?? {})}
             lang={lang}
             settings={board.cost_settings}
             models={[

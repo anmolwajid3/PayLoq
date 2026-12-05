@@ -72,6 +72,32 @@ def _pack_summary(
     }
 
 
+def _compare_tags(
+    settings: Settings,
+    *,
+    requested: list[str] | None,
+    primary: str | None,
+    host: str | None,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Models to compare and, when none were asked for, the lineup they came from.
+
+    With no models asked for, the comparison uses three models (small, mid-size and
+    finance-tuned), each the best installed one by scorecard result.
+    """
+    from payloq_api.services.model_compare import resolve_compare_lineup, resolve_compare_models
+
+    if requested:
+        tags = resolve_compare_models(
+            requested=requested, primary=primary, host=host, available_only=True
+        )
+        return tags, []
+    from payloq_api.services.scorecards import load_rows
+
+    rows, _error = load_rows(settings.artifact_dir)
+    lineup = resolve_compare_lineup(host=host, board_rows=rows)
+    return [str(item["model"]) for item in lineup], lineup
+
+
 def _list_artifacts(out_dir: Path) -> list[str]:
     """Files offered for download. The pack writes the workbook twice (``scenario.xlsx``
     and ``scenario_<label>.xlsx``); list only the named copy so it is offered once."""
@@ -139,7 +165,6 @@ def execute_preset(
     from payloq_llm.defaults import DEFAULT_OLLAMA_HOST
 
     from payloq_api.services.model_compare import (
-        resolve_compare_models,
         run_model_comparison,
     )
     from payloq_api.services.progress import write_progress
@@ -224,11 +249,8 @@ def execute_preset(
         ):
             try:
                 host = ollama_host or settings.ollama_host or DEFAULT_OLLAMA_HOST
-                tags = resolve_compare_models(
-                    requested=compare_models,
-                    primary=settings.ollama_model,
-                    host=host,
-                    available_only=True,
+                tags, lineup = _compare_tags(
+                    settings, requested=compare_models, primary=settings.ollama_model, host=host
                 )
                 if tags:
                     lang = language or getattr(inp.options, "language", None) or "fi"
@@ -248,6 +270,7 @@ def execute_preset(
                         timeout_s=settings.ollama_timeout,
                         out_dir=out_dir,
                         on_progress=_progress,
+                        lineup=lineup,
                     )
             except Exception as cmp_exc:  # noqa: BLE001
                 note = f"model compare skipped: {cmp_exc}"
@@ -407,7 +430,6 @@ def execute_from_text(
 ) -> GenerationRun:
     """Run Ollama extract → pack → validate → optional compare with progress updates."""
     from payloq_api.services.model_compare import (
-        resolve_compare_models,
         run_model_comparison,
     )
     from payloq_api.services.progress import write_progress
@@ -540,11 +562,8 @@ def execute_from_text(
             and compare_models != []
         ):
             try:
-                tags = resolve_compare_models(
-                    requested=compare_models,
-                    primary=resolved_model,
-                    host=host,
-                    available_only=True,
+                tags, lineup = _compare_tags(
+                    settings, requested=compare_models, primary=resolved_model, host=host
                 )
                 if tags:
                     run_model_comparison(
@@ -558,6 +577,7 @@ def execute_from_text(
                         timeout_s=settings.ollama_timeout,
                         out_dir=out_dir,
                         on_progress=_progress,
+                        lineup=lineup,
                     )
             except Exception as cmp_exc:  # noqa: BLE001
                 # Persist a soft note; pack artifacts remain the source of truth.

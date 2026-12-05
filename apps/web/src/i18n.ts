@@ -357,6 +357,32 @@ const dict = {
   showingRanked: { fi: "Näytetään {count} rankattua.", en: "Showing {count} ranked." },
   colComposite: { fi: "Yhdistelmä", en: "Composite" },
   colResource: { fi: "Resurssit", en: "Resource use" },
+  genCompareModels: {
+    fi: "Vertaa kolmea mallia ja anna tuomarin arvioida ne",
+    en: "Compare three models and let the judge rate them",
+  },
+  genCompareModelsHint: {
+    fi: "Pieni, keskikokoinen ja talouteen hienosäädetty malli vastaavat samoihin lukuihin. Vie muutaman minuutin pidempään.",
+    en: "A small, a mid-size and a finance-tuned model answer about the same figures. Takes a few minutes longer.",
+  },
+  lineupTitle: { fi: "Generoinnissa verrattavat mallit", en: "Models compared when generating" },
+  lineupHint: {
+    fi: "Jokaiseen paikkaan valitaan asennetuista malleista se, jolla on paras tulos tällä tulostaululla. Ilman tulosta käytetään oletusta.",
+    en: "Each place takes the installed model with the best result on this board. Without a result, a default is used.",
+  },
+  lineupNone: {
+    fi: "Mallipalvelimeen ei saatu yhteyttä tai sopivia malleja ei ole asennettu.",
+    en: "The model server could not be reached, or no suitable models are installed.",
+  },
+  lineupJudge: { fi: "Neljäs malli, tuomari", en: "Fourth model, the judge" },
+  sideBySideTitle: { fi: "Tuomarin rinnakkaisvertailu", en: "The judge's side-by-side comparison" },
+  sideBySideHint: {
+    fi: "Tuomari luki kaikki vastaukset yhtä aikaa tietämättä, mikä malli kirjoitti minkäkin, ja asetti ne järjestykseen. Luvut tarkisti koodi.",
+    en: "The judge read all answers at once, without knowing which model wrote which, and put them in order. Code checked the figures.",
+  },
+  sideBySideSkipped: { fi: "Tuomari ei vertaillut vastauksia", en: "The judge did not compare the answers" },
+  sideBySideFailed: { fi: "Tuomarin vastausta ei voitu lukea.", en: "The judge's reply could not be read." },
+  colRank: { fi: "Sija", en: "Rank" },
   colCostPerRun: { fi: "Hinta / ajo", en: "Cost per run" },
   colCostPerQuality: { fi: "Hinta / laatupiste", en: "Cost per quality point" },
   costPerRunHint: {

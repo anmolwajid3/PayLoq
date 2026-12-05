@@ -11,6 +11,25 @@ vi.mock("../api", () => ({
   setLiveJudging: vi.fn(),
   saveJudgeConfig: vi.fn(),
   probeFingpt: vi.fn(),
+  saveCostSettings: vi.fn(),
+  getLineup: vi.fn(() =>
+    Promise.resolve({
+      judge: "claude-sonnet-5-5",
+      server_reachable: true,
+      lineup: [
+        {
+          slot: "small",
+          slot_label_en: "Small general model (up to 4B)",
+          slot_label_fi: "Pieni yleismalli (enintään 4 mrd.)",
+          model: "qwen2.5:3b",
+          parameters_billion: 3,
+          score: null,
+          reason_en: "no scorecard result yet; preferred default",
+          reason_fi: "ei vielä tulosta; oletusvalinta",
+        },
+      ],
+    }),
+  ),
 }));
 
 vi.mock("../auth", () => ({
@@ -166,7 +185,7 @@ it("shows the ranked models, the stored why, and the race list", async () => {
   expect((screen.getByRole("checkbox", { name: "Live judging" }) as HTMLInputElement).checked).toBe(
     false,
   );
-  expect(screen.getByText(/claude-sonnet-5-5/)).toBeTruthy();
+  expect(screen.getAllByText(/claude-sonnet-5-5/).length).toBeGreaterThan(0);
   expect(screen.getByText(BOARD.why.en)).toBeTruthy();
   expect(screen.getByText("Agreement is below the ranking threshold.")).toBeTruthy();
   expect(screen.getByText("Showing 2 ranked models by composite score then latency: mistral:7b composite 5 latency 40 ms; phi3:mini composite 4 latency 10 ms.")).toBeTruthy();
@@ -177,6 +196,8 @@ it("shows the ranked models, the stored why, and the race list", async () => {
   expect(screen.getByText("40 ms")).toBeTruthy();
   expect(screen.getByText("0.012 €")).toBeTruthy();
   expect(screen.getByText(/paid licence/)).toBeTruthy();
+  expect(await screen.findByText("qwen2.5:3b")).toBeTruthy();
+  expect(screen.getByText("Models compared when generating")).toBeTruthy();
   expect(screen.getAllByText("5.00").length).toBeGreaterThan(0);
   expect(screen.queryByText(/sk-or/)).toBeNull();
   expect(screen.queryByText(/ANTHROPIC_API_KEY/)).toBeNull();

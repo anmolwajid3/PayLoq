@@ -109,6 +109,20 @@ def post_cost_settings(
     return scorecard_payload(settings.artifact_dir)
 
 
+@router.get("/scorecards/lineup")
+def get_lineup(
+    _: Annotated[User, Depends(get_current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, Any]:
+    """The three models a new run compares, the judge, and why each was chosen."""
+    from payloq_api.services.model_compare import JUDGE_NAME, resolve_compare_lineup
+    from payloq_api.services.scorecards import load_rows
+
+    rows, _error = load_rows(settings.artifact_dir)
+    lineup = resolve_compare_lineup(host=settings.ollama_host, board_rows=rows)
+    return {"lineup": lineup, "judge": JUDGE_NAME, "server_reachable": bool(lineup)}
+
+
 @router.post("/scorecards/fingpt-probe", response_model=ScorecardOut)
 def post_fingpt_probe(
     _: Annotated[User, Depends(get_current_user)],

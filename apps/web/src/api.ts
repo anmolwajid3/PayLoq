@@ -131,6 +131,19 @@ export type ModelComparisonRow = {
   judge_notes?: string;
   judge_panel?: JudgePanelCell[];
   parameter_field_scores?: Record<string, number>;
+  /** Place in the judge's side-by-side ranking (1 = best). */
+  side_by_side_rank?: number;
+  slot?: string;
+  slot_label_en?: string;
+  slot_label_fi?: string;
+};
+
+export type SideBySide = {
+  status: "ok" | "failed" | "skipped";
+  reason?: string;
+  ranking: string[];
+  judge?: string;
+  compared?: string[];
 };
 
 export type JudgePanelCell = {
@@ -166,6 +179,7 @@ export type ModelComparison = {
   shortlist_default?: string[];
   judge_shortlist_default?: string[];
   fi_band_legend?: Record<string, string>;
+  side_by_side?: SideBySide;
 };
 
 function authHeaders(): HeadersInit {
@@ -713,6 +727,23 @@ export async function getScorecards() {
 
 export async function probeFingpt() {
   return request<ScorecardBoard>("/api/scorecards/fingpt-probe", { method: "POST" });
+}
+
+export type LineupEntry = {
+  slot: string;
+  slot_label_en: string;
+  slot_label_fi: string;
+  model: string;
+  parameters_billion: number | null;
+  score: number | null;
+  reason_en: string;
+  reason_fi: string;
+};
+
+export async function getLineup() {
+  return request<{ lineup: LineupEntry[]; judge: string; server_reachable: boolean }>(
+    "/api/scorecards/lineup",
+  );
 }
 
 export async function saveCostSettings(body: Partial<CostSettings>) {
