@@ -174,6 +174,10 @@ _TITLES: dict[str, tuple[str, str]] = {
         "The answer key's lowest forecast balance does not match the data.",
         "Vastausavaimen matalin ennustesaldo ei vastaa aineistoa.",
     ),
+    "accounting_entries": (
+        "The accounting entries do not add up to the income statement and balance sheet.",
+        "Kirjaukset eivät täsmää tuloslaskelmaan ja taseeseen.",
+    ),
     "fidelity": (
         "The data could not be compared with the description.",
         "Aineistoa ei voitu verrata kuvaukseen.",

@@ -1060,6 +1060,7 @@ def write_pack(
         "monthly_reports.json",
         "cash_and_invoices.json",
         "answer_key.json",
+        "accounting_entries.json",
     )
     for name in _DATA_FILES:
         stale = out_dir / name
@@ -1124,6 +1125,12 @@ def write_pack(
     )
     (out_dir / "cash_and_invoices.json").write_text(
         pack.cash_and_invoices.model_dump_json(indent=2) + "\n", encoding="utf-8"
+    )
+    from payloq_schemas.accounting import build_journal
+
+    (out_dir / "accounting_entries.json").write_text(
+        json.dumps(build_journal(pack.monthly_reports.months), indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
     )
     if answer_key is not None:
         (out_dir / "answer_key.json").write_text(

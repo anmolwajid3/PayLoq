@@ -9,8 +9,8 @@ Schema is **free to evolve**. Figures are owned by code; the LLM only supplies p
 | `input.json` | NL descriptions (FI+EN), options, structured parameters, optional `invoice_texts` |
 | `monthly_reports.json` | 12–24 months of P&L + balance sheet |
 | `cash_and_invoices.json` | 26-week balance history, open invoices, 8-week projection |
-| `journal_entries.json` | Optional §4 synthetic journal / accounting entries (code-generated) |
-| `scenario_<id>.xlsx` | Same data, bilingual FI/EN sheet labels (+ Journal entries sheet when present) |
+| `accounting_entries.json` | Double-entry journal calculated from the monthly reports (simplified Finnish chart of accounts, VAT 25.5 %). Each entry balances; each month's result accounts equal the income statement and closing balances equal the balance sheet (check `accounting_entries`) |
+| `scenario_<id>.xlsx` | Same data, bilingual FI/EN sheet labels, including an "Accounting entries" sheet |
 
 ## LLM-assisted fields (Phase 2)
 

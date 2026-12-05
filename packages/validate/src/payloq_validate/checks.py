@@ -100,6 +100,7 @@ def validate_pack(
     _check_texts(pack, result)
     _check_behaviour(pack, result)
     _check_covenant(pack, result)
+    _check_accounting(pack, result)
     if answer_key is not None:
         _check_answer_key(pack, answer_key, result)
     _check_error_log(pack, result)
@@ -161,6 +162,23 @@ def _add_one_month(yyyy_mm: str) -> str:
         y += 1
         m = 1
     return f"{y:04d}-{m:02d}"
+
+
+def _check_accounting(pack: ScenarioPack, result: ValidationResult) -> None:
+    """Accounting entries balance and tie to the income statement and balance sheet."""
+    from payloq_schemas.accounting import build_journal, journal_problems
+
+    months = pack.monthly_reports.months
+    problems = journal_problems(build_journal(months), months)
+    if problems:
+        shown = "; ".join(problems[:3])
+        more = f" (and {len(problems) - 3} more)" if len(problems) > 3 else ""
+        result.add(
+            "accounting_entries",
+            f"{shown}{more}",
+            rule_id="ACC-01",
+            numbers={"problems": len(problems)},
+        )
 
 
 def _check_error_log(pack: ScenarioPack, result: ValidationResult) -> None:

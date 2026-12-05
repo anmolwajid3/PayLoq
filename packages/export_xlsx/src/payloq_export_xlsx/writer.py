@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from openpyxl import Workbook
+from payloq_schemas.accounting import build_journal
 from payloq_schemas.models import ScenarioPack
 from payloq_schemas.run_summary import (
     LEAVES_OUT_HEADING,
@@ -29,6 +30,7 @@ def write_scenario_xlsx(
     _history_sheet(wb.create_sheet("Balance history"), pack)
     _invoices_sheet(wb.create_sheet("Open invoices"), pack)
     _projection_sheet(wb.create_sheet("Projection"), pack)
+    _journal_sheet(wb.create_sheet("Accounting entries"), pack)
     _assumptions_sheet(wb.create_sheet("Assumptions"), pack)
 
     wb.save(path)
@@ -222,6 +224,35 @@ def _projection_sheet(ws, pack: ScenarioPack) -> None:
                 w.projected_balance,
             ]
         )
+
+
+def _journal_sheet(ws, pack: ScenarioPack) -> None:
+    """Double-entry journal calculated from the monthly reports (one row per line)."""
+    journal = build_journal(pack.monthly_reports.months)
+    ws.append(
+        [
+            "Tosite / Entry",
+            "Kuukausi / Month",
+            "Selite / Description",
+            "Tili / Account",
+            "Tilin nimi / Account name",
+            "Debet / Debit",
+            "Kredit / Credit",
+        ]
+    )
+    for entry in journal["entries"]:
+        for line in entry["lines"]:
+            ws.append(
+                [
+                    entry["id"],
+                    entry["month"],
+                    f"{entry['description_fi']} / {entry['description_en']}",
+                    line["account"],
+                    f"{line['account_name_fi']} / {line['account_name_en']}",
+                    line["debit"] or None,
+                    line["credit"] or None,
+                ]
+            )
 
 
 def _assumptions_sheet(ws, pack: ScenarioPack) -> None:
