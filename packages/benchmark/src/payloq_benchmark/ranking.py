@@ -305,16 +305,8 @@ def build_scorecard_view(
         if model and model not in by_model:
             by_model[model] = row
 
-    display: list[dict[str, Any]] = []
-    catalog_names = [*RACE_ON, *OPTIONAL_OFF]
-    for name in catalog_names:
-        if name in by_model:
-            display.append(by_model[name])
-        else:
-            display.append({"model": name, "stored": False})
-    for model, row in by_model.items():
-        if model not in catalog_names:
-            display.append(row)
+    # Only models that were run are shown: the user chooses the models.
+    display: list[dict[str, Any]] = list(by_model.values())
 
     selected = [
         _with_whole_latency(row)
@@ -373,7 +365,7 @@ def exclusion_reason(
         if model == FINGPT_TAG and not fingpt_verified:
             return "FinGPT is unverified."
         return "No stored scorecard yet."
-    if model == FINGPT_TAG and not fingpt_verified:
+    if model == FINGPT_TAG and not fingpt_verified and row.get("race_included") is not True:
         return "FinGPT is unverified."
     if _unavailable_row(row):
         return "Unavailable."
@@ -403,7 +395,7 @@ def _eligible(row: dict[str, Any], *, fingpt_verified: bool = False) -> bool:
     model = str(row.get("model") or "")
     if not model or row.get("stored") is False:
         return False
-    if model == FINGPT_TAG and not fingpt_verified:
+    if model == FINGPT_TAG and not fingpt_verified and row.get("race_included") is not True:
         return False
     if _is_optional_off(model) and row.get("race_included") is not True:
         return False
@@ -417,8 +409,8 @@ def _eligible(row: dict[str, Any], *, fingpt_verified: bool = False) -> bool:
         return False
     if _withheld(row):
         return False
-    if resolve_status(row) != STATUS_RANKED:
-        return False
+    # Research results: a finished model is ranked by its scores. The human spot
+    # check is reported next to the ranking; it does not hold the ranking back.
     return _number(row, ("composite", "composite_score")) is not None
 
 

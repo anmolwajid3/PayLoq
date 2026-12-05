@@ -1,0 +1,138 @@
+"""Human spot checks on samples and the results report."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from payloq_api.services import benchmark as bm
+from payloq_api.services import review as rv
+from payloq_api.services.report import build_report
+from payloq_api.services.scorecards import board_path
+from payloq_llm.adapters import StubLlmAdapter
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class _Model(StubLlmAdapter):
+    def __init__(self, tag: str) -> None:
+        super().__init__()
+        self.model = tag
+
+
+class _Judge:
+    name = "cloud"
+
+    def interpret_figures(self, question, figures):
+        _ = figures
+        letters = [
+            line.split()[1].strip(":")
+            for line in question.splitlines()
+            if line.startswith("Answer ")
+        ] or ["A"]
+        return json.dumps(
+            {
+                "answers": {
+                    x: {"factual": 0.8, "understandable": 0.8, "no_invented_causes": 1.0}
+                    for x in letters
+                },
+                "ranking": letters,
+                "reason": "both read the figures",
+            }
+        )
+
+
+@pytest.fixture
+def finished(tmp_path: Path) -> Path:
+    result = bm.run_matrix(
+        repo_root=ROOT,
+        models=["a:3b", "b:7b"],
+        host="http://unused",
+        seeds=bm.QUICK_SEEDS,
+        use_judge=True,
+        adapter_factory=_Model,
+        judge_factory=lambda _pack: _Judge(),
+    )
+    bm.save_answers(tmp_path, result, {"depth": "quick", "hardware": {"cpu_cores": 4}})
+    rows = []
+    for row in result["by_model"]:
+        rows.append({**row, "race_included": True})
+    board_path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+    board_path(tmp_path).write_text(
+        json.dumps({"rows": rows, "by_scenario": result["by_scenario"]}), encoding="utf-8"
+    )
+    return tmp_path
+
+
+def test_answer_samples_are_blind_until_rated(finished: Path) -> None:
+    payload = rv.review_payload(finished, ROOT)
+    cards = payload["answers"]
+    assert {card["model"] for card in cards} == {"a:3b", "b:7b"}
+    assert len([c for c in cards if c["model"] == "a:3b"]) == rv.ANSWERS_PER_MODEL
+    first = cards[0]
+    assert "judge_score" not in first and "code_score" not in first
+    rv.save_answer_review(
+        finished,
+        card_id=first["id"],
+        reviewer="payloq",
+        ratings={"factual": "yes", "understandable": "partly", "no_invented_causes": "yes"},
+    )
+    again = rv.review_payload(finished, ROOT)
+    rated = next(c for c in again["answers"] if c["id"] == first["id"])
+    assert rated["judge_score"] is not None
+    assert rated["review"]["ratings"]["understandable"] == "partly"
+    assert again["summary"]["answers_reviewed"] == 1
+    assert again["summary"]["agreement_with_judge"] == 1.0
+
+
+def test_the_sample_is_the_same_every_time(finished: Path) -> None:
+    one = [c["id"] for c in rv.review_payload(finished, ROOT)["answers"]]
+    two = [c["id"] for c in rv.review_payload(finished, ROOT)["answers"]]
+    assert one == two
+
+
+def test_incomplete_ratings_are_refused(finished: Path) -> None:
+    card = rv.review_payload(finished, ROOT)["answers"][0]
+    with pytest.raises(rv.ReviewError):
+        rv.save_answer_review(
+            finished, card_id=card["id"], reviewer="p", ratings={"factual": "yes"}
+        )
+
+
+def test_generated_data_samples_cover_every_dataset_kind(finished: Path) -> None:
+    cards = rv.review_payload(finished, ROOT)["data"]
+    kinds = {card["kind"] for card in cards}
+    assert kinds == {"month", "invoices", "projection", "history"}
+    card = next(c for c in cards if c["kind"] == "invoices")
+    rv.save_data_review(finished, card_id=card["id"], reviewer="p", verdict="credible")
+    other = next(c for c in cards if c["kind"] == "projection")
+    rv.save_data_review(
+        finished, card_id=other["id"], reviewer="p", verdict="not_credible", note="too flat"
+    )
+    summary = rv.review_payload(finished, ROOT)["summary"]
+    assert summary["data_reviewed"] == 2
+    assert summary["data_credible_share"] == 0.5
+    assert summary["data_notes"][0]["note"] == "too flat"
+    with pytest.raises(rv.ReviewError):
+        rv.save_data_review(finished, card_id=card["id"], reviewer="p", verdict="maybe")
+
+
+def test_the_report_ranks_by_score_and_lists_method_findings_and_limits(finished: Path) -> None:
+    report = build_report(finished)
+    assert report["has_results"] is True
+    assert "synthetic" in report["disclaimer_en"]
+    assert len(report["method_en"]) == len(report["method_fi"])
+    places = [m.get("place") for m in report["models"] if m["finished"]]
+    assert places == list(range(1, len(places) + 1))
+    assert report["findings"]["best_overall"] in {"a:3b", "b:7b"}
+    assert report["hardware"] == {"cpu_cores": 4}
+    assert report["judge_used"] is True
+    assert any("one dataset" in line for line in report["limitations_en"])
+    assert report["judge_notes"]
+
+
+def test_an_empty_report_says_there_are_no_results(tmp_path: Path) -> None:
+    report = build_report(tmp_path)
+    assert report["has_results"] is False
+    assert report["models"] == []

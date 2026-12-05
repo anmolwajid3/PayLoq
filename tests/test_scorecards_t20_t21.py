@@ -95,12 +95,12 @@ def test_t20_pending_models_are_provisional_not_a_recommendation() -> None:
         _row("llama3.1:8b", 4, 12, agreement=0.80),
     ]
     view = build_scorecard_view(rows)
-    assert [row["model"] for row in view["top"]] == ["llama3.1:8b"]
+    # Finished models are ranked by score whatever the spot check says; a model a
+    # person withheld stays out.
+    assert [row["model"] for row in view["top"]] == ["phi3:mini", "llama3.1:8b", "mistral:7b"]
     assert view["why"]["en"]
     assert "Why these" not in view["why"]["en"]
     provisional = {row["model"]: row for row in view["provisional"]}
-    assert provisional["mistral:7b"]["composite"] == 2
-    assert provisional["phi3:mini"]["composite"] == 9
     assert provisional["gemma2:2b"]["composite"] == 8
     assert view["recommendation_ready"] is True
 
@@ -109,12 +109,10 @@ def test_t20_pending_models_are_provisional_not_a_recommendation() -> None:
         _row("phi3:mini", 9, 1, status="below_threshold", agreement=0.79),
         _row("gemma2:2b", 8, 1, status="withheld"),
     ]
-    blocked = build_scorecard_view(pending_only)
-    assert blocked["top"] == []
-    assert blocked["why"] == {"en": "", "fi": ""}
-    assert blocked["recommendation_ready"] is False
-    kept = {row["model"]: row["composite"] for row in blocked["provisional"]}
-    assert kept == {"mistral:7b": 2, "phi3:mini": 9, "gemma2:2b": 8}
+    ranked = build_scorecard_view(pending_only)
+    assert [row["model"] for row in ranked["top"]] == ["phi3:mini", "mistral:7b"]
+    kept = {row["model"]: row["composite"] for row in ranked["provisional"]}
+    assert kept == {"gemma2:2b": 8}
 
 
 def test_t20_agreement_threshold_and_blocks_non_ranked() -> None:
@@ -141,14 +139,12 @@ def test_t20_agreement_threshold_and_blocks_non_ranked() -> None:
         },
     ]
     view = build_scorecard_view(rows)
-    assert [row["model"] for row in view["top"]] == ["mistral:7b"]
+    assert [row["model"] for row in view["top"]] == ["phi3:mini", "mistral:7b"]
     reasons = {row["model"]: row["exclusion_reason"] for row in view["others"]}
-    assert reasons["phi3:mini"] == "Agreement is below the ranking threshold."
-    assert view["top"][0]["spot_check_status"] == "ranked"
+    assert view["top"][1]["spot_check_status"] == "ranked"
     assert reasons["gemma2:2b"] == "Human withheld this model."
     assert reasons["llama3.1:8b"] == "Timed out."
-    phi = next(row for row in view["others"] if row["model"] == "phi3:mini")
-    assert phi["composite"] == 9
+    assert view["top"][0]["composite"] == 9
 
 
 def test_t20_race_list_includes_verified_fingpt_and_optional_gemma() -> None:
@@ -170,9 +166,8 @@ def test_t20_race_list_includes_verified_fingpt_and_optional_gemma() -> None:
         "until a Mac pull of this tag is verified."
     )
     assert view["cost_fields_note"] == "cost fields not counted: parser does not read them."
-    reasons = {row["model"]: row["exclusion_reason"] for row in view["others"]}
-    assert reasons[FINGPT_TAG] == "FinGPT is unverified."
-    assert reasons["gemma2:9b"] == "Optional model, off."
+    # Only models that were run are listed; nothing is shown for models not chosen.
+    assert view["others"] == []
 
 
 def test_t20_verified_fingpt_can_rank_optional_gemma_cannot() -> None:
@@ -193,12 +188,13 @@ def test_t20_verified_fingpt_can_rank_optional_gemma_cannot() -> None:
         FINGPT_TAG,
         "mistral:7b",
         "phi3:mini",
+        "gemma2:2b",
     ]
     assert view["fingpt_warning"] is None
     assert view["fingpt"]["availability"] == "on"
     reasons = {row["model"]: row["exclusion_reason"] for row in view["others"]}
     assert reasons["gemma2:9b"] == "Optional model, off."
-    assert view["top_count"] == 3
+    assert view["top_count"] == 4
 
 
 def test_t21_justification_uses_only_stored_numbers() -> None:

@@ -317,16 +317,12 @@ def test_t22_submit_recalculates_status_and_keeps_scores(client: TestClient) -> 
 
     board = client.get("/api/scorecards", headers=_headers(client))
     assert board.status_code == 200, board.text
-    top = [row["model"] for row in board.json()["top"]]
-    assert top == ["mistral:7b", "phi3:mini"] or set(top) == {"mistral:7b", "phi3:mini"}
-    assert "gemma2:2b" not in top
-    assert "llama3.1:8b" not in top
-    others = {row["model"]: row for row in board.json()["others"]}
-    assert others["gemma2:2b"]["composite"] == 9
-    assert others["gemma2:2b"]["judge_score"] == 2
-    assert others["llama3.1:8b"]["composite"] == 3
-    assert others["gemma2:2b"]["exclusion_reason"] == "Agreement is below the ranking threshold."
-    assert others["llama3.1:8b"]["exclusion_reason"] == "Agreement is below the ranking threshold."
+    # Agreement is recorded next to each model; it no longer holds the ranking back.
+    top = {row["model"]: row for row in board.json()["top"]}
+    assert set(top) == {"mistral:7b", "phi3:mini", "gemma2:2b", "llama3.1:8b"}
+    assert top["gemma2:2b"]["composite"] == 9
+    assert top["gemma2:2b"]["judge_score"] == 2
+    assert top["llama3.1:8b"]["composite"] == 3
     assert FAKE_OR not in response.text
     assert "ANTHROPIC_API_KEY" not in response.text
 

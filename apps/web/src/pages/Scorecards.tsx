@@ -47,12 +47,6 @@ function progressText(job: RaceJob | undefined, lang: "fi" | "en"): string {
   return `${label} (${job.percent}%)`;
 }
 
-function reviewLabel(status: string | undefined, lang: "fi" | "en"): string {
-  if (status === "complete") return t("reviewComplete", lang);
-  if (status === "in_progress") return t("reviewInProgress", lang);
-  return t("reviewNotStarted", lang);
-}
-
 function changedText(
   toggle: ScorecardBoard["judge_toggle"],
   lang: "fi" | "en",
@@ -200,19 +194,6 @@ export function ScorecardsPage() {
     }
   }
 
-  async function onProbeFingpt() {
-    setBusy(true);
-    setError(null);
-    try {
-      const payload = await api.probeFingpt();
-      setBoard(payload);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function onJudge(enabled: boolean) {
     setError(null);
     try {
@@ -239,7 +220,6 @@ export function ScorecardsPage() {
       {error && <div className="error-banner">{error}</div>}
       {board && (
         <>
-          <p>{reviewLabel(board.review_status, lang)}</p>
           <LineupPanel lang={lang} />
           <CostPanel
             key={JSON.stringify(board.cost_settings ?? {})}
@@ -263,33 +243,16 @@ export function ScorecardsPage() {
               </p>
             </div>
           )}
-          <div className="race-actions">
-            <button
-              type="button"
-              className="btn btn-small"
-              disabled={busy || board.race_job?.status === "running"}
-              onClick={() => {
-                void onProbeFingpt();
-              }}
-            >
-              {t("checkFingptPull", lang)}
-            </button>
-          </div>
           {board.race_job?.status === "done" && (
             <div className="next-banner" role="status">
               <p>{t("raceFinishedBanner", lang)}</p>
-              {!board.recommendation_ready && <p>{t("provisionalNotRecommended", lang)}</p>}
               <div className="row-actions">
-                <Link className="btn btn-small" to="/spotcheck">
-                  {board.recommendation_ready
-                    ? t("reviewSpotcheck", lang)
-                    : t("reviewSpotcheckRequired", lang)}
+                <Link className="btn btn-small" to="/report">
+                  {t("openReport", lang)}
                 </Link>
-                {board.recommendation_ready && (
-                  <a className="btn btn-ghost btn-small" href="#rankings">
-                    {t("useRankingsNow", lang)}
-                  </a>
-                )}
+                <Link className="btn btn-ghost btn-small" to="/spotcheck">
+                  {t("reviewSpotcheck", lang)}
+                </Link>
               </div>
             </div>
           )}
@@ -358,27 +321,17 @@ export function ScorecardsPage() {
               );
             }}
           />
-          <p>
-            {t("agreementRule", lang).replace("{threshold}", String(Math.round(board.agreement_threshold * 100)) + "%")}
-          </p>
           <p id="rankings">
             {board.recommendation_ready
               ? t("showingRanked", lang).replace("{count}", String(board.top_count))
               : t("noModelRanked", lang)}
           </p>
           {board.top_count === 0 &&
-            (board.provisional ?? []).length === 0 &&
             board.race_job?.status !== "running" && (
               <p className="muted">{t("emptyScorecards", lang)}</p>
             )}
           {board.top_count > 0 && (
             <ScoreTable rows={board.top} lang={lang} />
-          )}
-          {(board.provisional ?? []).length > 0 && !board.recommendation_ready && (
-            <>
-              <h2>{t("provisionalResults", lang)}</h2>
-              <ScoreTable rows={board.provisional ?? []} lang={lang} />
-            </>
           )}
           <h2>{t("bestByScenario", lang)}</h2>
           {(board.by_scenario ?? []).length === 0 ? (

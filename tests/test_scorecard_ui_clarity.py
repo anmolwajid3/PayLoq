@@ -120,10 +120,9 @@ def test_finished_race_replaces_the_board_only_after_commit(tmp_path) -> None:
     assert before["by_scenario"] == []
     _commit_partial(tmp_path)
     after = scorecard_payload(tmp_path)
-    assert after["top"] == []
-    assert after["recommendation_ready"] is False
-    provisional = {row["model"]: row for row in after["provisional"]}
-    assert provisional["phi3:mini"]["composite"] == 8
+    # A finished model is ranked by its scores; the spot check does not hold it back.
+    assert [row["model"] for row in after["top"]] == ["phi3:mini"]
+    assert after["top"][0]["composite"] == 8
     assert after["by_scenario"][0]["scenario_id"] == "good"
     assert after["by_scenario"][0]["model"] == "phi3:mini"
     assert after["ranking_advisory"] is True

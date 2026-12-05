@@ -44,6 +44,10 @@ export function Layout() {
             <IconSpotcheck />
             {t("spotcheck", lang)}
           </NavLink>
+          <NavLink to="/report" className={({ isActive }) => (isActive ? "active" : "")}>
+            <IconScorecards />
+            {t("report", lang)}
+          </NavLink>
           <div className="lang-toggle" aria-label="Language">
             <button
               type="button"

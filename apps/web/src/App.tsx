@@ -9,6 +9,7 @@ import { RunDetailPage } from "./pages/RunDetail";
 import { RunsPage } from "./pages/Runs";
 import { ScorecardsPage } from "./pages/Scorecards";
 import { SpotcheckPage } from "./pages/Spotcheck";
+import { ReportPage } from "./pages/Report";
 import { ScenarioDetailPage } from "./pages/ScenarioDetail";
 import { ScenariosPage } from "./pages/Scenarios";
 import { t } from "./i18n";
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="/runs/:id" element={<RunDetailPage />} />
         <Route path="/scorecards" element={<ScorecardsPage />} />
         <Route path="/spotcheck" element={<SpotcheckPage />} />
+        <Route path="/report" element={<ReportPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -323,68 +323,26 @@ it("shows stored race progress after reload", async () => {
   );
 });
 
-it("shows a provisional board and clears the FinGPT warning after the Mac probe", async () => {
-  const pending: ScorecardBoard = {
+it("shows an empty board with the FinGPT warning and links to the report", async () => {
+  const empty: ScorecardBoard = {
     ...BOARD,
     recommendation_ready: false,
     top: [],
     top_count: 0,
     top_limit: 0,
     why: { en: "", fi: "" },
-    provisional: [
-      {
-        ...BOARD.top[0],
-        model: "phi3:mini",
-        status: "decision_pending",
-        composite: 8,
-        judge_score: 0.8,
-        flagged_answer_count: 2,
-        judge_cap_count: 1,
-        failed_judge_count: 3,
-      },
-    ],
     fingpt: { ...BOARD.fingpt, availability: "unverified", included: false },
     fingpt_warning:
       "FinGPT is unverified. It stays out of the ranking until a Mac pull of this tag is verified.",
-    race: BOARD.race.map((entry) =>
-      entry.model === FINGPT ? { ...entry, availability: "unverified", included: false } : entry,
-    ),
     race_job: DONE,
   };
-  const cleared: ScorecardBoard = {
-    ...pending,
-    fingpt: { ...pending.fingpt, availability: "on", included: true, message: null },
-    fingpt_warning: null,
-    fingpt_warning_fi: null,
-    race: pending.race.map((entry) =>
-      entry.model === FINGPT
-        ? { ...entry, availability: "on", included: true, message: null }
-        : entry,
-    ),
-  };
-  vi.mocked(api.getScorecards).mockResolvedValue(pending);
-  vi.mocked(api.probeFingpt).mockResolvedValue(cleared);
+  vi.mocked(api.getScorecards).mockResolvedValue(empty);
   renderPage();
-  expect(await screen.findByText("provisional, not recommended")).toBeTruthy();
-  expect(
-    screen.getByText("No model is ranked yet. Spot-check is required before a recommendation."),
-  ).toBeTruthy();
+  expect(await screen.findByText("No model is ranked yet. Run a comparison first.")).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Use these rankings now" })).toBeNull();
-  expect(screen.queryByText("Why these")).toBeNull();
   expect(screen.getByText("Cost settings")).toBeTruthy();
-  expect(
-    screen.getByText(
-      "FinGPT is unverified. It stays out of the ranking until a Mac pull of this tag is verified.",
-    ),
-  ).toBeTruthy();
-  expect(screen.getByText("Unverified")).toBeTruthy();
-  expect(screen.getByText("8.00")).toBeTruthy();
-  expect(screen.getByText(/Cap hit 1/)).toBeTruthy();
-  expect(screen.getByText(/Judge excluded 3/)).toBeTruthy();
-  expect(screen.getAllByText("2").length).toBeGreaterThan(0);
-  expect(screen.getByRole("link", { name: "Review spot-check" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Check FinGPT pull on this Mac" }));
-  await waitFor(() => expect(api.probeFingpt).toHaveBeenCalled());
-  await waitFor(() => expect(screen.queryByText(/FinGPT is unverified/)).toBeNull());
-  expect(screen.queryByText("Unverified")).toBeNull();
+  expect(screen.getByText(/FinGPT is unverified/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open the report" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Review spot-check (optional)" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Check FinGPT pull on this Mac" })).toBeNull();
 });

@@ -992,3 +992,148 @@ export async function downloadArtifact(runId: number, filename: string) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
+// ---------------------------------------------------------------- research
+
+export type Rating = "yes" | "partly" | "no";
+
+export type AnswerCard = {
+  id: string;
+  model: string;
+  scenario_id: string;
+  seed: number;
+  language: string;
+  question: string | null;
+  answer: string | null;
+  withheld: boolean;
+  reviewed: boolean;
+  review?: { ratings: Record<string, Rating>; note: string; reviewer: string; at: string };
+  judge_score?: number | null;
+  judge_notes?: string | null;
+  code_score?: number | null;
+  score_rationale?: string | null;
+};
+
+export type DataCard = {
+  id: string;
+  source: string;
+  kind: "month" | "invoices" | "projection" | "history";
+  context: {
+    description_en: string;
+    description_fi: string;
+    industry: string;
+    company_size: string;
+  };
+  content: unknown;
+  review?: { verdict: string; note: string; reviewer: string; at: string } | null;
+};
+
+export type ReviewSummary = {
+  answers_reviewed: number;
+  agreement_with_judge: number | null;
+  agreement_pairs: number;
+  models: {
+    model: string;
+    reviewed: number;
+    human_score: number | null;
+    agreement_with_judge: number | null;
+  }[];
+  data_reviewed: number;
+  data_credible_share: number | null;
+  data_by_kind: Record<string, Record<string, number>>;
+  data_notes: { id: string; verdict: string; note: string }[];
+};
+
+export type ReviewPayload = {
+  answers: AnswerCard[];
+  data: DataCard[];
+  summary: ReviewSummary;
+  benchmark_finished_at: string | null;
+};
+
+export async function getReview() {
+  return request<ReviewPayload>("/api/review");
+}
+
+export async function reviewAnswer(body: {
+  id: string;
+  ratings: Record<string, Rating>;
+  note: string;
+}) {
+  return request<ReviewPayload>("/api/review/answer", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function reviewData(body: { id: string; verdict: string; note: string }) {
+  return request<ReviewPayload>("/api/review/data", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export type ReportModel = {
+  model: string;
+  group: string;
+  group_label_en: string;
+  group_label_fi: string;
+  finished: boolean;
+  reason: string | null;
+  place?: number;
+  overall: number | null;
+  parameters: number | null;
+  reading: number | null;
+  changes: number | null;
+  interpretation: number | null;
+  judge: number | null;
+  finnish: number | null;
+  latency_ms: number | null;
+  tokens_per_answer_set: number | null;
+  memory_gb: number | null;
+  withheld_answers: number | null;
+  answer_sets: number | null;
+  cost_per_run_eur: number | null;
+  cost_per_quality_eur: number | null;
+  human_score: number | null;
+  human_reviewed: number;
+  agreement_with_judge: number | null;
+};
+
+export type Report = {
+  title_en: string;
+  title_fi: string;
+  disclaimer_en: string;
+  disclaimer_fi: string;
+  has_results: boolean;
+  finished_at: string | null;
+  depth: string | null;
+  seeds: number[] | null;
+  scenarios: string[] | null;
+  judge: string | null;
+  judge_used: boolean;
+  hardware: MachineDetails | null;
+  method_en: string[];
+  method_fi: string[];
+  weights: Record<string, number>;
+  models: ReportModel[];
+  findings: {
+    best_overall: string | null;
+    best_in_group: Record<string, { model: string; overall: number | null }>;
+    fastest: { model: string; value: number } | null;
+    best_value: { model: string; value: number } | null;
+    best_finnish: { model: string; value: number } | null;
+    best_interpretation: { model: string; value: number } | null;
+    best_parameters: { model: string; value: number } | null;
+  };
+  by_scenario: { scenario_id: string; model: string; composite: number | null }[];
+  judge_notes: { scenario_id: string; seed: number; ranking: string[]; reason: string }[];
+  spot_checks: ReviewSummary;
+  cost_settings: Record<string, unknown>;
+  limitations_en: string[];
+  limitations_fi: string[];
+};
+
+export async function getReport() {
+  return request<Report>("/api/report");
+}
