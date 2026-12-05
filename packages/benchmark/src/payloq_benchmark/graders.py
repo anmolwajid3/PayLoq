@@ -797,7 +797,7 @@ _FI_FINANCE_WORDS = re.compile(
     r"\b("
     r"kassa|kassasaldo|liikevaihto|ennuste|viikko|lasku|laskut|myynti|osto|"
     r"saaminen|saamiset|velka|velat|tulos|kate|kasvu|negatiivinen|positiivinen|"
-    r"kuukausi|euroa|eur|miksi|koska|muuttuu|annetuilla|luvuilla"
+    r"kuukausi|euroa|miksi|koska|muuttuu|annetuilla|luvuilla"
     r")\b",
     re.I,
 )
@@ -917,7 +917,14 @@ def classify_answer_failure(
     return AnswerFlag("wrong_language", marker)
 
 
+# Company names ("Pakkaus ja Tarvike Oy") are names, not the answer's language.
+_COMPANY_NAME_RE = re.compile(
+    r"(?:\b[A-ZÄÖÅ][\wäöåÄÖÅ-]*\s+){0,4}\b(?:Oy|Oyj|Ab|Ky|Tmi|Ltd|AB)\b"
+)
+
+
 def _language_marker(text: str, expected_language: str) -> str | None:
+    text = _COMPANY_NAME_RE.sub(" ", text or "")
     fi_words = [word.lower() for word in _FI_FINANCE_WORDS.findall(text)]
     en_words = [word.lower() for word in _EN_ONLY_MARKERS.findall(text)]
     has_fi_chars = bool(_FI_CHARS.search(text))
@@ -925,8 +932,9 @@ def _language_marker(text: str, expected_language: str) -> str | None:
         if len(en_words) >= 3 and not fi_words and not has_fi_chars:
             return en_words[0]
         return None
-    # English prompt: a single Finnish word stays. Two lexicon hits flag.
-    if len(fi_words) >= 2:
+    # English prompt: a few Finnish words stay (quoted terms, names). The answer is
+    # flagged only when it is mostly Finnish.
+    if len(fi_words) >= 2 and len(fi_words) > len(en_words):
         return ", ".join(fi_words)
     return None
 

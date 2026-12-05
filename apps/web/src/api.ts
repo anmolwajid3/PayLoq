@@ -144,6 +144,9 @@ export type ModelComparisonRow = {
 export type SideBySide = {
   status: "ok" | "failed" | "skipped";
   reason?: string;
+  /** Plain reason the judge failed (when status is "failed"). */
+  reason_en?: string;
+  reason_fi?: string;
   ranking: string[];
   judge?: string;
   compared?: string[];

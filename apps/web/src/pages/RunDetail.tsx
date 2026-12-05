@@ -264,10 +264,15 @@ export function RunDetailPage() {
               <div className="panel">
                 <h3>{t("comparison", lang)}</h3>
                 <p className="muted">
-                  {t("packModel", lang)}: <code>{run.comparison.pack_model || run.llm_model}</code>
+                  {run.source !== "preset" && (
+                    <>
+                      {t("packModel", lang)}:{" "}
+                      <code>{run.comparison.pack_model || run.llm_model}</code>
+                    </>
+                  )}
                   {run.comparison.recommended_model && (
                     <>
-                      {" · "}
+                      {run.source !== "preset" ? " · " : ""}
                       {t("recommended", lang)}:{" "}
                       <strong className="badge-recommended">
                         {run.comparison.recommended_model}
@@ -285,13 +290,16 @@ export function RunDetailPage() {
                     : run.comparison.judge_skipped
                       ? ` (${run.comparison.judge_skipped})`
                       : ""}
-                  {!judgeOff && typeof run.comparison.failed_judge_count === "number"
+                  {!judgeOff &&
+                  run.comparison.side_by_side?.status !== "failed" &&
+                  typeof run.comparison.failed_judge_count === "number"
                     ? ` · ${t("failedJudges", lang)}: ${run.comparison.failed_judge_count}`
                     : ""}
                 </p>
                 <SideBySidePanel comparison={run.comparison} lang={lang} />
                 <p className="muted">{t("judgePanelHint", lang)}</p>
                 {!judgeOff &&
+                  run.comparison.side_by_side?.status === "ok" &&
                   run.comparison.judge_dashboard &&
                   run.comparison.judge_dashboard.length > 0 && (
                     <div className="table-wrap" style={{ marginBottom: "1rem" }}>
@@ -710,7 +718,9 @@ function SideBySidePanel({
     return (
       <p className="muted">
         <strong>{t("sideBySideSkipped", lang)}</strong>
-        {result.status === "failed" ? ` — ${t("sideBySideFailed", lang)}` : ""}
+        {result.status === "failed"
+          ? ` — ${(lang === "fi" ? result.reason_fi : result.reason_en) || t("sideBySideFailed", lang)}`
+          : ""}
         {result.status === "skipped" && result.reason ? ` — ${result.reason}` : ""}
       </p>
     );

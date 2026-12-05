@@ -280,13 +280,77 @@ def _apply_side_by_side(
         row["judge_cap_count"] = 1 if cell["capped"] else 0
         row["failed_judge_count"] = 0
         row["side_by_side_rank"] = result["ranking"].index(model) + 1
-    return {
+    reason = mask_secrets(str(result.get("reason") or ""))
+    out: dict[str, Any] = {
         "status": "failed" if failed else "ok",
-        "reason": str(result.get("reason") or ""),
+        "reason": reason,
         "ranking": list(result.get("ranking") or []),
         "judge": JUDGE_NAME,
         "compared": [str(row["model"]) for row in eligible],
     }
+    if failed:
+        out["reason_en"], out["reason_fi"] = judge_failure_text(reason)
+        for row in eligible:
+            for cell in row.get("judge_panel") or []:
+                cell["notes"] = out["reason_en"]
+    return out
+
+
+# (pattern in the error, English, Finnish). First match wins.
+_JUDGE_FAILURES: tuple[tuple[tuple[str, ...], str, str], ...] = (
+    (
+        ("non-synthetic",),
+        "Claude was not sent the data, because it is not marked as made-up.",
+        "Claudelle ei lähetetty dataa, koska sitä ei ole merkitty keksityksi.",
+    ),
+    (
+        ("401", "403", "unauthor", "invalid api key", "invalid_api_key", "no auth"),
+        "OpenRouter did not accept the key. Check OPENROUTER_API_KEY in .env and restart.",
+        "OpenRouter ei hyväksynyt avainta. Tarkista OPENROUTER_API_KEY .env-tiedostosta.",
+    ),
+    (
+        ("402", "credit", "insufficient", "payment"),
+        "The OpenRouter account has no credit left.",
+        "OpenRouter-tilillä ei ole enää saldoa.",
+    ),
+    (
+        ("404", "not a valid model", "model not found", "no endpoints"),
+        "OpenRouter does not offer the chosen judge model. Pick another on the Scorecards page.",
+        "OpenRouter ei tarjoa valittua tuomarimallia. Valitse toinen Tulostaulu-sivulla.",
+    ),
+    (
+        ("429", "rate limit"),
+        "OpenRouter is busy (too many requests). Try again in a minute.",
+        "OpenRouter on kiireinen (liian monta pyyntöä). Yritä minuutin päästä.",
+    ),
+    (
+        ("timed out", "timeout"),
+        "Claude did not answer in time.",
+        "Claude ei vastannut ajoissa.",
+    ),
+    (
+        ("name or service", "getaddrinfo", "connection", "network", "unreachable", "ssl"),
+        "The app could not reach OpenRouter. Check the internet connection of Docker.",
+        "Sovellus ei saanut yhteyttä OpenRouteriin. Tarkista Dockerin verkkoyhteys.",
+    ),
+    (
+        ("could not be read",),
+        "Claude answered, but not in the expected format.",
+        "Claude vastasi, mutta ei odotetussa muodossa.",
+    ),
+)
+
+
+def judge_failure_text(reason: str) -> tuple[str, str]:
+    """A plain explanation of why the judge failed, in English and Finnish."""
+    low = (reason or "").lower()
+    for patterns, en, fi in _JUDGE_FAILURES:
+        if any(p in low for p in patterns):
+            return en, fi
+    return (
+        "Claude could not judge this run. Details are in the technical log.",
+        "Claude ei voinut arvioida tätä ajoa. Lisätiedot ovat teknisessä lokissa.",
+    )
 
 
 JUDGE_NOT_CHOSEN_REASON = (
@@ -304,7 +368,28 @@ def _effective_timeout(timeout_s: float | None) -> float | None:
         return timeout_s
 
 
-def _product_judge_adapter() -> LlmAdapter:
+def judge_scenario_id(pack: ScenarioPack) -> str | None:
+    """The id the cloud judge is told the data comes from, or None to send nothing.
+
+    The judge only ever sees made-up data: a ready-made scenario, or a pack whose
+    figures the generator made up (meta.fictional). Anything else stays local.
+    """
+    from payloq_llm.cloud_anthropic import GENERATED_PACK_ID, SYNTHETIC_SCENARIO_IDS
+
+    sid = str(pack.input.options.scenario_id or pack.input.meta.scenario or "").strip()
+    if sid in SYNTHETIC_SCENARIO_IDS:
+        return sid
+    if getattr(pack.input.meta, "fictional", False):
+        return GENERATED_PACK_ID
+    return None
+
+
+NOT_SYNTHETIC_REASON = (
+    "Claude only judges made-up data, and this run's data is not marked as made-up. No live call."
+)
+
+
+def _product_judge_adapter(scenario_id: str | None = None) -> LlmAdapter:
     """The judge picked on the Scorecards page, called through OpenRouter."""
     from payloq_llm.cloud_anthropic import build_product_cloud_adapter
 
@@ -312,7 +397,7 @@ def _product_judge_adapter() -> LlmAdapter:
     from payloq_api.services.judge_config import race_judge_settings
 
     name, _instructions, provider = race_judge_settings(get_settings().artifact_dir)
-    return build_product_cloud_adapter(model=name, provider_model=provider)
+    return build_product_cloud_adapter(model=name, provider_model=provider, scenario_id=scenario_id)
 
 
 def _ask_probe(adapter: LlmAdapter, probe_id: str, question: str, summary: dict[str, Any]) -> str:
@@ -646,14 +731,10 @@ def score_model_on_pack(
         row["language_marker"] = answer_flag.marker
         row["language_markers"] = []
     if answer_flag is not None:
-        for score_key in (
-            "parameter_score",
-            "reading_score",
-            "mom_score",
-            "interpretation_score",
-            "fi_quality_score",
-        ):
-            row[score_key] = 0.0
+        # The flag is about the written explanation. The reading and month-change
+        # questions were asked and graded on their own, so they keep their scores.
+        row["interpretation_score"] = 0.0
+        row["fi_quality_score"] = 0.0
     if not fi_applicable(fi_grade):
         # English prompt: Finnish quality does not apply and is not counted.
         row["fi_quality_score"] = None
@@ -728,10 +809,14 @@ def run_model_comparison(
     elif use_judge if use_judge is not None else product_judge_enabled():
         # Same rule as the Scorecards race: the in-app switch plus OPENROUTER_API_KEY.
         # PAYLOQ_CLOUD_BENCH is a command-line bench flag and is not needed here.
-        try:
-            judge_panel_adapters = [(JUDGE_NAME, _product_judge_adapter())]
-        except Exception as exc:  # noqa: BLE001
-            judge_skip = mask_secrets(f"judge {JUDGE_NAME} unavailable: {exc}")
+        sid = judge_scenario_id(pack)
+        if sid is None:
+            judge_skip = NOT_SYNTHETIC_REASON
+        else:
+            try:
+                judge_panel_adapters = [(JUDGE_NAME, _product_judge_adapter(sid))]
+            except Exception as exc:  # noqa: BLE001
+                judge_skip = mask_secrets(f"judge {JUDGE_NAME} unavailable: {exc}")
     elif use_judge is False:
         judge_skip = JUDGE_NOT_CHOSEN_REASON
     else:

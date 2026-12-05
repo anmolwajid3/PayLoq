@@ -579,6 +579,15 @@ _OLLAMA_REPLY_TOKENS = 1536
 _CHARS_PER_TOKEN = 2.5
 
 
+def ollama_max_reply_tokens() -> int:
+    """Longest reply a local model may write (``PAYLOQ_OLLAMA_MAX_REPLY_TOKENS``)."""
+    try:
+        value = int(os.environ.get("PAYLOQ_OLLAMA_MAX_REPLY_TOKENS", str(_OLLAMA_REPLY_TOKENS)))
+    except ValueError:
+        value = _OLLAMA_REPLY_TOKENS
+    return max(256, value)
+
+
 def ollama_num_ctx(*texts: str | None) -> int:
     """A context window that holds the whole prompt and the reply.
 
@@ -748,6 +757,8 @@ class OllamaAdapter(LlmAdapter):
         options: dict[str, Any] = {
             "temperature": 0,
             "num_ctx": ollama_num_ctx(system, content),
+            # A model that never stops writing would otherwise run to the timeout.
+            "num_predict": ollama_max_reply_tokens(),
         }
         if seed is not None:
             options["seed"] = int(seed)

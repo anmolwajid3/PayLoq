@@ -70,6 +70,10 @@ CLOUD_USD_PER_MTOK_INPUT = 3.0
 CLOUD_USD_PER_MTOK_OUTPUT = 15.0
 CLOUD_USD_TO_EUR = 0.92
 
+# A pack the generator built from a written description: every figure is made up
+# by code (meta.fictional), so it is synthetic like the presets.
+GENERATED_PACK_ID = "generated_pack"
+
 # Ready-made presets, generator harness fixtures, and in-repo bench extras.
 # A test checks this set covers every preset directory and harness fixture id.
 SYNTHETIC_SCENARIO_IDS = frozenset(
@@ -91,6 +95,7 @@ SYNTHETIC_SCENARIO_IDS = frozenset(
         "months_24",
         "finnish",
         "task1_extra",
+        GENERATED_PACK_ID,
     }
 )
 

@@ -702,15 +702,21 @@ function comparisonSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
   const cmp = run.comparison;
   if (!cmp?.models?.length) return y;
   y = sectionTitle(doc, t("comparison", lang), y);
-  y = bodyText(
-    doc,
-    `${t("packModel", lang)}: ${cmp.pack_model || run.llm_model || "—"}` +
-      (cmp.recommended_model ? ` · ${t("recommended", lang)}: ${cmp.recommended_model}` : ""),
-    y,
-  );
+  const headParts = [
+    run.source !== "preset" ? `${t("packModel", lang)}: ${cmp.pack_model || run.llm_model || "—"}` : "",
+    cmp.recommended_model ? `${t("recommended", lang)}: ${cmp.recommended_model}` : "",
+  ].filter(Boolean);
+  if (headParts.length) y = bodyText(doc, headParts.join(" · "), y);
   const judgeOff = isJudgeOff(cmp.judge_skipped);
+  const judgeFailed = cmp.side_by_side?.status === "failed";
+  const judgeName = cmp.judge_name || cmp.judge_model || "—";
   if (judgeOff) {
-    y = bodyText(doc, `${t("judgeModel", lang)}: ${cmp.judge_name || cmp.judge_model || "—"} – ${t("judgeNotUsed", lang)}`, y);
+    y = bodyText(doc, `${t("judgeModel", lang)}: ${judgeName} – ${t("judgeNotUsed", lang)}`, y);
+  } else if (judgeFailed) {
+    const why =
+      (lang === "fi" ? cmp.side_by_side?.reason_fi : cmp.side_by_side?.reason_en) ||
+      t("sideBySideFailed", lang);
+    y = bodyText(doc, `${t("judgeModel", lang)}: ${judgeName} – ${t("sideBySideSkipped", lang)}: ${why}`, y);
   } else if (cmp.judge_model || cmp.judge_models?.length || cmp.judge_skipped) {
     const judges =
       cmp.judge_models && cmp.judge_models.length > 0

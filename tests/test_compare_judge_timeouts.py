@@ -233,7 +233,7 @@ def test_judge_ticked_at_generate_runs_even_when_the_switch_is_off(monkeypatch) 
     _steady_models(monkeypatch)
     built: list[int] = []
 
-    def fake_judge():
+    def fake_judge(*_args):
         built.append(1)
         raise RuntimeError("no network in tests")
 
@@ -255,7 +255,7 @@ def test_judge_unticked_at_generate_makes_no_call(monkeypatch) -> None:
     inp, pack = _pack()
     _steady_models(monkeypatch)
 
-    def boom():
+    def boom(*_args):
         raise AssertionError("must not build a judge")
 
     monkeypatch.setattr(mc, "product_judge_enabled", lambda: True)
@@ -270,3 +270,47 @@ def test_judge_unticked_at_generate_makes_no_call(monkeypatch) -> None:
     )
     assert payload["side_by_side"]["status"] == "skipped"
     assert "not chosen" in payload["judge_skipped"]
+
+
+def test_the_judge_is_told_the_data_is_made_up_so_it_is_not_refused(monkeypatch) -> None:
+    from payloq_llm.cloud_anthropic import GENERATED_PACK_ID
+
+    _inp, pack = _pack()
+    assert mc.judge_scenario_id(pack) == "good"
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-not-real")
+    adapter = mc._product_judge_adapter(mc.judge_scenario_id(pack))
+    adapter._assert_synthetic(adapter.scenario_id)  # raises when refused
+
+    custom = pack.model_copy(deep=True)
+    custom.input.options.scenario_id = "boutique_hotel"
+    custom.input.meta.scenario = None
+    assert mc.judge_scenario_id(custom) == GENERATED_PACK_ID
+    custom.input.meta.fictional = False
+    assert mc.judge_scenario_id(custom) is None
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        ("judge call failed: HTTP Error 401: Unauthorized", "did not accept the key"),
+        ("judge call failed: HTTP Error 402: Payment Required", "no credit"),
+        ("judge call failed: Cloud reference refuses non-synthetic input", "made-up"),
+        ("judge reply could not be read", "expected format"),
+        ("something new", "could not judge"),
+    ],
+)
+def test_judge_failures_are_explained_in_plain_words(error, expected) -> None:
+    en, fi = mc.judge_failure_text(error)
+    assert expected in en
+    assert fi
+
+
+def test_local_answers_have_a_length_cap(monkeypatch) -> None:
+    from payloq_llm.adapters import ollama_max_reply_tokens
+
+    monkeypatch.delenv("PAYLOQ_OLLAMA_MAX_REPLY_TOKENS", raising=False)
+    assert ollama_max_reply_tokens() == 1536
+    monkeypatch.setenv("PAYLOQ_OLLAMA_MAX_REPLY_TOKENS", "800")
+    assert ollama_max_reply_tokens() == 800
+    monkeypatch.setenv("PAYLOQ_OLLAMA_MAX_REPLY_TOKENS", "nonsense")
+    assert ollama_max_reply_tokens() == 1536

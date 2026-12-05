@@ -302,8 +302,17 @@ def test_one_finnish_word_in_english_is_not_zeroed() -> None:
         expected_language="en",
     )
     assert one is None
+    # A few Finnish terms in an English answer are fine; "EUR" and company
+    # names ("Pakkaus ja Tarvike Oy") never count as Finnish.
+    assert (
+        classify_answer_failure(
+            "The cash balance mentions kassa and liikevaihto, 500 EUR to Kaarna Koneistus Oy.",
+            expected_language="en",
+        )
+        is None
+    )
     two = classify_answer_failure(
-        "The cash balance mentions kassa and liikevaihto.",
+        "Kassa muuttuu, koska liikevaihto ja laskut kasvavat.",
         expected_language="en",
     )
     assert two is not None
@@ -359,7 +368,7 @@ def test_one_finnish_word_in_english_is_not_zeroed() -> None:
     assert kept["parameter_score"] > 0
 
     flagged = score_model_on_pack(
-        adapter=Answerer("The cash balance mentions kassa and liikevaihto."),
+        adapter=Answerer("Kassa muuttuu, koska liikevaihto ja laskut kasvavat."),
         model="candidate",
         description_fi="Monthly revenue 21000 euro.",
         description_en="Monthly revenue 21000 euro.",
@@ -368,13 +377,9 @@ def test_one_finnish_word_in_english_is_not_zeroed() -> None:
         pack_summary=summary,
         language="en",
     )
-    for axis in (
-        "parameter_score",
-        "reading_score",
-        "mom_score",
-        "interpretation_score",
-    ):
-        assert flagged[axis] == 0.0
+    # The written answer is in the wrong language, so the explanation scores 0.
+    # Reading and month-change questions are graded on their own answers.
+    assert flagged["interpretation_score"] == 0.0
     # English question: the Finnish score does not apply at all.
     assert flagged["fi_quality_score"] is None
     assert flagged["flagged_answer_count"] == 1
@@ -394,7 +399,9 @@ def test_one_finnish_word_in_english_is_not_zeroed() -> None:
         language="en",
     )
     assert blank["answer_flag"] == "empty"
-    assert blank["parameter_score"] == 0.0
+    # Parameters were read correctly in their own step; an empty explanation
+    # does not wipe that out.
+    assert blank["parameter_score"] == 1.0
     assert blank["interpretation_score"] == 0.0
     assert blank["flagged_answer_count"] == 1
 

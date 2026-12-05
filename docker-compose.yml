@@ -34,8 +34,11 @@ services:
       PAYLOQ_AUTH_USERNAME: payloq
       PAYLOQ_AUTH_PASSWORD: payloq
       PAYLOQ_OLLAMA_HOST: http://ollama:11434
-      # Mac Docker Desktop CPU: tiny models often need >120s for NL→params.
-      PAYLOQ_OLLAMA_TIMEOUT: "600"
+      # Seconds one question may take. Docker on a Mac runs models on the CPU only,
+      # so 7–9B models can be slow. Override in .env: PAYLOQ_OLLAMA_TIMEOUT=1200
+      PAYLOQ_OLLAMA_TIMEOUT: "${PAYLOQ_OLLAMA_TIMEOUT:-900}"
+      # Longest answer a local model may write, so a rambling model stops in time.
+      PAYLOQ_OLLAMA_MAX_REPLY_TOKENS: "${PAYLOQ_OLLAMA_MAX_REPLY_TOKENS:-1536}"
       # Scorecards live judging reads this process env. Interpolated from
       # the project .env or the shell. Empty and whitespace count as unset.
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
