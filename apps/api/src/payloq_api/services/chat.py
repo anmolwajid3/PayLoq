@@ -36,25 +36,35 @@ class ChatModelChoice(NamedTuple):
 def benchmark_recommendation(
     run: GenerationRun, artifact_dir: Path | None = None
 ) -> str | None:
-    """Chat default: the pack compare winner, else the pinned scenario model."""
-    payload = load_comparison(getattr(run, "artifact_dir", None))
-    name = ""
-    if payload:
-        name = str(payload.get("recommended_model") or "").strip()
-    usable = name and name.lower() not in {"none", "null", "stub"}
-    if usable and not is_judge_model(name) and name != JUDGE_NAME:
-        return name
-    if artifact_dir is None:
-        return None
-    from payloq_api.services.judge_config import pin_for
+    """Chat default (work order: the chat uses the best model).
 
-    summary = run.pack_summary if isinstance(run.pack_summary, dict) else {}
-    options = summary.get("options") if isinstance(summary.get("options"), dict) else {}
-    scenario = str(summary.get("scenario") or options.get("scenario_id") or "").strip()
-    pinned = pin_for(artifact_dir, scenario)
-    if pinned and not is_judge_model(pinned):
-        return pinned
-    return _scorecard_leader(artifact_dir)
+    In order: a model pinned for this scenario by the user; the best model of the
+    benchmark (Scorecards), which compares models on every scenario; the winner of
+    this run's own three-model comparison.
+    """
+
+    def _usable(name: str | None) -> str | None:
+        name = str(name or "").strip()
+        if not name or name.lower() in {"none", "null", "stub"}:
+            return None
+        if is_judge_model(name) or name == JUDGE_NAME:
+            return None
+        return name
+
+    if artifact_dir is not None:
+        from payloq_api.services.judge_config import pin_for
+
+        summary = run.pack_summary if isinstance(run.pack_summary, dict) else {}
+        options = summary.get("options") if isinstance(summary.get("options"), dict) else {}
+        scenario = str(summary.get("scenario") or options.get("scenario_id") or "").strip()
+        pinned = _usable(pin_for(artifact_dir, scenario))
+        if pinned:
+            return pinned
+        leader = _usable(_scorecard_leader(artifact_dir))
+        if leader:
+            return leader
+    payload = load_comparison(getattr(run, "artifact_dir", None))
+    return _usable((payload or {}).get("recommended_model"))
 
 
 def _scorecard_leader(artifact_dir: Path) -> str | None:

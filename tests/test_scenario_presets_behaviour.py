@@ -140,6 +140,24 @@ def test_chat_recommendation_falls_back_to_the_scorecard_leader(
     assert benchmark_recommendation(run, tmp_path) == "leader-model"
 
 
+def test_chat_uses_the_benchmark_best_before_the_run_winner(tmp_path: Path, monkeypatch) -> None:
+    run_dir = tmp_path / "run_1"
+    run_dir.mkdir()
+    (run_dir / "comparison.json").write_text(
+        json.dumps({"recommended_model": "run-winner"}), encoding="utf-8"
+    )
+    run = SimpleNamespace(artifact_dir=str(run_dir), pack_summary={"scenario": "good"})
+    # No benchmark yet: the run's own comparison decides.
+    assert benchmark_recommendation(run, tmp_path) == "run-winner"
+    board = tmp_path / "scorecards" / "board.json"
+    board.parent.mkdir(parents=True)
+    board.write_text(json.dumps({"rows": [{"model": "leader-model"}]}), encoding="utf-8")
+    monkeypatch.setattr(
+        "payloq_benchmark.ranking.select_top_ranked", lambda rows, **_: [{"model": "leader-model"}]
+    )
+    assert benchmark_recommendation(run, tmp_path) == "leader-model"
+
+
 @pytest.mark.parametrize("name", PRESETS)
 @pytest.mark.parametrize("seed", [1, 42, 99])
 def test_presets_have_no_warnings(name: str, seed: int) -> None:
