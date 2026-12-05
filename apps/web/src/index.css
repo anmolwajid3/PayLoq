@@ -2689,3 +2689,30 @@ textarea {
   margin: 0.4rem 0;
   padding-left: 1.4rem;
 }
+
+.page-intro {
+  border: 1px solid var(--border, #d8dde6);
+  border-left: 4px solid var(--accent, #2f6fde);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin: 0.5rem 0 1rem;
+  background: var(--panel-soft, rgba(47, 111, 222, 0.05));
+}
+.page-intro p {
+  margin: 0.35rem 0 0;
+}
+.column-help {
+  margin-top: 0.75rem;
+}
+.column-help ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.2rem;
+}
+.column-help li {
+  margin-bottom: 0.3rem;
+}
+.compare-failure {
+  color: var(--danger, #b42318);
+  max-width: 22rem;
+  white-space: normal;
+}

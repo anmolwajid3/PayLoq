@@ -165,7 +165,13 @@ def test_bench_stub(tmp_path: Path) -> None:
     assert (tmp_path / "bench" / "results.json").exists()
     scenario_runs = [r for r in result.runs if not str(r.scenario_id).startswith("task1_extra")]
     assert len(scenario_runs) == 2
-    assert all(r.parameter_score is not None for r in scenario_runs)
+    # None = "not scored": the description states no figures to check.
+    for r in scenario_runs:
+        stated = (r.detail or {}).get("parameter_binary", {}).get("notes")
+        if stated == "no stated fields to score":
+            assert r.parameter_score is None
+        else:
+            assert r.parameter_score is not None
     assert all(r.reading_score is not None for r in scenario_runs)
     assert all(r.interpretation_score is not None for r in scenario_runs)
     assert all(r.fi_quality_score is not None for r in scenario_runs)

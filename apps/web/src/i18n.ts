@@ -673,7 +673,7 @@ const dict = {
   },
   chatPickModel: { fi: "Vastaava malli", en: "Answering model" },
   chatUseRecommendation: { fi: "Suositus", en: "Recommendation" },
-  noModelUsed: { fi: "ei kielimallia", en: "no language model" },
+  noModelUsed: { fi: "kielimallia ei tarvittu", en: "no language model needed" },
   validationNotes: { fi: "Huomiot", en: "Notes" },
   severityInfo: { fi: "huomio", en: "note" },
   chatQuestionsCount: { fi: "kysymystä", en: "questions" },
@@ -768,6 +768,62 @@ const dict = {
   scenarioPdfNoRun: {
     fi: "Generoi paketti ensin — PDF tehdään viimeisimmästä ajosta.",
     en: "Generate a pack first — the PDF is made from the latest run.",
+  },
+  notScored: { fi: "ei arvioitu", en: "not scored" },
+  sourcePreset: { fi: "Valmis skenaario", en: "Ready-made scenario" },
+  sourceFromText: { fi: "Kirjoitettu kuvaus", en: "Written description" },
+  sourceOther: { fi: "Muu lähde", en: "Other source" },
+  noModelNeeded: {
+    fi: "kielimallia ei tarvittu (luvut tulevat valmiista asetuksista)",
+    en: "no language model needed (figures come from the stored settings)",
+  },
+  failureReason: { fi: "Miksi pisteet puuttuvat", en: "Why the scores are missing" },
+  columnsExplained: { fi: "Mitä sarakkeet tarkoittavat?", en: "What do the columns mean?" },
+  helpParam: {
+    fi: "Param: osuus kuvauksessa mainituista luvuista (esim. myynti, palkat), jotka malli poimi oikein. 'ei arvioitu', jos kuvauksessa ei ole lukuja – silloin sarake jätetään pois kokonaispisteistä.",
+    en: "Param: share of the figures stated in the description (e.g. sales, salaries) that the model picked up correctly. 'not scored' when the description states no figures – the column is then left out of the overall score.",
+  },
+  helpRead: {
+    fi: "Luku: osuus lukukysymyksistä, joihin malli vastasi oikein (kassa kauden lopussa, viimeisen kuukauden myynti, ensimmäinen negatiivinen ennusteviikko). 1 = kaikki oikein, 0 = ei yhtään oikein.",
+    en: "Read: share of the reading questions the model answered right (cash at period end, last month's sales, first week the forecast goes negative). 1 = all right, 0 = none right.",
+  },
+  helpMom: {
+    fi: "Kuukausimuutokset: ei keskiarvo kaikista kuukausista. Malli vertaa viimeistä kuukautta edelliseen (myynti, kulut, tulos, kassa, saatavat) ja nimeää kuukauden, jolloin myynti muuttui eniten, sekä suunnan. Pisteet ovat näiden kysymysten keskiarvo.",
+    en: "Month changes: not an average over all months. The model compares the last month with the one before (sales, costs, result, cash, receivables) and names the month with the biggest sales change and its direction. The score is the average of these questions.",
+  },
+  helpInterp: {
+    fi: "Tulkinta: koodin tarkistus mallin selityksestä – käyttääkö se vain annettuja lukuja ja keksiikö se syitä.",
+    en: "Interp: code check of the model's explanation – does it use only the given figures, and does it invent causes.",
+  },
+  helpJudge: {
+    fi: "Tuomari: Claude lukee kaikki vastaukset rinnakkain ilman mallien nimiä ja pisteyttää ne. Näkyy vain, kun live-tuomarointi on päällä.",
+    en: "Judge: Claude reads all answers side by side without model names and scores them. Shown only when live judging is on.",
+  },
+  helpFi: {
+    fi: "FI: kuinka hyvää kieli on (korkea / keski / matala).",
+    en: "FI: how good the language is (high / mid / low).",
+  },
+  helpComposite: {
+    fi: "Kokonaispisteet: Param 25 %, Luku 25 %, Kuukausimuutokset 15 %, Tulkinta 25 %, FI 10 %.",
+    en: "Overall: Param 25%, Read 25%, Month changes 15%, Interp 25%, FI 10%.",
+  },
+  scorecardsWhatTitle: { fi: "Mihin tätä sivua käytetään?", en: "What is this page for?" },
+  scorecardsWhat: {
+    fi: "Tällä sivulla valitaan, mitkä kielimallit kannattaa ottaa käyttöön. Jokainen asennettu malli vastaa samoihin kysymyksiin kaikista valmiista skenaarioista, ja koodi tarkistaa vastaukset. Taulukko järjestää mallit pisteiden ja nopeuden mukaan. Paras malli kustakin ryhmästä (pieni, keskikokoinen, talousmalli) valitaan vertailuun, kun generoit uuden datan. Kustannusasetuksista näet, mitä yksi ajo maksaa.",
+    en: "Use this page to decide which language models are worth using. Every installed model answers the same questions about all ready-made scenarios, and code checks the answers. The table ranks the models by score and speed. The best model in each group (small, mid-size, finance) is the one compared when you generate new data. Cost settings show what one run costs.",
+  },
+  scorecardsHowTo: {
+    fi: "Näin käytät: 1) Paina ”Aja vertailu”. 2) Katso ylimmät rivit – suurin kokonaispiste voittaa. 3) Tarkista muutama vastaus Pistokoe-sivulla ennen kuin luotat suositukseen.",
+    en: "How to use it: 1) Press “Run comparison”. 2) Look at the top rows – the highest overall score wins. 3) Check a few answers on the Spot-check page before you trust the recommendation.",
+  },
+  spotcheckWhatTitle: { fi: "Mihin tätä sivua käytetään?", en: "What is this page for?" },
+  spotcheckWhat: {
+    fi: "Koodi ja tuomari pisteyttävät vastaukset automaattisesti, mutta ihmisen pitää varmistaa, että pisteet ovat järkeviä. Tällä sivulla luet pienen otoksen mallien vastauksista ja merkitset, oliko vastaus oikein ja ymmärrettävä. Kun tarpeeksi monta vastausta on tarkistettu ja olet samaa mieltä pisteiden kanssa, tulostaulun suositukseen voi luottaa.",
+    en: "Code and the judge score the answers automatically, but a person must confirm the scores make sense. On this page you read a small sample of the models' answers and mark whether each was right and easy to understand. Once enough answers are checked and you agree with the scores, the Scorecards recommendation can be trusted.",
+  },
+  spotcheckHowTo: {
+    fi: "Näin käytät: 1) Kirjoita nimesi. 2) Lue jokainen vastaus ja valitse samaa mieltä / eri mieltä. 3) Paina ”Lähetä pistokoe”. Tuomarin pisteet näkyvät vasta lähetyksen jälkeen, jotta ne eivät ohjaa arviotasi.",
+    en: "How to use it: 1) Enter your name. 2) Read each answer and choose agree / disagree. 3) Press “Submit spot-check”. The judge's scores appear only after you submit, so they don't steer your view.",
   },
 } as const;
 

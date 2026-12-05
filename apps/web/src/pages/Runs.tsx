@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
 import type { Run, Scenario } from "../api";
 import { useAuth } from "../auth";
+import { sourceLabel } from "../lib/runSource";
 import { IconDataset, IconPdf, IconRefresh, IconStatus, IconTrash } from "../components/icons";
 import { fmtEur } from "../lib/format";
 import { formatLlmLabel } from "../lib/llmLabel";
@@ -256,8 +257,8 @@ export function RunsPage() {
           aria-label={t("source", lang)}
         >
           <option value="all">{t("filterAll", lang)}</option>
-          <option value="from_text">from_text</option>
-          <option value="preset">preset</option>
+          <option value="from_text">{sourceLabel("from_text", lang)}</option>
+          <option value="preset">{sourceLabel("preset", lang)}</option>
         </select>
         <input
           className="list-filter"
@@ -327,7 +328,7 @@ export function RunsPage() {
                       <code>{scenario}</code>
                     </td>
                     <td>
-                      <code>{r.source}</code>
+                      {sourceLabel(r.source, lang)}
                     </td>
                     <td>
                       <span

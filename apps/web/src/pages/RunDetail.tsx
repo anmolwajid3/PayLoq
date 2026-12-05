@@ -11,7 +11,8 @@ import { changeLabel, formatChangeValue } from "../lib/runChanges";
 import { fmtEur } from "../lib/format";
 import { resolveFieldSummary } from "../lib/fieldSummary";
 import { formatLlmLabel } from "../lib/llmLabel";
-import { t } from "../i18n";
+import { sourceLabel } from "../lib/runSource";
+import { t, type Lang } from "../i18n";
 
 function normText(s: string | null | undefined): string {
   return (s || "").trim().replace(/\s+/g, " ");
@@ -20,6 +21,30 @@ function normText(s: string | null | undefined): string {
 function fmtScore(n: number | null | undefined): string {
   if (n == null || Number.isNaN(n)) return "—";
   return n.toFixed(2);
+}
+
+const COLUMN_HELP = [
+  "helpParam",
+  "helpRead",
+  "helpMom",
+  "helpInterp",
+  "helpJudge",
+  "helpFi",
+  "helpComposite",
+] as const;
+
+/** Plain explanation of the comparison columns, folded away by default. */
+function ColumnHelp({ lang }: { lang: Lang }) {
+  return (
+    <details className="column-help">
+      <summary>{t("columnsExplained", lang)}</summary>
+      <ul>
+        {COLUMN_HELP.map((key) => (
+          <li key={key}>{t(key, lang)}</li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
 export function RunDetailPage() {
@@ -128,8 +153,10 @@ export function RunDetailPage() {
               <div>
                 <h1>Run #{run.id}</h1>
                 <p>
-                  {run.source}
-                  {llmLabel ? ` · LLM ${llmLabel}` : ` · ${t("noModelUsed", lang)}`}
+                  {sourceLabel(run.source, lang)}
+                  {llmLabel
+                    ? ` · LLM: ${llmLabel}`
+                    : ` · ${t(run.source === "preset" ? "noModelNeeded" : "noModelUsed", lang)}`}
                   {run.llm_fallback_note ? ` (${run.llm_fallback_note})` : ""}
                 </p>
               </div>
@@ -298,11 +325,21 @@ export function RunDetailPage() {
                       <tr>
                         <th>{t("ollamaModel", lang)}</th>
                         <th className="num">{t("colRank", lang)}</th>
-                        <th className="num">{t("colParam", lang)}</th>
-                        <th className="num">{t("colRead", lang)}</th>
-                        <th className="num">{t("colMom", lang)}</th>
-                        <th className="num">{t("colInterp", lang)}</th>
-                        <th className="num">{t("colJudgeMean", lang)}</th>
+                        <th className="num" title={t("helpParam", lang)}>
+                          {t("colParam", lang)}
+                        </th>
+                        <th className="num" title={t("helpRead", lang)}>
+                          {t("colRead", lang)}
+                        </th>
+                        <th className="num" title={t("helpMom", lang)}>
+                          {t("colMom", lang)}
+                        </th>
+                        <th className="num" title={t("helpInterp", lang)}>
+                          {t("colInterp", lang)}
+                        </th>
+                        <th className="num" title={t("helpJudge", lang)}>
+                          {t("colJudgeMean", lang)}
+                        </th>
                         {(run.comparison.judge_models || []).map((j) => (
                           <th key={j} className="num">
                             {j}
@@ -323,6 +360,8 @@ export function RunDetailPage() {
                         );
                         const colSpan = 9 + judgeCols.length;
                         const slotLabel = lang === "fi" ? row.slot_label_fi : row.slot_label_en;
+                        const failureText =
+                          lang === "fi" ? row.failure_reason_fi : row.failure_reason_en;
                         return (
                           <Fragment key={row.model}>
                             <tr className={isRec ? "row-recommended" : undefined}>
@@ -335,9 +374,16 @@ export function RunDetailPage() {
                                   <span className="pill-timeout">{t("timeoutMarked", lang)}</span>
                                 )}
                                 {slotLabel && <div className="muted small">{slotLabel}</div>}
+                                {failureText && (
+                                  <div className="compare-failure small">{failureText}</div>
+                                )}
                               </td>
                               <td className="num">{row.side_by_side_rank ?? "—"}</td>
-                              <td className="num">{fmtScore(row.parameter_score)}</td>
+                              <td className="num">
+                                {row.parameter_score == null && !row.timeout && row.status !== "failed"
+                                  ? t("notScored", lang)
+                                  : fmtScore(row.parameter_score)}
+                              </td>
                               <td className="num">{fmtScore(row.reading_score)}</td>
                               <td className="num">{fmtScore(row.mom_score)}</td>
                               <td className="num">{fmtScore(row.interpretation_score)}</td>
@@ -408,6 +454,7 @@ export function RunDetailPage() {
                     </tbody>
                   </table>
                 </div>
+                <ColumnHelp lang={lang} />
               </div>
             )}
 

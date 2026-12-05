@@ -136,6 +136,9 @@ export type ModelComparisonRow = {
   slot?: string;
   slot_label_en?: string;
   slot_label_fi?: string;
+  /** Plain reason a model has no scores (timed out, server error, empty answer). */
+  failure_reason_en?: string;
+  failure_reason_fi?: string;
 };
 
 export type SideBySide = {

@@ -30,6 +30,7 @@ from payloq_benchmark.graders import (
     grade_parameters,
     grade_parameters_binary,
     grade_probes,
+    parameter_score_or_none,
 )
 
 SLOW_ANSWER_MS = 120_000.0
@@ -405,7 +406,7 @@ def _run_one(
         detail["answer_flag"] = "timed_out"
         detail["language_marker"] = None
 
-    parameter_score = coerce_score(param_binary.score)
+    parameter_score = parameter_score_or_none(param_binary)
     reading_out = coerce_score(reading_score)
     mom_out = coerce_score(mom_score)
     interpretation_out = coerce_score(interp_grade.score)
@@ -696,7 +697,7 @@ def run_benchmark(
                         status="ok",
                         latency_ms=whole_milliseconds(latency),
                         hardware=hardware.short(),
-                        parameter_score=binary.score,
+                        parameter_score=parameter_score_or_none(binary),
                         notes=extra_notes,
                         detail=detail,
                     )

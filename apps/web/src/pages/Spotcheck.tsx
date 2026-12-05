@@ -166,6 +166,11 @@ export function SpotcheckPage() {
   return (
     <section className="panel">
       <h1>{t("spotcheck", lang)}</h1>
+      <div className="page-intro">
+        <strong>{t("spotcheckWhatTitle", lang)}</strong>
+        <p>{t("spotcheckWhat", lang)}</p>
+        <p>{t("spotcheckHowTo", lang)}</p>
+      </div>
       <p className="muted">{t("spotcheckHint", lang)}</p>
       {error && <div className="error-banner">{error}</div>}
       {sheet && (

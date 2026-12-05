@@ -88,7 +88,8 @@ def test_score_stub_on_preset_pack(tmp_path: Path) -> None:
     )
     # The preset text does not state the numeric parameter fields.
     assert row["parameter_field_scores"] == {}
-    assert row["parameter_score"] == pytest.approx(0.0)
+    # Nothing to check, so the parameter score is "not scored" (None), not 0.
+    assert row["parameter_score"] is None
     assert row["reading_score"] == pytest.approx(1.0)
     assert row["mom_score"] == pytest.approx(1.0)
     assert row["interpretation_score"] == pytest.approx(1.0)

@@ -9,12 +9,14 @@ from typing import Any
 
 from payloq_benchmark.graders import (
     DEFAULT_PROBES,
+    NO_STATED_FIELDS,
     classify_answer_failure,
     coerce_score,
     grade_fi_quality,
     grade_interpretation,
     grade_parameters_binary,
     grade_probes,
+    parameter_score_or_none,
 )
 from payloq_benchmark.judge import (
     cap_axes_for_ungrounded_figure,
@@ -33,7 +35,6 @@ from payloq_llm.adapters import LlmAdapter, get_adapter, list_ollama_models
 from payloq_llm.answer_checker import answer_for_display, attach_week_tables, figures_for_answer
 from payloq_llm.cloud_anthropic import (
     CLOUD_REFERENCE_MODEL,
-    build_cloud_adapter,
     mask_secrets,
 )
 from payloq_llm.defaults import (
@@ -138,6 +139,7 @@ def resolve_compare_models(
         return []
 
     names = {str(m.get("name") or "") for m in payload.get("models") or []}
+
     # Also accept bare name matching name:latest
     def _present(tag: str) -> bool:
         if tag in names:
@@ -286,21 +288,120 @@ def _apply_side_by_side(
     }
 
 
+def _effective_timeout(timeout_s: float | None) -> float | None:
+    try:
+        from payloq_llm.defaults import resolve_ollama_timeout_s
+
+        return float(resolve_ollama_timeout_s(timeout_s))
+    except Exception:  # noqa: BLE001
+        return timeout_s
+
+
+def _product_judge_adapter() -> LlmAdapter:
+    """The judge picked on the Scorecards page, called through OpenRouter."""
+    from payloq_llm.cloud_anthropic import build_product_cloud_adapter
+
+    from payloq_api.config import get_settings
+    from payloq_api.services.judge_config import race_judge_settings
+
+    name, _instructions, provider = race_judge_settings(get_settings().artifact_dir)
+    return build_product_cloud_adapter(model=name, provider_model=provider)
+
+
 def _ask_probe(adapter: LlmAdapter, probe_id: str, question: str, summary: dict[str, Any]) -> str:
     if hasattr(adapter, "answer_numeric_probe"):
         return adapter.answer_numeric_probe(probe_id, question, summary)  # type: ignore[attr-defined]
     return adapter.interpret_figures(question, summary)
 
 
+COMPOSITE_WEIGHTS: dict[str, float] = {
+    "parameter_score": 0.25,
+    "reading_score": 0.25,
+    "mom_score": 0.15,
+    "interpretation_score": 0.25,
+    "fi_quality_score": 0.10,
+}
+
+
 def _composite(row: dict[str, Any]) -> float:
-    parts = [
-        float(row.get("parameter_score") or 0.0) * 0.25,
-        float(row.get("reading_score") or 0.0) * 0.25,
-        float(row.get("mom_score") or 0.0) * 0.15,
-        float(row.get("interpretation_score") or 0.0) * 0.25,
-        float(row.get("fi_quality_score") or 0.0) * 0.10,
-    ]
-    return round(sum(parts), 4)
+    """Weighted overall score.
+
+    The parameter score is left out when it was not scored (None: the description
+    stated no figures) and the other weights are scaled up to fill its share.
+    Other missing scores count as 0.
+    """
+    total = 0.0
+    weight_sum = 0.0
+    for field, weight in COMPOSITE_WEIGHTS.items():
+        value = row.get(field)
+        if value is None and field == "parameter_score":
+            continue
+        total += float(value or 0.0) * weight
+        weight_sum += weight
+    return round(total / weight_sum, 4) if weight_sum else 0.0
+
+
+def _stop_kind(exc: BaseException) -> str | None:
+    """'timeout' or 'server' when asking the same model again is pointless."""
+    text = str(exc)
+    if isinstance(exc, TimeoutError) or is_timeout_text(text):
+        return "timeout"
+    if "unavailable" in text.lower() or "connection refused" in text.lower():
+        return "server"
+    return None
+
+
+def failure_reason(
+    row: dict[str, Any], *, timeout_s: float | None = None
+) -> tuple[str, str] | None:
+    """A plain-language reason why a model's scores are empty, in English and Finnish."""
+    stop = row.get("_stop_kind")
+    if row.get("timeout") or stop == "timeout":
+        if timeout_s:
+            secs = round(float(timeout_s))
+            return (
+                (
+                    f"The model did not answer within {secs} seconds, so it was stopped "
+                    "and its remaining questions were skipped."
+                ),
+                (
+                    f"Malli ei vastannut {secs} sekunnissa, joten se pysäytettiin eikä "
+                    "sille esitetty loppuja kysymyksiä."
+                ),
+            )
+        return (
+            (
+                "The model did not answer in time, so it was stopped and its remaining "
+                "questions were skipped."
+            ),
+            (
+                "Malli ei vastannut ajoissa, joten se pysäytettiin eikä sille esitetty "
+                "loppuja kysymyksiä."
+            ),
+        )
+    if stop == "server":
+        return (
+            (
+                "The model server could not run this model (it may not be installed or "
+                "may not fit in memory)."
+            ),
+            (
+                "Mallipalvelin ei pystynyt ajamaan tätä mallia (se ei ehkä ole asennettu "
+                "tai ei mahdu muistiin)."
+            ),
+        )
+    flag = row.get("answer_flag")
+    if flag == "empty":
+        return (
+            "The model returned an empty answer.",
+            "Malli palautti tyhjän vastauksen.",
+        )
+    if flag == "wrong_language":
+        return (
+            "The model answered in the wrong language.",
+            "Malli vastasi väärällä kielellä.",
+        )
+    return None
 
 
 def score_model_on_pack(
@@ -321,29 +422,35 @@ def score_model_on_pack(
     notes: list[str] = []
     t0 = time.perf_counter()
     predicted: dict[str, Any] = {}
+    # After a timeout or a server error the model is not asked again: each further
+    # call would only wait for the same limit and the run would take far longer.
+    stopped: str | None = None
     try:
         predicted = adapter.extract_parameters(description_fi, description_en, options)
     except Exception as exc:  # noqa: BLE001
         notes.append(f"param extract failed: {exc}")
         predicted = {}
+        stopped = _stop_kind(exc)
 
     description = " ".join(
         part.strip()
         for part in (description_fi or "", description_en or "")
         if part and part.strip()
     )
-    param_grade = grade_parameters_binary(
-        predicted, parameter_key, description=description or None
-    )
+    param_grade = grade_parameters_binary(predicted, parameter_key, description=description or None)
 
     answers: dict[str, str] = {}
     for probe in DEFAULT_PROBES:
         q = probe.question_fi if language == "fi" else probe.question_en
+        if stopped:
+            answers[probe.id] = ""
+            continue
         try:
             answers[probe.id] = _ask_probe(adapter, probe.id, q, pack_summary)
         except Exception as exc:  # noqa: BLE001
             answers[probe.id] = ""
             notes.append(f"probe {probe.id} failed: {exc}")
+            stopped = _stop_kind(exc)
 
     probe_grade = grade_probes(answers, pack_summary)
     reading = float(probe_grade.per_field.get("_reading", probe_grade.score))
@@ -352,10 +459,14 @@ def score_model_on_pack(
     question = INTERPRET_QUESTION_FI if language == "fi" else INTERPRET_QUESTION_EN
     shown_figures = figures_for_answer(pack_summary, question)
     interpretation = ""
-    try:
-        interpretation = adapter.interpret_figures(question, shown_figures)
-    except Exception as exc:  # noqa: BLE001
-        notes.append(f"interpret failed: {exc}")
+    if stopped:
+        notes.append(f"remaining questions skipped after {stopped}")
+    else:
+        try:
+            interpretation = adapter.interpret_figures(question, shown_figures)
+        except Exception as exc:  # noqa: BLE001
+            notes.append(f"interpret failed: {exc}")
+            stopped = _stop_kind(exc)
 
     interp_grade = grade_interpretation(interpretation, pack_summary, language=language)
     fi_grade = grade_fi_quality(interpretation, expected_language=language)
@@ -370,7 +481,9 @@ def score_model_on_pack(
 
     wrong_params = [k for k, v in (param_grade.per_field or {}).items() if float(v) < 0.5]
     score_why: list[str] = []
-    if param_grade.notes:
+    if param_grade.notes == NO_STATED_FIELDS:
+        score_why.append("parameters: not scored (the description states no figures to check)")
+    elif param_grade.notes:
         score_why.append(f"params: {param_grade.notes}")
     elif wrong_params:
         score_why.append("params wrong: " + ", ".join(wrong_params[:8]))
@@ -413,23 +526,16 @@ def score_model_on_pack(
                     continue
                 j_score = jg.score
                 j_notes = jg.notes or ""
-                j_axes = {
-                    k: float(v)
-                    for k, v in (jg.per_field or {}).items()
-                    if k != "failed"
-                }
+                j_axes = {k: float(v) for k, v in (jg.per_field or {}).items() if k != "failed"}
                 j_axes, cap_hit = cap_axes_for_ungrounded_figure(
                     interpretation, pack_summary, j_axes
                 )
                 if cap_hit:
                     answer_cap = True
-                if (
-                    cap_hit or "ungrounded" in (interp_grade.notes or "")
-                ) and j_score is not None:
+                if (cap_hit or "ungrounded" in (interp_grade.notes or "")) and j_score is not None:
                     j_score = min(float(j_score), 0.45)
                     j_notes = (
-                        (j_notes + "; ").lstrip("; ")
-                        + "capped: code found ungrounded amounts"
+                        (j_notes + "; ").lstrip("; ") + "capped: code found ungrounded amounts"
                     ).strip("; ")
                 panel_rows.append(
                     {
@@ -482,9 +588,7 @@ def score_model_on_pack(
         "reading_score": reading,
         "mom_score": mom,
         "interpretation_score": interp_grade.score,
-        "interpretation_axes": {
-            k: float(v) for k, v in (interp_grade.per_field or {}).items()
-        },
+        "interpretation_axes": {k: float(v) for k, v in (interp_grade.per_field or {}).items()},
         "fi_quality_score": fi_grade.score,
         "fi_band": fi_band_label(fi_grade.score),
         "latency_ms": whole_milliseconds(latency_ms),
@@ -521,6 +625,7 @@ def score_model_on_pack(
         "fi_quality_score",
     ):
         row[score_key] = coerce_score(row.get(score_key))
+    row["parameter_score"] = parameter_score_or_none(param_grade)
     model_notes = [part for part in notes if not str(part).startswith("judge ")]
     timed_out = any(is_timeout_text(part) for part in model_notes)
     if timed_out and answer_flag is None:
@@ -541,9 +646,12 @@ def score_model_on_pack(
             "fi_quality_score",
         ):
             row[score_key] = 0.0
-    row["status"] = "timeout" if timed_out else "ok"
+    if stopped == "server" and not timed_out:
+        row["excluded_from_ranking"] = True
+    row["_stop_kind"] = stopped
+    row["status"] = "timeout" if timed_out else ("failed" if stopped else "ok")
     row["timeout"] = timed_out
-    row["excluded_from_ranking"] = timed_out
+    row["excluded_from_ranking"] = timed_out or bool(row.get("excluded_from_ranking"))
     if timed_out and "timeout" not in row["notes"]:
         row["notes"] = (row["notes"] + "; timeout").strip("; ")
     row["composite_score"] = _composite(row)
@@ -597,10 +705,10 @@ def run_model_comparison(
     if judge_adapter is not None:
         judge_panel_adapters = [(JUDGE_NAME, judge_adapter)]
     elif product_judge_enabled():
+        # Same rule as the Scorecards race: the in-app switch plus OPENROUTER_API_KEY.
+        # PAYLOQ_CLOUD_BENCH is a command-line bench flag and is not needed here.
         try:
-            judge_panel_adapters = [
-                (JUDGE_NAME, build_cloud_adapter(model=JUDGE_NAME))
-            ]
+            judge_panel_adapters = [(JUDGE_NAME, _product_judge_adapter())]
         except Exception as exc:  # noqa: BLE001
             judge_skip = mask_secrets(f"judge {JUDGE_NAME} unavailable: {exc}")
     else:
@@ -624,6 +732,8 @@ def run_model_comparison(
                 model=tag,
                 host=host or DEFAULT_OLLAMA_HOST,
                 timeout_s=timeout_s,
+                # One try per question: a retry after a timeout doubles the wait.
+                http_timeout_retries=0,
             )
             rows.append(
                 score_model_on_pack(
@@ -678,8 +788,12 @@ def run_model_comparison(
     )
     slots = {str(item.get("model")): item for item in lineup or []}
     for row in rows:
+        reason = failure_reason(row, timeout_s=_effective_timeout(timeout_s))
+        if reason:
+            row["failure_reason_en"], row["failure_reason_fi"] = reason
         row.pop("_interpretation_raw", None)
         row.pop("_question", None)
+        row.pop("_stop_kind", None)
         slot = slots.get(str(row.get("model")))
         if slot:
             row["slot"] = slot.get("slot")
@@ -734,7 +848,7 @@ def run_model_comparison(
             "set. It reads all answers side by side, without model names, and ranks them "
             "against each other. Failed judges score 0 and are left out of the average; the failed "
             "count is reported. Timeouts are marked and left out of the ranking. "
-            "The judge stays off unless the cloud bench flag and a key are set."
+            "The judge runs when live judging is switched on and the OpenRouter key is set."
         ),
         "judge_skipped": judge_skip,
         "side_by_side": side_by_side,

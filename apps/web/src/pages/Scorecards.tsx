@@ -224,6 +224,11 @@ export function ScorecardsPage() {
   return (
     <section className="panel">
       <h1>{t("scorecards", lang)}</h1>
+      <div className="page-intro">
+        <strong>{t("scorecardsWhatTitle", lang)}</strong>
+        <p>{t("scorecardsWhat", lang)}</p>
+        <p>{t("scorecardsHowTo", lang)}</p>
+      </div>
       <p className="muted">{t("scorecardsHint", lang)}</p>
       {error && <div className="error-banner">{error}</div>}
       {board && (

@@ -143,6 +143,20 @@ def parse_unified_number(raw: str | None) -> float | None:
         return None
 
 
+NO_STATED_FIELDS = "no stated fields to score"
+
+
+def parameter_score_or_none(grade: GradeDetail) -> float | None:
+    """The parameter score, or None when the description stated no figures to check.
+
+    A description without stated figures gives the model nothing to read back, so
+    the result is "not scored" rather than 0 and is left out of the overall score.
+    """
+    if grade.notes == NO_STATED_FIELDS:
+        return None
+    return coerce_score(grade.score)
+
+
 def coerce_score(value: Any) -> float:
     """Empty, failed, or unreadable scores are 0. Readable scores stay in 0..1."""
     if isinstance(value, str):
@@ -282,7 +296,7 @@ def grade_parameters(
 
     overall = sum(scores) / len(scores) if scores else 0.0
     if stated is not None and not scores:
-        notes = "no stated fields to score"
+        notes = NO_STATED_FIELDS
     elif stated is not None:
         notes = f"{len(scores)} stated fields graded (tol={tol})"
     else:

@@ -9,6 +9,7 @@ import { resolveFieldSummary } from "./fieldSummary";
 import { issueExplanation, issueTitle } from "./issueText";
 import { changeLabel, formatChangeValue } from "./runChanges";
 import { formatLlmLabel } from "./llmLabel";
+import { sourceLabel } from "./runSource";
 
 export type RGB = [number, number, number];
 type Series = { label: string; values: number[]; color: RGB };
@@ -82,7 +83,7 @@ export const C = {
 
 /** Labels used only in the PDF. */
 export const L = {
-  noModel: { fi: "ei kielimallia", en: "no language model" },
+  noModel: { fi: "kielimallia ei tarvittu", en: "no language model needed" },
   createdBy: { fi: "Lähde", en: "Source" },
   seed: { fi: "siemen", en: "seed" },
   checksPass: { fi: "Tarkistukset OK", en: "Checks pass" },
@@ -769,7 +770,9 @@ function comparisonSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
     body: cmp.models.map((row) => [
       row.model === cmp.recommended_model ? `${row.model} *` : row.model,
       row.side_by_side_rank != null ? String(row.side_by_side_rank) : "—",
-      f(row.parameter_score),
+      row.parameter_score == null && !row.timeout && row.status !== "failed"
+        ? t("notScored", lang)
+        : f(row.parameter_score),
       f(row.reading_score),
       f(row.mom_score),
       f(row.interpretation_score),
@@ -780,7 +783,25 @@ function comparisonSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
     styles: { ...TABLE_BASE.styles, fontSize: 7 },
   });
   y = afterTable(doc, y, 4);
+  y = subTitle(doc, t("columnsExplained", lang), y);
+  for (const key of [
+    "helpParam",
+    "helpRead",
+    "helpMom",
+    "helpInterp",
+    "helpJudge",
+    "helpFi",
+    "helpComposite",
+  ] as const) {
+    y = bodyText(doc, t(key, lang), y);
+  }
   for (const row of cmp.models) {
+    const failure = lang === "fi" ? row.failure_reason_fi : row.failure_reason_en;
+    if (failure) {
+      y = subTitle(doc, `${t("modelDetail", lang)}: ${row.model}`, y);
+      y = bodyText(doc, `${t("failureReason", lang)}: ${failure}`, y);
+      continue;
+    }
     if (!row.score_rationale && !row.judge_notes && !row.interpretation_answer && !row.judge_axes) {
       continue;
     }
@@ -1170,7 +1191,7 @@ export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF 
     title: `${t("exportPdfTitle", lang)} #${run.id}`,
     subtitle: scenarioName,
     meta: [
-      `${l("createdBy", lang)}: ${run.source}`,
+      `${l("createdBy", lang)}: ${sourceLabel(run.source, lang)}`,
       `LLM: ${modelText}`,
       formatWhen(run.created_at, lang),
       `${l("seed", lang)} ${run.seed}`,

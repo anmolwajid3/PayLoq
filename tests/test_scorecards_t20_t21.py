@@ -295,7 +295,7 @@ def _assert_shell_does_not_arm(monkeypatch: pytest.MonkeyPatch) -> None:
         _ = (name, kwargs)
         return Steady()
 
-    monkeypatch.setattr("payloq_api.services.model_compare.build_cloud_adapter", boom)
+    monkeypatch.setattr("payloq_api.services.model_compare._product_judge_adapter", boom)
     monkeypatch.setattr("payloq_api.services.model_compare.get_adapter", fake_adapter)
     assert product_judge_enabled() is False
     snap = snapshot()
