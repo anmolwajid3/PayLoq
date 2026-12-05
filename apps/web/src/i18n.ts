@@ -771,9 +771,18 @@ const dict = {
   },
   notScored: { fi: "ei arvioitu", en: "not scored" },
   notApplicable: { fi: "ei koske", en: "not applicable" },
+  genJudge: { fi: "Claude arvioi vastaukset", en: "Claude judges the answers" },
+  genJudgeHint: {
+    fi: "Claude vertaa mallien vastauksia rinnakkain ja järjestää ne. Käyttää OpenRouter-avaintasi (pieni maksu per ajo).",
+    en: "Claude compares the models' answers side by side and ranks them. Uses your OpenRouter key (a small cost per run).",
+  },
+  genJudgeNoKey: {
+    fi: "Ei käytössä: OpenRouter-avainta ei ole asetettu (.env repon juuressa, sitten API:n uudelleenkäynnistys).",
+    en: "Not available: the OpenRouter key is not set (.env in the repo root, then restart the API).",
+  },
   judgeNotUsed: {
-    fi: "Tuomaria ei käytetty: live-tuomarointi oli pois päältä tätä ajoa tehtäessä. Kytke se päälle Tulostaulu-sivulla ja generoi uudelleen.",
-    en: "Judge not used: live judging was off when this run was made. Turn it on on the Scorecards page and generate again.",
+    fi: "Tuomaria ei käytetty tässä ajossa. Valitse ”Claude arvioi vastaukset”, kun generoit uudelleen.",
+    en: "Judge not used for this run. Tick “Claude judges the answers” when you generate again.",
   },
   srcStated: { fi: "mainittu tekstissä", en: "stated in the text" },
   srcScenario: { fi: "skenaarion asetus", en: "set in the scenario" },

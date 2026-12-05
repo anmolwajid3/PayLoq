@@ -133,6 +133,21 @@ def post_fingpt_probe(
     return scorecard_payload(settings.artifact_dir)
 
 
+@router.get("/scorecards/judge-status")
+def get_judge_status(
+    _: Annotated[User, Depends(get_current_user)],
+) -> dict[str, Any]:
+    """Whether the judge can run: the switch and whether a key is set (never the key)."""
+    import os
+
+    from payloq_api.services.judge_toggle import product_judge_enabled
+
+    return {
+        "switch_on": product_judge_enabled(),
+        "key_set": bool(os.environ.get("OPENROUTER_API_KEY", "").strip()),
+    }
+
+
 @router.post("/scorecards/judge", response_model=JudgeToggleOut)
 def post_judge_toggle(
     body: JudgeToggleIn,

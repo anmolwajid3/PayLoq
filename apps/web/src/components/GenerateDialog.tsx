@@ -13,6 +13,7 @@ import {
   randomSeed,
   startSeed,
 } from "../lib/seed";
+import { JudgeChoice } from "./JudgeChoice";
 
 type Lang = "fi" | "en";
 type SizeChoice = "keep" | "small" | "medium" | "large" | "custom";
@@ -85,6 +86,7 @@ export function GenerateDialog({
   const [customSize, setCustomSize] = useState("");
   const [scaleMoney, setScaleMoney] = useState(true);
   const [compareModels, setCompareModels] = useState(true);
+  const [judgeChoice, setJudgeChoice] = useState<boolean | null>(null);
   const [seedText, setSeedText] = useState(String(startSeed(defaultSeed)));
   const [language, setLanguage] = useState<Lang>(lang);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -204,6 +206,7 @@ export function GenerateDialog({
         seed,
         language,
         compare: compareModels,
+        judge: compareModels ? judgeChoice : false,
         background: true,
         overrides: changedCount ? overrides : undefined,
         scale_money_to_size: sizeChanged && scaleMoney,
@@ -377,6 +380,9 @@ export function GenerateDialog({
                 <span className="field-hint">{t("genCompareModelsHint", lang)}</span>
               </span>
             </label>
+            {compareModels && (
+              <JudgeChoice lang={lang} value={judgeChoice} onChange={setJudgeChoice} />
+            )}
           </section>
 
           {!fields.length && !loadError && <p className="muted">{t("loading", lang)}</p>}

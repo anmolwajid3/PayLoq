@@ -13,6 +13,7 @@ import {
   randomSeed,
   startSeed,
 } from "../lib/seed";
+import { JudgeChoice } from "../components/JudgeChoice";
 
 const FI_DESC_PLACEHOLDER =
   "Pieni konepaja, kassa on kriittinen kolmen viikon päästä.";
@@ -55,6 +56,7 @@ export function GeneratePage() {
   const [customSize, setCustomSize] = useState("");
   const [seedText, setSeedText] = useState("42");
   const [compareModels, setCompareModels] = useState(true);
+  const [judgeChoice, setJudgeChoice] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadingModels, setLoadingModels] = useState(true);
@@ -154,6 +156,7 @@ export function GeneratePage() {
         months,
         seed,
         compare: compareModels,
+        judge: compareModels ? judgeChoice : false,
         background: true,
       });
       // Navigate immediately; Run detail polls progress while status is running.
@@ -379,6 +382,9 @@ export function GeneratePage() {
               <span className="field-hint">{t("genCompareModelsHint", lang)}</span>
             </span>
           </label>
+          {compareModels && (
+            <JudgeChoice lang={lang} value={judgeChoice} onChange={setJudgeChoice} />
+          )}
 
           <div className="gen-submit">
             <p className="muted small">

@@ -48,5 +48,5 @@ export function fiBandLabel(band: string | null | undefined, lang: Lang): string
 
 /** True when the judge was skipped because live judging was switched off. */
 export function isJudgeOff(reason: string | null | undefined): boolean {
-  return /live judging is off/i.test(reason || "");
+  return /live judging is off|not chosen for this run/i.test(reason || "");
 }

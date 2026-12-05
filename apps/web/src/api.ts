@@ -455,6 +455,7 @@ export async function generatePreset(
     seed?: number;
     language?: "fi" | "en";
     compare?: boolean;
+    judge?: boolean | null;
     compare_models?: string[];
     background?: boolean;
     overrides?: ScenarioOverrides;
@@ -470,6 +471,7 @@ export async function generatePreset(
       language: opts?.language ?? "fi",
       compare: opts?.compare ?? true,
       compare_models: opts?.compare_models,
+      judge: opts?.judge ?? null,
       background: opts?.background ?? true,
       overrides: opts?.overrides,
       scale_money_to_size: opts?.scale_money_to_size ?? false,
@@ -487,6 +489,7 @@ export async function generateFromText(body: {
   months: number;
   seed: number;
   compare?: boolean;
+  judge?: boolean | null;
   compare_models?: string[];
   background?: boolean;
 }) {
@@ -765,6 +768,12 @@ export async function startRace(body: { include_optional: boolean }) {
     method: "POST",
     body: JSON.stringify(body),
   });
+}
+
+export type JudgeStatus = { switch_on: boolean; key_set: boolean };
+
+export async function getJudgeStatus() {
+  return request<JudgeStatus>("/api/scorecards/judge-status");
 }
 
 export async function setLiveJudging(enabled: boolean) {

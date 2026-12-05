@@ -289,6 +289,12 @@ def _apply_side_by_side(
     }
 
 
+JUDGE_NOT_CHOSEN_REASON = (
+    "Judging was not chosen for this run. Tick 'Claude judges the answers' when you "
+    "generate. No live call."
+)
+
+
 def _effective_timeout(timeout_s: float | None) -> float | None:
     try:
         from payloq_llm.defaults import resolve_ollama_timeout_s
@@ -683,9 +689,13 @@ def run_model_comparison(
     on_progress: Any | None = None,
     judge_adapter: LlmAdapter | None = None,
     lineup: list[dict[str, Any]] | None = None,
+    use_judge: bool | None = None,
 ) -> dict[str, Any]:
     """
     Score each model on the same code-built pack.
+
+    ``use_judge`` is the choice made in the generate dialog for this run. ``None``
+    follows the live-judging switch on the Scorecards page.
 
     Code grades the figures each model reads and works out. The judge then sees all
     interpretations side by side (without model names) in one call and scores and
@@ -715,13 +725,15 @@ def run_model_comparison(
     judge_skip: str | None = None
     if judge_adapter is not None:
         judge_panel_adapters = [(JUDGE_NAME, judge_adapter)]
-    elif product_judge_enabled():
+    elif use_judge if use_judge is not None else product_judge_enabled():
         # Same rule as the Scorecards race: the in-app switch plus OPENROUTER_API_KEY.
         # PAYLOQ_CLOUD_BENCH is a command-line bench flag and is not needed here.
         try:
             judge_panel_adapters = [(JUDGE_NAME, _product_judge_adapter())]
         except Exception as exc:  # noqa: BLE001
             judge_skip = mask_secrets(f"judge {JUDGE_NAME} unavailable: {exc}")
+    elif use_judge is False:
+        judge_skip = JUDGE_NOT_CHOSEN_REASON
     else:
         # In-app switch only. PAYLOQ_CLOUD_BENCH must not open a live request.
         judge_skip = PRODUCT_JUDGE_OFF_REASON

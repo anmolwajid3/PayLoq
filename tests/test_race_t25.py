@@ -533,3 +533,16 @@ def test_judge_flag_follows_the_toggle_and_the_openrouter_key(
     assert flags == [True]
     assert FAKE_OR not in armed.text
     assert "ANTHROPIC_API_KEY" not in json.dumps(job)
+
+
+def test_judge_status_says_whether_the_key_is_set_without_showing_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = _headers(client)
+    monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR)
+    got = client.get("/api/scorecards/judge-status", headers=headers)
+    assert got.status_code == 200
+    assert got.json()["key_set"] is True
+    assert FAKE_OR not in got.text
+    monkeypatch.setenv("OPENROUTER_API_KEY", "  ")
+    assert client.get("/api/scorecards/judge-status", headers=headers).json()["key_set"] is False

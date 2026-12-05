@@ -157,6 +157,7 @@ def execute_preset(
     write_xlsx: bool = True,
     compare: bool = True,
     compare_models: list[str] | None = None,
+    judge: bool | None = None,
     language: str = "fi",
     input_json: dict[str, Any] | None = None,
     changes: list[dict[str, Any]] | None = None,
@@ -271,6 +272,7 @@ def execute_preset(
                         out_dir=out_dir,
                         on_progress=_progress,
                         lineup=lineup,
+                        use_judge=judge,
                     )
             except Exception as cmp_exc:  # noqa: BLE001
                 note = f"model compare skipped: {cmp_exc}"
@@ -302,6 +304,7 @@ def run_preset(
     write_xlsx: bool = True,
     compare: bool = False,
     compare_models: list[str] | None = None,
+    judge: bool | None = None,
     language: str = "fi",
     input_json: dict[str, Any] | None = None,
     changes: list[dict[str, Any]] | None = None,
@@ -318,6 +321,7 @@ def run_preset(
         write_xlsx=write_xlsx,
         compare=compare,
         compare_models=compare_models,
+        judge=judge,
         language=language,
         ollama_host=ollama_host,
         input_json=input_json,
@@ -333,6 +337,7 @@ def execute_preset_job(
     write_xlsx: bool = True,
     compare: bool = True,
     compare_models: list[str] | None = None,
+    judge: bool | None = None,
     language: str = "fi",
     input_json: dict[str, Any] | None = None,
     changes: list[dict[str, Any]] | None = None,
@@ -356,6 +361,7 @@ def execute_preset_job(
             write_xlsx=write_xlsx,
             compare=compare,
             compare_models=compare_models,
+            judge=judge,
             language=language,
             ollama_host=ollama_host,
             input_json=input_json,
@@ -427,6 +433,7 @@ def execute_from_text(
     save_as_slug: str | None = None,
     compare: bool = True,
     compare_models: list[str] | None = None,
+    judge: bool | None = None,
 ) -> GenerationRun:
     """Run Ollama extract → pack → validate → optional compare with progress updates."""
     from payloq_api.services.model_compare import (
@@ -578,6 +585,7 @@ def execute_from_text(
                         out_dir=out_dir,
                         on_progress=_progress,
                         lineup=lineup,
+                        use_judge=judge,
                     )
             except Exception as cmp_exc:  # noqa: BLE001
                 # Persist a soft note; pack artifacts remain the source of truth.
@@ -646,6 +654,7 @@ def run_from_text(
     save_as_slug: str | None = None,
     compare: bool = True,
     compare_models: list[str] | None = None,
+    judge: bool | None = None,
 ) -> GenerationRun:
     """Synchronous from-text (tests / callers that need a finished run)."""
     run = create_from_text_run(
@@ -673,6 +682,7 @@ def run_from_text(
         save_as_slug=save_as_slug,
         compare=compare,
         compare_models=compare_models,
+        judge=judge,
     )
 
 
@@ -692,6 +702,7 @@ def execute_from_text_job(
     save_as_slug: str | None = None,
     compare: bool = True,
     compare_models: list[str] | None = None,
+    judge: bool | None = None,
 ) -> None:
     """Background worker: open a fresh DB session and finish the run."""
     from payloq_api.config import get_settings
@@ -719,6 +730,7 @@ def execute_from_text_job(
             save_as_slug=save_as_slug,
             compare=compare,
             compare_models=compare_models,
+            judge=judge,
         )
 
 

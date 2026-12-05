@@ -72,6 +72,13 @@ class GeneratePresetRequest(BaseModel):
         default=None,
         description="Ollama tags to compare. Null = size-ladder shortlist. Empty skips.",
     )
+    judge: Optional[bool] = Field(
+        default=None,
+        description=(
+            "Let the Claude judge compare the answers for this run (needs OPENROUTER_API_KEY). "
+            "Null follows the live-judging switch on the Scorecards page."
+        ),
+    )
     background: bool = Field(
         default=False,
         description=(
@@ -124,6 +131,13 @@ class GenerateFromTextRequest(BaseModel):
             "Ollama tags to compare. Null = size ladder "
             "(llama3.2:1b, 3b, qwen2.5:3b, qwen2.5:7b) + finance when pulled, plus primary. "
             "Empty list skips."
+        ),
+    )
+    judge: Optional[bool] = Field(
+        default=None,
+        description=(
+            "Let the Claude judge compare the answers for this run (needs OPENROUTER_API_KEY). "
+            "Null follows the live-judging switch on the Scorecards page."
         ),
     )
     background: bool = Field(

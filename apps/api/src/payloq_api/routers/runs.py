@@ -283,6 +283,7 @@ def _generate_preset(body, background_tasks, session, settings, scenario) -> Run
         write_xlsx=body.write_xlsx,
         compare=body.compare,
         compare_models=body.compare_models,
+        judge=body.judge,
         language=body.language,
         input_json=input_json,
         changes=changes,
@@ -331,6 +332,7 @@ def _generate_from_text(body, background_tasks, session, settings) -> RunOut:
         save_as_slug=body.save_as_slug,
         compare=body.compare,
         compare_models=body.compare_models,
+        judge=body.judge,
     )
     if body.background:
         run = create_from_text_run(

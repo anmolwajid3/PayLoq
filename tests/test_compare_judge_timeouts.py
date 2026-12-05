@@ -207,3 +207,66 @@ def test_cash_critical_last_month_keeps_loans_on_their_path(seed: int) -> None:
             < 0.02
         )
         assert abs(assets.total_assets - el.total_equity_and_liabilities) < 0.02
+
+
+def _steady_models(monkeypatch) -> None:
+    class Model:
+        name = "ollama"
+
+        def __init__(self, tag: str) -> None:
+            self.model = tag
+
+        def extract_parameters(self, *_args, **_kwargs):
+            return {}
+
+        def interpret_figures(self, *_args, **_kwargs):
+            return "Cash changes with the open invoices."
+
+        def answer_numeric_probe(self, *_args, **_kwargs):
+            return '{"value": null}'
+
+    monkeypatch.setattr(mc, "get_adapter", lambda _n, **kw: Model(kw["model"]))
+
+
+def test_judge_ticked_at_generate_runs_even_when_the_switch_is_off(monkeypatch) -> None:
+    inp, pack = _pack()
+    _steady_models(monkeypatch)
+    built: list[int] = []
+
+    def fake_judge():
+        built.append(1)
+        raise RuntimeError("no network in tests")
+
+    monkeypatch.setattr(mc, "product_judge_enabled", lambda: False)
+    monkeypatch.setattr(mc, "_product_judge_adapter", fake_judge)
+    payload = mc.run_model_comparison(
+        pack=pack,
+        text="x",
+        language="en",
+        options=inp.options.model_dump(),
+        models=["m:3b"],
+        use_judge=True,
+    )
+    assert built == [1]
+    assert "Live judging is off" not in (payload["judge_skipped"] or "")
+
+
+def test_judge_unticked_at_generate_makes_no_call(monkeypatch) -> None:
+    inp, pack = _pack()
+    _steady_models(monkeypatch)
+
+    def boom():
+        raise AssertionError("must not build a judge")
+
+    monkeypatch.setattr(mc, "product_judge_enabled", lambda: True)
+    monkeypatch.setattr(mc, "_product_judge_adapter", boom)
+    payload = mc.run_model_comparison(
+        pack=pack,
+        text="x",
+        language="en",
+        options=inp.options.model_dump(),
+        models=["m:3b"],
+        use_judge=False,
+    )
+    assert payload["side_by_side"]["status"] == "skipped"
+    assert "not chosen" in payload["judge_skipped"]
