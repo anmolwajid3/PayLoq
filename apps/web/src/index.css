@@ -2596,3 +2596,27 @@ textarea {
 .status-intended {
   color: var(--accent-soft);
 }
+
+.issue-title {
+  font-weight: 600;
+}
+
+.issue-explanation {
+  margin: 0.3rem 0 0;
+  color: var(--ink-muted);
+  font-size: 0.9rem;
+}
+
+.issue-tech {
+  margin-top: 0.35rem;
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+}
+
+.issue-tech summary {
+  cursor: pointer;
+}
+
+.issue-tech code {
+  margin-right: 0.35rem;
+}

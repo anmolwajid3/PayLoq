@@ -4,6 +4,7 @@ import * as api from "../api";
 import type { OllamaModel, Run } from "../api";
 import { useAuth } from "../auth";
 import { t } from "../i18n";
+import { SEED_MAX, SEED_MIN, parseSeed, randomSeed, startSeed } from "../lib/seed";
 
 const FI_DESC_PLACEHOLDER =
   "Pieni konepaja, kassa on kriittinen kolmen viikon päästä.";
@@ -77,7 +78,7 @@ export function GeneratePage() {
       setSizeChoice(choice);
       if (choice === "custom") setCustomSize(size);
     }
-    if (typeof fromRun.seed === "number") setSeedText(String(fromRun.seed));
+    if (typeof fromRun.seed === "number") setSeedText(String(startSeed(fromRun.seed)));
   }, [fromRun, lang]);
 
   useEffect(() => {
@@ -126,8 +127,8 @@ export function GeneratePage() {
       setError(t("monthsRange", lang));
       return;
     }
-    const seed = Number(seedText.trim());
-    if (!seedText.trim() || !Number.isInteger(seed)) {
+    const seed = parseSeed(seedText);
+    if (seed === null) {
       setError(t("seedInvalid", lang));
       return;
     }
@@ -332,7 +333,10 @@ export function GeneratePage() {
                 {t("seed", lang)}
                 <span className="gen-input">
                   <input
-                    type="text"
+                    type="number"
+                    min={SEED_MIN}
+                    max={SEED_MAX}
+                    step={1}
                     inputMode="numeric"
                     value={seedText}
                     onChange={(e) => setSeedText(e.target.value)}
@@ -343,12 +347,14 @@ export function GeneratePage() {
                     className="btn btn-ghost btn-small"
                     title={t("genRandomSeed", lang)}
                     aria-label={t("genRandomSeed", lang)}
-                    onClick={() => setSeedText(String(Math.floor(Math.random() * 100000)))}
+                    onClick={() => setSeedText(String(randomSeed()))}
                   >
                     🎲
                   </button>
                 </span>
-                <span className="field-hint">{t("seedHint", lang)}</span>
+                <span className={`field-hint${parseSeed(seedText) === null ? " warn-hint" : ""}`}>
+                  {parseSeed(seedText) === null ? t("seedInvalid", lang) : t("seedHint", lang)}
+                </span>
               </label>
             </div>
           </section>

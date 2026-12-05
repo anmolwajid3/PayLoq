@@ -57,7 +57,7 @@ function Outcome({ outcome, lang }: { outcome: ScenarioOutcome; lang: Lang }) {
       </p>
       {!outcome.deliberately_broken && outcome.problems.length > 0 && (
         <ul className="outcome-problems">
-          {outcome.problems.map((p) => (
+          {(outcome.problem_titles?.map((p) => (lang === "fi" ? p.fi : p.en)) ?? outcome.problems).map((p) => (
             <li key={p}>{p}</li>
           ))}
         </ul>

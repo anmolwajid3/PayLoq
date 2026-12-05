@@ -53,9 +53,14 @@ class ScenarioOut(BaseModel):
     updated_at: datetime
 
 
+# Users pick the seed from a small, easy-to-remember range.
+SEED_MIN = 0
+SEED_MAX = 100
+
+
 class GeneratePresetRequest(BaseModel):
     scenario_slug: str
-    seed: int = 42
+    seed: int = Field(default=42, ge=SEED_MIN, le=SEED_MAX)
     write_xlsx: bool = True
     language: Literal["fi", "en"] = "fi"
     compare: bool = Field(
@@ -99,7 +104,7 @@ class GenerateFromTextRequest(BaseModel):
         ),
     )
     months: int = Field(default=12, ge=1, le=60)
-    seed: int = 42
+    seed: int = Field(default=42, ge=SEED_MIN, le=SEED_MAX)
     write_xlsx: bool = True
     ollama_model: Optional[str] = None
     ollama_host: Optional[str] = None

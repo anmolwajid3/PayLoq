@@ -119,8 +119,8 @@ const dict = {
   },
   seed: { fi: "Satunnaissiemen", en: "Random seed" },
   seedHint: {
-    fi: "Kirjoita kokonaisluku. Sama siemen ja samat tiedot antavat saman tuloksen.",
-    en: "Type an integer. The same seed and the same inputs always give the same result.",
+    fi: "Kokonaisluku 0–100. Sama siemen ja samat tiedot antavat aina saman tuloksen.",
+    en: "A whole number from 0 to 100. The same seed and the same inputs always give the same result.",
   },
   descriptionHint: {
     fi: "Kirjoita oma kuvaus; placeholder on vain esimerkki.",
@@ -555,8 +555,8 @@ const dict = {
   sizeCustom: { fi: "Muu työntekijämäärä", en: "Other headcount" },
   employeeCount: { fi: "Työntekijöitä", en: "Employees" },
   seedInvalid: {
-    fi: "Siemenen on oltava kokonaisluku.",
-    en: "Seed must be a whole number.",
+    fi: "Siemenen on oltava kokonaisluku väliltä 0–100.",
+    en: "The seed must be a whole number from 0 to 100.",
   },
   monthsRange: {
     fi: "Kuukausien on oltava välillä 1–60.",
@@ -574,6 +574,7 @@ const dict = {
     fi: "Generaattori laskee nämä luvut skenaarion parametreista (siemen {seed}). Generoi paketti kirjoittaa samat luvut tiedostoihin.",
     en: "The generator calculates these figures from the scenario's parameters (seed {seed}). Generate pack writes the same figures to files.",
   },
+  technicalDetails: { fi: "Tekniset tiedot", en: "Technical details" },
   failsAsIntended: { fi: "Hylätty tarkoituksella", en: "Fails as intended" },
   checksPass: { fi: "Kaikki tarkistukset menevät läpi", en: "All checks pass" },
   checksFailAsIntended: {

@@ -6,6 +6,7 @@ import type { Lang } from "../i18n";
 import { t } from "../i18n";
 import { fmtEur } from "./format";
 import { resolveFieldSummary } from "./fieldSummary";
+import { issueExplanation, issueTitle } from "./issueText";
 import { changeLabel, formatChangeValue } from "./runChanges";
 import { formatLlmLabel } from "./llmLabel";
 
@@ -674,7 +675,7 @@ function validationSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
   autoTable(doc, {
     ...TABLE_BASE,
     startY: y,
-    head: [[t("type", lang), "Code", t("description", lang)]],
+    head: [[t("type", lang), t("description", lang)]],
     body: sorted.map((issue) => [
       issue.severity === "error" && run.intended_failure
         ? l("expected", lang)
@@ -683,10 +684,9 @@ function validationSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
         : issue.severity === "warning"
           ? t("severityWarning", lang)
           : l("note", lang),
-      issue.code,
-      issue.message,
+      [issueTitle(issue, lang), issueExplanation(issue)].filter(Boolean).join("\n"),
     ]),
-    columnStyles: { 0: { cellWidth: 20, fontStyle: "bold" }, 1: { cellWidth: 42 } },
+    columnStyles: { 0: { cellWidth: 22, fontStyle: "bold" } },
     didParseCell: (data) => {
       if (data.section !== "body" || data.column.index !== 0) return;
       const sev = sorted[data.row.index]?.severity;
@@ -1295,13 +1295,11 @@ export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF 
     autoTable(doc, {
       ...TABLE_BASE,
       startY: y,
-      head: [[t("type", lang), t("description", lang)]],
+      head: [[t("description", lang)]],
       body: soft.map((w) => [
-        w.code,
-        (lang === "fi" ? w.message_fi : w.message_en) || w.message || w.message_en || w.message_fi || w.code,
+        (lang === "fi" ? w.message_fi : w.message_en) || w.message || w.message_en || w.message_fi || "—",
       ]),
       headStyles: { ...TABLE_BASE.headStyles, fillColor: C.gold },
-      columnStyles: { 0: { cellWidth: 40 } },
     });
     y = afterTable(doc, y);
   }

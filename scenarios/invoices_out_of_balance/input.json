@@ -1,7 +1,7 @@
 {
   "meta": {
     "fictional": true,
-    "note": "TEST_ONLY_BROKEN — deliberately mismatches receivables vs open sales invoices (VR-05). Not a realistic company.",
+    "note": "Test case: the open sales invoices are made not to add up to the receivables on purpose. Not a realistic company.",
     "scenario": "invoices_out_of_balance"
   },
   "scenario_description": {
@@ -30,7 +30,7 @@
     "days_payables_outstanding": 30,
     "target_cash_at_end_eur": 120000,
     "special_investment_eur": 0,
-    "notes": "TEST_ONLY_BROKEN base params; generator then breaks VR-05 on purpose. Starting cash set so cash ends at the target.",
+    "notes": "Ordinary figures for a test case; the open sales invoices are then put out of balance on purpose. Starting cash is set so cash ends at the target.",
     "partly_fixed_costs": false,
     "starting_cash_eur": 113000.0,
     "covenant_min_cash_eur": 60000,

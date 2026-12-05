@@ -1,5 +1,6 @@
 import type { Lang } from "../i18n";
 import { t } from "../i18n";
+import { issueExplanation, issueTitle, type CheckIssue } from "../lib/issueText";
 
 export type SoftWarning = {
   code: string;
@@ -33,10 +34,7 @@ export function SoftWarnings({ warnings, lang, title, hint }: Props) {
             w.message_fi ||
             w.code;
           return (
-            <li key={w.code + msg}>
-              <span className="soft-code">{w.code}</span>
-              {msg}
-            </li>
+            <li key={w.code + msg}>{msg}</li>
           );
         })}
       </ul>
@@ -44,13 +42,28 @@ export function SoftWarnings({ warnings, lang, title, hint }: Props) {
   );
 }
 
-type Issue = { code: string; message: string; severity: string };
+function IssueRow({ issue, lang, kind }: { issue: CheckIssue; lang: Lang; kind: "error" | "warning" | "note" }) {
+  const tag =
+    kind === "error" ? t("severityError", lang) : kind === "warning" ? t("severityWarning", lang) : t("severityInfo", lang);
+  const explanation = issueExplanation(issue);
+  return (
+    <div className={`issue ${kind}`}>
+      <span className={`issue-tag${kind === "warning" ? " warn" : kind === "note" ? " note" : ""}`}>{tag}</span>
+      <span className="issue-title">{issueTitle(issue, lang)}</span>
+      {explanation && <p className="issue-explanation">{explanation}</p>}
+      <details className="issue-tech">
+        <summary>{t("technicalDetails", lang)}</summary>
+        <code>{issue.code}</code> {issue.message}
+      </details>
+    </div>
+  );
+}
 
 export function ValidationPanel({
   issues,
   lang,
 }: {
-  issues: Issue[];
+  issues: CheckIssue[];
   lang: Lang;
 }) {
   const errors = issues.filter((i) => i.severity === "error");
@@ -68,10 +81,7 @@ export function ValidationPanel({
         <div className="issue-group">
           <h4>{t("validationErrors", lang)}</h4>
           {errors.map((issue) => (
-            <div key={`${issue.code}-${issue.message}`} className="issue error">
-              <span className="issue-tag">{t("severityError", lang)}</span>
-              {issue.code}: {issue.message}
-            </div>
+            <IssueRow key={`${issue.code}-${issue.message}`} issue={issue} lang={lang} kind="error" />
           ))}
         </div>
       )}
@@ -80,10 +90,7 @@ export function ValidationPanel({
         <div className="issue-group">
           <h4>{t("validationWarnings", lang)}</h4>
           {warnings.map((issue) => (
-            <div key={`${issue.code}-${issue.message}`} className="issue warning">
-              <span className="issue-tag warn">{t("severityWarning", lang)}</span>
-              {issue.code}: {issue.message}
-            </div>
+            <IssueRow key={`${issue.code}-${issue.message}`} issue={issue} lang={lang} kind="warning" />
           ))}
         </div>
       )}
@@ -92,10 +99,7 @@ export function ValidationPanel({
         <div className="issue-group">
           <h4>{t("validationNotes", lang)}</h4>
           {notes.map((issue) => (
-            <div key={`${issue.code}-${issue.message}`} className="issue note">
-              <span className="issue-tag note">{t("severityInfo", lang)}</span>
-              {issue.message}
-            </div>
+            <IssueRow key={`${issue.code}-${issue.message}`} issue={issue} lang={lang} kind="note" />
           ))}
         </div>
       )}

@@ -15,12 +15,14 @@ from typing import Any
 
 # Internal markers such as "TEST_ONLY_BROKEN:" or "TEST_ONLY_BROKEN —" in notes.
 _MARKER = re.compile(r"\bTEST_ONLY_[A-Z0-9_]+\b\s*[:;,—–-]?\s*")
+# Rule ids such as "VR-05" or "(VR-05)" mean nothing to people reading a run.
+_RULE_ID = re.compile(r"\s*\(?\bVR-\d+\b\)?")
 
 
 def strip_internal_markers(value: Any) -> Any:
     """The same value with internal test markers removed from every string in it."""
     if isinstance(value, str):
-        return _MARKER.sub("", value).strip()
+        return _RULE_ID.sub("", _MARKER.sub("", value)).strip()
     if isinstance(value, list):
         return [strip_internal_markers(item) for item in value]
     if isinstance(value, dict):
@@ -51,16 +53,14 @@ def intended_failure(
         for issue in issues
         if isinstance(issue, dict) and issue.get("severity") == "error" and issue.get("code")
     ]
-    caught = ", ".join(codes)
-    suffix = f" ({caught})" if caught else ""
     return {
         "codes": codes,
         "en": (
             "This test scenario is broken on purpose. The checks caught the break, "
-            f"as intended{suffix}."
+            "as intended."
         ),
         "fi": (
             "Tämä testiskenaario on rikottu tarkoituksella. Tarkistukset havaitsivat "
-            f"virheen, kuten pitääkin{suffix}."
+            "virheen, kuten pitääkin."
         ),
     }

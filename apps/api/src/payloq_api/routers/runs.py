@@ -12,6 +12,7 @@ from payloq_llm.adapters import list_ollama_models
 from payloq_llm.answer_checker import AnswerRejected
 from payloq_llm.answer_model import ModelUnavailable, public_llm_fields
 from payloq_llm.defaults import DEFAULT_COMPARE_MODELS, UI_SUGGESTED_OLLAMA_TAGS
+from payloq_validate.plain_text import with_plain_titles
 from sqlalchemy import String, cast, or_
 from sqlmodel import Session, col, select
 
@@ -50,8 +51,8 @@ from payloq_api.services.generate import (
     run_from_text,
     run_preset,
 )
-from payloq_api.services.model_compare import load_comparison
 from payloq_api.services.intended_failure import intended_failure, strip_internal_markers
+from payloq_api.services.model_compare import load_comparison
 from payloq_api.services.preset_overrides import OverrideError, apply_overrides
 from payloq_api.services.progress import load_progress
 
@@ -88,7 +89,7 @@ def _run_out(run: GenerationRun, *, scenario_slug: str | None = None) -> RunOut:
         intended_failure=intended,
         artifact_dir=run.artifact_dir,
         validation_ok=run.validation_ok,
-        validation_json=run.validation_json,
+        validation_json=with_plain_titles(run.validation_json),
         pack_summary=strip_internal_markers(run.pack_summary),
         from_text=run.from_text,
         created_at=run.created_at,

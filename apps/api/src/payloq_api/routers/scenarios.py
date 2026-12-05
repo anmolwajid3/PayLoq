@@ -14,7 +14,7 @@ from sqlmodel import Session, select
 from payloq_api.auth import get_current_user
 from payloq_api.db import get_session
 from payloq_api.models import Scenario, User
-from payloq_api.schemas import ScenarioCreate, ScenarioOut
+from payloq_api.schemas import SEED_MAX, SEED_MIN, ScenarioCreate, ScenarioOut
 from payloq_api.services.preset_overrides import OverrideError, apply_overrides, editable_fields
 from payloq_api.services.scenario_outcome import scenario_outcome
 
@@ -90,7 +90,7 @@ def get_scenario_outcome(
 
 
 class OutcomePreview(BaseModel):
-    seed: int = 42
+    seed: int = Field(default=42, ge=SEED_MIN, le=SEED_MAX)
     overrides: dict[str, Any] = Field(default_factory=dict)
     scale_money_to_size: bool = False
 

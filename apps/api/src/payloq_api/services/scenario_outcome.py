@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from payloq_validate.plain_text import plain_title
 from payloq_generator.answer_key import build_answer_key
 from payloq_generator.consistency import require_consistent
 from payloq_generator.engine import _infer_profile, break_receivables_mismatch, generate_pack
@@ -82,6 +83,12 @@ def scenario_outcome(input_json: dict[str, Any], *, seed: int = 42) -> dict[str,
         else any((i.rule_id or i.code) == "VR-05" for i in result.issues),
         "deliberately_broken": broken,
         "problems": [i.message for i in result.issues if i.severity == "error"],
+        # The same problems in plain language, for people (the messages are technical).
+        "problem_titles": [
+            dict(zip(("en", "fi"), plain_title(i.code), strict=True))
+            for i in result.issues
+            if i.severity == "error"
+        ],
         "expectations": _expectation_rows(profile, result.issues, broken),
         "months": [
             {

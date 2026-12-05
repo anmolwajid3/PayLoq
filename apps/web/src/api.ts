@@ -1,3 +1,4 @@
+import type { CheckIssue } from "./lib/issueText";
 const API_BASE = import.meta.env.VITE_API_BASE?.replace(/\/$/, "") || "";
 
 export type Scenario = {
@@ -33,7 +34,7 @@ export type Run = {
   intended_failure?: { codes: string[]; en: string; fi: string } | null;
   validation_json: {
     ok: boolean;
-    issues: { code: string; message: string; severity: string }[];
+    issues: CheckIssue[];
   } | null;
   pack_summary: {
     scenario?: string;
@@ -304,6 +305,8 @@ export type ScenarioOutcome = {
   checks_ok: boolean;
   deliberately_broken: boolean;
   problems: string[];
+  /** The problems in plain language (problems holds the technical messages). */
+  problem_titles?: { en: string; fi: string }[];
   expectations: { en: string; fi: string; met: boolean }[];
   months: { month: string; revenue: number; net_result: number; cash: number }[];
   balance_history: { week: number; date: string; balance: number }[];

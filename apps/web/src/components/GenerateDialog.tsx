@@ -3,6 +3,7 @@ import * as api from "../api";
 import type { EditableField, Run, ScenarioOutcome, ScenarioOverrides } from "../api";
 import { t } from "../i18n";
 import { fmtEur } from "../lib/format";
+import { SEED_DEFAULT, SEED_MAX, SEED_MIN, parseSeed, randomSeed, startSeed } from "../lib/seed";
 
 type Lang = "fi" | "en";
 type SizeChoice = "keep" | "small" | "medium" | "large" | "custom";
@@ -74,7 +75,7 @@ export function GenerateDialog({
   const [sizeChoice, setSizeChoice] = useState<SizeChoice>("keep");
   const [customSize, setCustomSize] = useState("");
   const [scaleMoney, setScaleMoney] = useState(true);
-  const [seedText, setSeedText] = useState(String(defaultSeed ?? 42));
+  const [seedText, setSeedText] = useState(String(startSeed(defaultSeed)));
   const [language, setLanguage] = useState<Lang>(lang);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ScenarioOutcome | null>(null);
@@ -130,8 +131,9 @@ export function GenerateDialog({
 
   const sizeChanged = SIZE_PATH in overrides;
   const changedCount = Object.keys(overrides).length;
-  const seed = Number(seedText.trim());
-  const seedOk = seedText.trim() !== "" && Number.isInteger(seed);
+  const parsedSeed = parseSeed(seedText);
+  const seedOk = parsedSeed !== null;
+  const seed = parsedSeed ?? SEED_DEFAULT;
   const badNumbers = fields.filter((f) => {
     const text = values[f.path] ?? "";
     return f.format !== "text" && text.trim() !== "" && !Number.isFinite(Number(text.replace(",", ".")));
@@ -173,7 +175,7 @@ export function GenerateDialog({
     setValues(Object.fromEntries(fields.map((f) => [f.path, asInput(f.value)])));
     setSizeChoice(sizeChoiceFor(originalSize));
     setCustomSize("");
-    setSeedText(String(defaultSeed ?? 42));
+    setSeedText(String(startSeed(defaultSeed)));
     setScaleMoney(true);
   }
 
@@ -322,6 +324,10 @@ export function GenerateDialog({
               <span className="gen-input">
                 <input
                   value={seedText}
+                  type="number"
+                  min={SEED_MIN}
+                  max={SEED_MAX}
+                  step={1}
                   inputMode="numeric"
                   aria-label={t("seed", lang)}
                   onChange={(e) => setSeedText(e.target.value)}
@@ -330,12 +336,14 @@ export function GenerateDialog({
                   type="button"
                   className="btn btn-ghost btn-small"
                   title={t("genRandomSeed", lang)}
-                  onClick={() => setSeedText(String(Math.floor(Math.random() * 100000)))}
+                  onClick={() => setSeedText(String(randomSeed()))}
                 >
                   🎲
                 </button>
               </span>
-              <span className="field-hint">{t("seedHint", lang)}</span>
+              <span className={`field-hint${seedOk ? "" : " warn-hint"}`}>
+                {seedOk ? t("seedHint", lang) : t("seedInvalid", lang)}
+              </span>
             </label>
             <label>
               <span className="gen-label">{t("language", lang)}</span>
@@ -403,7 +411,7 @@ export function GenerateDialog({
                 {unmet.length > 0 && <p className="warn-hint">{t("genUnmetNote", lang)}</p>}
                 {preview.problems.length > 0 && (
                   <ul className="gen-problems">
-                    {preview.problems.map((p) => (
+                    {(preview.problem_titles?.map((p) => (lang === "fi" ? p.fi : p.en)) ?? preview.problems).map((p) => (
                       <li key={p}>{p}</li>
                     ))}
                   </ul>

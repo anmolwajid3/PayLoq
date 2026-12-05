@@ -109,3 +109,29 @@ describe("run PDF for a scenario broken on purpose", () => {
     expect(pdfSafe("Σ ≠ Łódź ő")).toBe("Sum of != Lódz o");
   });
 });
+
+describe("validation in plain language", () => {
+  it("prints the plain title, not the check code or technical message", () => {
+    const withTitles = {
+      ...run,
+      validation_json: {
+        ok: false,
+        issues: [
+          {
+            code: "bs_balance",
+            message: "2026-01: assets 1 != equity+liabilities 2",
+            severity: "error",
+            title_en: "The balance sheet does not balance in some month.",
+            title_fi: "Tase ei täsmää jonakin kuukautena.",
+            explanation: null,
+          },
+        ],
+      },
+    } as unknown as Run;
+    const en = pdfText(buildRunPdf(withTitles, "en", {}));
+    expect(en).toContain("The balance sheet does not balance in some month.");
+    expect(en).not.toContain("bs_balance");
+    expect(en).not.toContain("equity+liabilities");
+    expect(pdfText(buildRunPdf(withTitles, "fi", {}))).toContain("Tase ei täsmää");
+  });
+});

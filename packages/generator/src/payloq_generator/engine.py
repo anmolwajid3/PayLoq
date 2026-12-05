@@ -1171,7 +1171,9 @@ def break_receivables_mismatch(pack: ScenarioPack, *, delta_eur: float = 2_100.0
             weeks=8,
         )
     note = pack.input.meta.note or ""
-    pack.input.meta.note = (note + " TEST_ONLY_BROKEN: receivables ≠ Σ sales invoices.").strip()
+    pack.input.meta.note = (
+        note + " Test case: open sales invoices do not add up to receivables."
+    ).strip()
     pack.input.meta.scenario = "invoices_out_of_balance"
     if pack.input.options.scenario_id:
         pack.input.options.scenario_id = "invoices_out_of_balance"

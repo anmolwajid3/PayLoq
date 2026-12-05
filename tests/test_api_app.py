@@ -1007,3 +1007,48 @@ def test_internal_markers_are_removed_from_text():
     assert strip_internal_markers("TEST_ONLY_BROKEN base params; ok") == "base params; ok"
     assert strip_internal_markers({"a": ["x TEST_ONLY_BROKEN: y"], "n": 3}) == {"a": ["x y"], "n": 3}
     assert strip_internal_markers("TEST_ONLY_BROKEN — note") == "note"
+    assert strip_internal_markers("breaks VR-05 on purpose (VR-05).") == "breaks on purpose."
+
+
+def test_checks_are_described_in_plain_language(client: TestClient):
+    from payloq_validate.plain_text import plain_title, with_plain_titles
+
+    assert plain_title("ar_vs_sales")[0].startswith("The open sales invoices")
+    assert plain_title("behaviour_anything_new")[1]
+    assert plain_title("no_such_check") == plain_title("another_unknown")
+    shown = with_plain_titles({"issues": [{"code": "bs_balance", "message": "2026-01: assets 1 != 2", "severity": "error"}]})
+    issue = shown["issues"][0]
+    assert issue["title_en"] and issue["title_fi"] and issue["explanation"] is None
+
+    headers = _headers(client)
+    run = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={"scenario_slug": "invoices_out_of_balance", "seed": 42, "compare": False},
+    ).json()
+    text = json.dumps({k: run[k] for k in ("intended_failure", "pack_summary")})
+    for jargon in ("VR-", "TEST_ONLY", "ar_vs_sales:"):
+        assert jargon not in text.replace('"ar_vs_sales"', "")
+    titles = [i["title_en"] for i in run["validation_json"]["issues"]]
+    assert all(titles)
+    outcome = client.get("/api/scenarios/invoices_out_of_balance/outcome", headers=headers).json()
+    assert outcome["problem_titles"] and all(p["en"] and p["fi"] for p in outcome["problem_titles"])
+
+
+def test_seed_must_be_between_0_and_100(client: TestClient):
+    headers = _headers(client)
+    for seed in (-1, 101):
+        res = client.post(
+            "/api/generate/preset",
+            headers=headers,
+            json={"scenario_slug": "good", "seed": seed, "compare": False},
+        )
+        assert res.status_code == 422, res.text
+        preview = client.post("/api/scenarios/good/outcome", headers=headers, json={"seed": seed})
+        assert preview.status_code == 422
+    ok = client.post(
+        "/api/generate/preset",
+        headers=headers,
+        json={"scenario_slug": "good", "seed": 100, "compare": False},
+    )
+    assert ok.status_code == 200, ok.text
