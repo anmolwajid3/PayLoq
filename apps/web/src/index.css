@@ -2818,3 +2818,21 @@ textarea {
   cursor: pointer;
   font-weight: 600;
 }
+.checklist {
+  margin: 0.5rem 0 0.75rem;
+}
+.checklist summary {
+  cursor: pointer;
+}
+.checklist .check-fail td:last-child {
+  color: var(--danger);
+}
+.checklist .check-warning td:last-child {
+  color: var(--accent-soft);
+}
+.checklist .check-pass td:last-child {
+  color: var(--ok);
+}
+.checklist .check-skipped td {
+  color: var(--ink-muted);
+}

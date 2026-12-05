@@ -32,6 +32,8 @@ from payloq_schemas.models import (
 )
 from payloq_schemas.text_rules import descriptive_text_has_numbers
 
+from payloq_validate.checklist import build_checklist
+
 
 @dataclass
 class ValidationIssue:
@@ -55,6 +57,8 @@ class ValidationIssue:
 class ValidationResult:
     ok: bool
     issues: list[ValidationIssue] = field(default_factory=list)
+    # Checks that did not apply to this run (e.g. accounting entries switched off).
+    skipped: set[str] = field(default_factory=set)
 
     def add(
         self,
@@ -90,6 +94,7 @@ class ValidationResult:
             "validation_result": "all checks PASS" if self.ok else "FAIL",
             "failing_rules": self.failing_rule_ids(),
             "issues": [i.as_dict() for i in self.issues],
+            "checklist": build_checklist(self.issues, self.skipped),
         }
 
 
@@ -111,9 +116,20 @@ def validate_pack(
     _check_covenant(pack, result)
     if pack.input.options.output.accounting_entries:
         _check_accounting(pack, result)
+    else:
+        result.skipped.add("ACC-01")
     if answer_key is not None:
         _check_answer_key(pack, answer_key, result)
+    else:
+        result.skipped.add("VR-11")
     _check_error_log(pack, result)
+    params = pack.input.parameters_from_language_model
+    if params.covenant_min_cash_eur is None:
+        result.skipped.add("COV-01")
+    if float(params.special_investment_eur or 0.0) <= 0.0:
+        result.skipped.add("E-02")
+    if not check_fidelity:
+        result.skipped.add("FIDELITY")
     # F.2 Fidelity (blocking): stated values must match output params
     if check_fidelity:
         try:

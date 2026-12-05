@@ -661,6 +661,35 @@ export function chatSection(
   return y;
 }
 
+const CHECK_STATUS = {
+  pass: "checkPass",
+  warning: "checkWarning",
+  fail: "checkFail",
+  skipped: "checkSkipped",
+} as const;
+
+/** Every check of the run with pass or fail (stored on runs made after this list existed). */
+function checklistTable(doc: PdfDoc, y: number, run: Run, lang: Lang): number {
+  const rows = run.validation_json?.checklist;
+  if (!rows?.length) return y;
+  autoTable(doc, {
+    ...TABLE_BASE,
+    startY: y,
+    body: rows.map((row) => [
+      lang === "fi" ? row.title_fi : row.title_en,
+      t(CHECK_STATUS[row.status], lang).replace(/^[✓✗!–] /, ""),
+    ]),
+    columnStyles: { 1: { cellWidth: 48 } },
+    didParseCell: (data) => {
+      if (data.section !== "body" || data.column.index !== 1) return;
+      const status = rows[data.row.index]?.status;
+      data.cell.styles.textColor =
+        status === "fail" ? C.danger : status === "warning" ? C.gold : C.muted;
+    },
+  });
+  return afterTable(doc, y);
+}
+
 function validationSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number {
   const issues = run.validation_json?.issues || [];
   y = sectionTitle(doc, t("validation", lang), y);
@@ -670,6 +699,7 @@ function validationSection(doc: PdfDoc, y: number, run: Run, lang: Lang): number
       color: C.muted,
     });
   }
+  y = checklistTable(doc, y, run, lang);
   if (!issues.length) return bodyText(doc, t("noIssues", lang), y);
   const order = (s: string) => (s === "error" ? 0 : s === "warning" ? 1 : 2);
   const sorted = [...issues].sort((a, b) => order(a.severity) - order(b.severity));

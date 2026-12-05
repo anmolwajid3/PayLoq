@@ -1,3 +1,4 @@
+import type { CheckRow } from "../api";
 import type { Lang } from "../i18n";
 import { t } from "../i18n";
 import { issueExplanation, issueTitle, type CheckIssue } from "../lib/issueText";
@@ -59,11 +60,44 @@ function IssueRow({ issue, lang, kind }: { issue: CheckIssue; lang: Lang; kind: 
   );
 }
 
+const STATUS_KEY = {
+  pass: "checkPass",
+  warning: "checkWarning",
+  fail: "checkFail",
+  skipped: "checkSkipped",
+} as const;
+
+export function Checklist({ rows, lang }: { rows: CheckRow[]; lang: Lang }) {
+  const ran = rows.filter((row) => row.status !== "skipped");
+  const passed = ran.filter((row) => row.status !== "fail").length;
+  return (
+    <details className="checklist" open={ran.some((row) => row.status === "fail")}>
+      <summary>
+        {t("checklistTitle", lang)
+          .replace("{passed}", String(passed))
+          .replace("{total}", String(ran.length))}
+      </summary>
+      <table className="data-table compact">
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.rule_id} className={`check-${row.status}`}>
+              <td>{lang === "fi" ? row.title_fi : row.title_en}</td>
+              <td>{t(STATUS_KEY[row.status], lang)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+  );
+}
+
 export function ValidationPanel({
   issues,
+  checklist,
   lang,
 }: {
   issues: CheckIssue[];
+  checklist?: CheckRow[];
   lang: Lang;
 }) {
   const errors = issues.filter((i) => i.severity === "error");
@@ -76,6 +110,7 @@ export function ValidationPanel({
     <div className="panel">
       <h3>{t("validation", lang)}</h3>
       {!issues.length && <p className="status-ok">{t("noIssues", lang)}</p>}
+      {checklist && checklist.length > 0 && <Checklist rows={checklist} lang={lang} />}
 
       {errors.length > 0 && (
         <div className="issue-group">

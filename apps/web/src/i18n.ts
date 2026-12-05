@@ -506,6 +506,14 @@ const dict = {
     fi: "Tarkista lisäasetusten luvut: jokin on sallitun alueen ulkopuolella.",
     en: "Check the advanced settings: a number is outside its allowed range.",
   },
+  checklistTitle: {
+    fi: "Kaikki tarkistukset: {passed}/{total} läpäisty",
+    en: "All checks: {passed} of {total} passed",
+  },
+  checkPass: { fi: "✓ läpäisty", en: "✓ passed" },
+  checkWarning: { fi: "! huomio (ei estä)", en: "! noted (does not stop the run)" },
+  checkFail: { fi: "✗ ei läpäisty", en: "✗ failed" },
+  checkSkipped: { fi: "– ei koske tätä ajoa", en: "– does not apply to this run" },
   report: { fi: "Raportti", en: "Report" },
   openReport: { fi: "Avaa raportti", en: "Open the report" },
   reportWhat: {

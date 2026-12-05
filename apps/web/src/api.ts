@@ -35,6 +35,7 @@ export type Run = {
   validation_json: {
     ok: boolean;
     issues: CheckIssue[];
+    checklist?: CheckRow[];
   } | null;
   pack_summary: {
     scenario?: string;
@@ -482,6 +483,14 @@ export type OutputOptions = {
   csv?: boolean;
   number_style?: "fi" | "en";
   date_style?: "iso" | "fi" | "en";
+};
+
+/** One check of a run, in plain words (validation pass/fail list). */
+export type CheckRow = {
+  rule_id: string;
+  title_en: string;
+  title_fi: string;
+  status: "pass" | "warning" | "fail" | "skipped";
 };
 
 export async function generatePreset(

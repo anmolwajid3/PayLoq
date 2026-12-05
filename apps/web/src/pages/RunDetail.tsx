@@ -669,7 +669,11 @@ export function RunDetailPage() {
             )}
 
             {run.validation_json && (
-              <ValidationPanel issues={run.validation_json.issues} lang={lang} />
+              <ValidationPanel
+                issues={run.validation_json.issues}
+                checklist={run.validation_json.checklist}
+                lang={lang}
+              />
             )}
 
             <div className="panel">
