@@ -11,9 +11,9 @@ import { SoftWarnings, ValidationPanel } from "../components/SoftWarnings";
 import { changeLabel, formatChangeValue } from "../lib/runChanges";
 import { fmtEur } from "../lib/format";
 import { formatTokens } from "../lib/scoreFormat";
-import { resolveFieldSummary } from "../lib/fieldSummary";
+import { extraAssumedRows, resolveFieldSummary } from "../lib/fieldSummary";
 import { formatLlmLabel } from "../lib/llmLabel";
-import { fiBandLabel, fieldSourceLabel, isJudgeOff, sourceLabel } from "../lib/runSource";
+import { fiBandLabel, fieldSourceLabel, isJudgeOff, sourceLabel, textsOriginText } from "../lib/runSource";
 import { t, type Lang } from "../i18n";
 
 function normText(s: string | null | undefined): string {
@@ -49,20 +49,6 @@ function ColumnHelp({ lang }: { lang: Lang }) {
       </ul>
     </details>
   );
-}
-
-function textsOrigin(
-  texts: NonNullable<NonNullable<Run["pack_summary"]>["descriptive_texts"]>,
-  lang: "fi" | "en",
-): string {
-  const model = texts.written_by ?? "—";
-  if (texts.source === "model") return t("textsByModel", lang).replace("{model}", model);
-  if (texts.source === "mixed")
-    return t("textsMixed", lang)
-      .replace("{model}", model)
-      .replace("{n}", String(texts.replaced));
-  if (texts.source === "saved") return t("textsSaved", lang);
-  return texts.reason ? t("textsModelFailed", lang) : t("textsBuiltIn", lang);
 }
 
 export function RunDetailPage() {
@@ -140,6 +126,7 @@ export function RunDetailPage() {
   const summary = run?.pack_summary;
   const soft = summary?.nl_soft_warnings || [];
   const params = summary?.parameters;
+  const extraAssumed = extraAssumedRows(summary?.assumed_values, lang);
 
   const fromText = normText(run?.from_text);
   const descFi = normText(summary?.description?.fi);
@@ -638,27 +625,23 @@ export function RunDetailPage() {
               </div>
             )}
 
-            {summary?.assumed_values && (
+            {extraAssumed.length > 0 && (
               <div className="panel">
                 <h3>{t("assumedValues", lang)}</h3>
-                {summary.assumed_values.length === 0 ? (
-                  <p className="muted">{t("noIssues", lang)}</p>
-                ) : (
-                  <ul>
-                    {summary.assumed_values.map((row) => (
-                      <li key={row.field}>
-                        <code>{row.field}</code>: {String(row.value)} · {fieldSourceLabel(row.source, lang, run?.source)}
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <ul>
+                  {extraAssumed.map((row) => (
+                    <li key={row.field}>
+                      {row.label}: {row.display} · {fieldSourceLabel(row.source, lang, run?.source)}
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 
             {summary?.descriptive_texts && (
               <div className="panel">
                 <h3>{t("textsTitle", lang)}</h3>
-                <p>{textsOrigin(summary.descriptive_texts, lang)}</p>
+                <p>{textsOriginText(summary.descriptive_texts, lang)}</p>
               </div>
             )}
 

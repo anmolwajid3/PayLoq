@@ -5,11 +5,11 @@ import type { ChatLogEntry, Run } from "../api";
 import type { Lang } from "../i18n";
 import { t } from "../i18n";
 import { fmtEur } from "./format";
-import { resolveFieldSummary } from "./fieldSummary";
+import { extraAssumedRows, resolveFieldSummary } from "./fieldSummary";
 import { issueExplanation, issueTitle } from "./issueText";
 import { changeLabel, formatChangeValue } from "./runChanges";
 import { formatLlmLabel } from "./llmLabel";
-import { fiBandLabel, fieldSourceLabel, isJudgeOff, sourceLabel } from "./runSource";
+import { fiBandLabel, fieldSourceLabel, isJudgeOff, sourceLabel, textsOriginText } from "./runSource";
 
 export type RGB = [number, number, number];
 type Series = { label: string; values: number[]; color: RGB };
@@ -1421,10 +1421,8 @@ export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF 
     if (params?.notes != null && String(params.notes).trim()) {
       rows.push([t("paramNotes", lang), String(params.notes), ""]);
     }
-    for (const row of summary?.assumed_values ?? []) {
-      if (!rows.some((r) => r[0] === row.field)) {
-        rows.push([row.field, String(row.value ?? "—"), fieldSourceLabel(row.source, lang, run.source)]);
-      }
+    for (const row of extraAssumedRows(summary?.assumed_values, lang)) {
+      rows.push([row.label, row.display, fieldSourceLabel(row.source, lang, run.source)]);
     }
     autoTable(doc, {
       ...TABLE_BASE,
@@ -1434,6 +1432,11 @@ export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF 
       columnStyles: { 0: { cellWidth: 52, fontStyle: "bold" }, 2: { cellWidth: 22 } },
     });
     y = afterTable(doc, y);
+  }
+
+  if (summary?.descriptive_texts) {
+    y = sectionTitle(doc, t("textsTitle", lang), y);
+    y = bodyText(doc, textsOriginText(summary.descriptive_texts, lang), y);
   }
 
   if (run.llm_fallback_note) {
