@@ -248,7 +248,11 @@ it("starts the approved race and can turn live judging on", async () => {
   );
   fireEvent.click(await screen.findByRole("button", { name: "Run comparison" }));
   await waitFor(() =>
-    expect(api.startRace).toHaveBeenCalledWith({ models: ["qwen2.5:3b"], depth: "quick" }),
+    expect(api.startRace).toHaveBeenCalledWith({
+      models: ["qwen2.5:3b"],
+      depth: "quick",
+      languages: "scenario",
+    }),
   );
   await waitFor(() =>
     expect(
@@ -258,11 +262,13 @@ it("starts the approved race and can turn live judging on", async () => {
 
   fireEvent.click(screen.getByRole("checkbox", { name: /qwen2.5:7b/ }));
   fireEvent.click(screen.getByRole("radio", { name: /Full comparison/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /In Finnish and in English/ }));
   fireEvent.click(screen.getByRole("button", { name: "Run comparison" }));
   await waitFor(() =>
     expect(api.startRace).toHaveBeenLastCalledWith({
       models: ["qwen2.5:3b", "qwen2.5:7b"],
       depth: "full",
+      languages: "both",
     }),
   );
   await waitFor(() =>

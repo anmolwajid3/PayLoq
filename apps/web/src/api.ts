@@ -838,6 +838,7 @@ export async function startRace(body: {
   include_optional?: boolean;
   models?: string[];
   depth?: "quick" | "full";
+  languages?: "scenario" | "both";
 }) {
   return request<RaceJob>("/api/scorecards/race", {
     method: "POST",
@@ -1118,6 +1119,8 @@ export type ReportModel = {
   interpretation: number | null;
   judge: number | null;
   finnish: number | null;
+  overall_fi?: number | null;
+  overall_en?: number | null;
   latency_ms: number | null;
   tokens_per_answer_set: number | null;
   memory_gb: number | null;
@@ -1140,6 +1143,7 @@ export type Report = {
   depth: string | null;
   seeds: number[] | null;
   scenarios: string[] | null;
+  languages?: "scenario" | "both";
   judge: string | null;
   judge_used: boolean;
   hardware: MachineDetails | null;

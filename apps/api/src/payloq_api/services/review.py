@@ -87,7 +87,9 @@ def _now() -> str:
 
 
 def answer_id(row: dict[str, Any]) -> str:
-    return f"a|{row.get('model')}|{row.get('scenario_id')}|{row.get('seed')}"
+    return (
+        f"a|{row.get('model')}|{row.get('scenario_id')}|{row.get('seed')}|{row.get('language')}"
+    )
 
 
 def sample_answers(

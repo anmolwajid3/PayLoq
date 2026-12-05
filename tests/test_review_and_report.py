@@ -136,3 +136,10 @@ def test_an_empty_report_says_there_are_no_results(tmp_path: Path) -> None:
     report = build_report(tmp_path)
     assert report["has_results"] is False
     assert report["models"] == []
+
+
+def test_the_report_says_when_finnish_was_not_run_separately(finished: Path) -> None:
+    report = build_report(finished)
+    assert report["languages"] == "scenario"
+    assert any("own language" in line for line in report["limitations_en"])
+    assert all("overall_fi" in model for model in report["models"])

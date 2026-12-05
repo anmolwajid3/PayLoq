@@ -93,8 +93,18 @@ def _wait_job(client: TestClient, headers: dict[str, str]) -> dict:
 def _patch_execute(monkeypatch: pytest.MonkeyPatch, execute) -> None:
     """Run a per-model fake through the race's whole-benchmark hook."""
 
-    def execute_all(models, *, judge, repo_root, host, artifact_dir, depth="full", on_progress=None):
-        _ = depth
+    def execute_all(
+        models,
+        *,
+        judge,
+        repo_root,
+        host,
+        artifact_dir,
+        depth="full",
+        on_progress=None,
+        languages="scenario",
+    ):
+        _ = depth, languages
         outcomes = []
         for model in models:
             if on_progress is not None:

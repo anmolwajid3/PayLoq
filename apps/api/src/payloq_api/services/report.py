@@ -141,6 +141,8 @@ def build_report(artifact_dir: Path) -> dict[str, Any]:
                 "interpretation": _num(row.get("interpretation_score")),
                 "judge": _num(row.get("judge_score")),
                 "finnish": _num(row.get("fi_quality_score")),
+                "overall_fi": _num(row.get("composite_fi")),
+                "overall_en": _num(row.get("composite_en")),
                 "latency_ms": _num(row.get("latency_ms")),
                 "tokens_per_answer_set": _num(row.get("tokens_per_answer_set")),
                 "memory_gb": _num((resource or {}).get("memory_gb")),
@@ -170,6 +172,7 @@ def build_report(artifact_dir: Path) -> dict[str, Any]:
         {
             "scenario_id": item.get("scenario_id"),
             "seed": item.get("seed"),
+            "language": item.get("language"),
             "ranking": item.get("ranking"),
             "reason": item.get("reason"),
         }
@@ -192,6 +195,7 @@ def build_report(artifact_dir: Path) -> dict[str, Any]:
         "depth": answers.get("depth"),
         "seeds": answers.get("seeds"),
         "scenarios": answers.get("scenarios"),
+        "languages": answers.get("languages") or "scenario",
         "judge": answers.get("judge"),
         "judge_used": bool(answers.get("judge_used")),
         "hardware": answers.get("hardware"),
@@ -204,7 +208,9 @@ def build_report(artifact_dir: Path) -> dict[str, Any]:
             "best_in_group": best_in_group,
             "fastest": _best(finished, "latency_ms", lowest=True),
             "best_value": _best(finished, "cost_per_quality_eur", lowest=True),
-            "best_finnish": _best(finished, "finnish"),
+            # Best when asked in Finnish: the overall score of the Finnish answers
+            # when both languages were run, else the Finnish language quality.
+            "best_finnish": _best(finished, "overall_fi") or _best(finished, "finnish"),
             "best_interpretation": _best(finished, "interpretation"),
             "best_parameters": _best(finished, "parameters"),
         },
@@ -228,6 +234,16 @@ def limitations(answers: dict[str, Any], summary: dict[str, Any], lang: str) -> 
             if fi
             else "Quick test: each scenario was run on one dataset only, so differences "
             "between models may be chance."
+        )
+    if (answers.get("languages") or "scenario") != "both":
+        out.append(
+            "Jokainen skenaario kysyttiin vain omalla kielellään, joten suomen ja englannin "
+            "tuloksia ei voi verrata suoraan. Valitse ”suomeksi ja englanniksi” erilliseen "
+            "suomen arvioon."
+            if fi
+            else "Each scenario was asked in its own language only, so Finnish and English "
+            "results cannot be compared directly. Choose “in Finnish and in English” for a "
+            "separate Finnish score."
         )
     if not answers.get("judge_used"):
         out.append(

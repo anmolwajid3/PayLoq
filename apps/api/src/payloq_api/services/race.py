@@ -141,6 +141,7 @@ def start_race(
     include_optional: bool = False,
     models: list[str] | None = None,
     depth: str = "full",
+    languages: str = "scenario",
 ) -> dict[str, Any]:
     """Record a running job and continue it after the caller returns.
 
@@ -150,6 +151,7 @@ def start_race(
     chosen = [str(tag).strip() for tag in (models or []) if str(tag).strip()]
     models = list(dict.fromkeys(chosen)) or selected_models(include_optional=include_optional)
     depth = depth if depth in {"quick", "full"} else "full"
+    languages = languages if languages in {"scenario", "both"} else "scenario"
     judge_enabled, judge_note = race_judge_request()
     started_at = _now()
     job = idle_job()
@@ -167,6 +169,7 @@ def start_race(
             "judge_enabled": judge_enabled,
             "include_optional": include_optional,
             "depth": depth,
+            "languages": languages,
             "judge_note": judge_note,
             "models": [{"model": model, "state": "pending"} for model in models],
         }
@@ -186,6 +189,7 @@ def start_race(
                 "models": models,
                 "judge_enabled": judge_enabled,
                 "depth": depth,
+                "languages": languages,
             },
             name="payloq-race",
             daemon=True,
@@ -256,6 +260,7 @@ def execute_all(
     artifact_dir: Path,
     depth: str = "full",
     on_progress: Any | None = None,
+    languages: str = "scenario",
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Run the chosen models through the benchmark. Returns (board rows, scenario cells).
 
@@ -272,6 +277,7 @@ def execute_all(
         seeds=seeds_for(depth),
         use_judge=judge,
         on_progress=on_progress,
+        languages=languages,
     )
     from payloq_api.services.hardware import machine_details
 
@@ -303,6 +309,7 @@ def _run(
     models: list[str],
     judge_enabled: bool,
     depth: str = "full",
+    languages: str = "scenario",
 ) -> None:
     try:
         from payloq_api.services.judge_config import load_config
@@ -373,6 +380,7 @@ def _run(
                 artifact_dir=artifact_dir,
                 depth=depth,
                 on_progress=progress,
+                languages=languages,
             )
         by_model = {canonical_model(str(item.get("model") or "")): item for item in outcomes}
         for index, model in enumerate(runnable):
@@ -490,6 +498,12 @@ def normalize_outcome(model: str, raw: dict[str, Any]) -> dict[str, Any]:
         "tokens_per_answer_set",
         "withheld_answer_count",
         "interpretation_code_score",
+        "composite_fi",
+        "composite_en",
+        "interpretation_fi",
+        "interpretation_en",
+        "runs_fi",
+        "runs_en",
     ):
         if extra in raw and raw.get(extra) is not None:
             row[extra] = raw.get(extra)

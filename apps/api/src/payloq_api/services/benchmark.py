@@ -34,6 +34,10 @@ logger = logging.getLogger(__name__)
 
 QUICK_SEEDS: tuple[int, ...] = (42,)
 DEPTHS = {"quick": QUICK_SEEDS, "full": FIXED_SEEDS}
+# "scenario": each scenario is asked in its own language. "both": every scenario
+# is asked in Finnish and in English, and each language gets its own score.
+LANGUAGE_MODES = ("scenario", "both")
+BOTH_LANGUAGES = ("fi", "en")
 
 _SCORE_KEYS = (
     "parameter_score",
@@ -53,26 +57,34 @@ def seeds_for(depth: str | None) -> tuple[int, ...]:
     return DEPTHS.get(str(depth or "full"), FIXED_SEEDS)
 
 
-def build_packs(repo_root: Path, seeds: tuple[int, ...]) -> list[dict[str, Any]]:
-    """Every ready-made scenario at every seed, built by code."""
+def build_packs(
+    repo_root: Path, seeds: tuple[int, ...], languages: str = "scenario"
+) -> list[dict[str, Any]]:
+    """Every ready-made scenario at every seed (and language), built by code."""
     packs: list[dict[str, Any]] = []
     for scenario_id in ready_made_scenario_ids(Path(repo_root)):
         inp = load_input(Path(repo_root) / "scenarios" / scenario_id / "input.json")
-        language = scenario_language(Path(repo_root), scenario_id)
+        asked = (
+            BOTH_LANGUAGES
+            if languages == "both"
+            else (scenario_language(Path(repo_root), scenario_id),)
+        )
         for seed in seeds:
             pack = generate_pack(inp, seed=int(seed))
-            packs.append(
-                {
-                    "scenario_id": scenario_id,
-                    "seed": int(seed),
-                    "language": language,
-                    "pack": pack,
-                    "summary": attach_week_tables(build_pack_summary(pack), pack),
-                    "description_fi": inp.scenario_description.fi or "",
-                    "description_en": inp.scenario_description.en or "",
-                    "options": inp.options.model_dump(),
-                }
-            )
+            summary = attach_week_tables(build_pack_summary(pack), pack)
+            for language in asked:
+                packs.append(
+                    {
+                        "scenario_id": scenario_id,
+                        "seed": int(seed),
+                        "language": language,
+                        "pack": pack,
+                        "summary": summary,
+                        "description_fi": inp.scenario_description.fi or "",
+                        "description_en": inp.scenario_description.en or "",
+                        "options": {**inp.options.model_dump(), "language": language},
+                    }
+                )
     return packs
 
 
@@ -104,9 +116,10 @@ def run_matrix(
     adapter_factory: Callable[[str], Any] | None = None,
     judge_factory: Callable[[Any], Any] | None = None,
     unload: bool = True,
+    languages: str = "scenario",
 ) -> dict[str, Any]:
     """Score ``models`` on every pack, then let the judge compare each pack's answers."""
-    packs = build_packs(repo_root, seeds)
+    packs = build_packs(repo_root, seeds, languages)
     models = [tag for tag in models if not mc.is_judge_model(tag)]
     rows: list[dict[str, Any]] = []
     memory: dict[str, dict[str, Any]] = {}
@@ -166,7 +179,9 @@ def run_matrix(
         pack_rows = [
             row
             for row in rows
-            if row["scenario_id"] == item["scenario_id"] and row["seed"] == item["seed"]
+            if row["scenario_id"] == item["scenario_id"]
+            and row["seed"] == item["seed"]
+            and row["language"] == item["language"]
         ]
         judge_adapter = None
         skip_reason: str | None = None
@@ -195,6 +210,7 @@ def run_matrix(
         )
         result["scenario_id"] = item["scenario_id"]
         result["seed"] = item["seed"]
+        result["language"] = item["language"]
         side_by_side.append(result)
 
     for row in rows:
@@ -209,6 +225,7 @@ def run_matrix(
         "models": models,
         "seeds": list(seeds),
         "scenarios": sorted({item["scenario_id"] for item in packs}),
+        "languages": languages,
         "rows": rows,
         "side_by_side": side_by_side,
         "by_model": [summarize_model(model, rows, memory.get(model)) for model in models],
@@ -259,6 +276,14 @@ def summarize_model(
     out["judge_cap_count"] = sum(int(row.get("judge_cap_count") or 0) for row in ok)
     out["failed_judge_count"] = sum(int(row.get("failed_judge_count") or 0) for row in ok)
     out["withheld_answer_count"] = sum(1 for row in ok if row.get("answer_rejected"))
+    # Each language on its own (work order: Finnish is evaluated separately).
+    for language in BOTH_LANGUAGES:
+        in_language = [row for row in ok if row.get("language") == language]
+        out[f"composite_{language}"] = _avg([row.get("composite_score") for row in in_language])
+        out[f"interpretation_{language}"] = _avg(
+            [row.get("interpretation_score") for row in in_language]
+        )
+        out[f"runs_{language}"] = len(in_language)
     if failed:
         # Part of the questions could not be answered (stopped after a timeout, out of
         # memory, server error): the averages above would flatter the model.
@@ -335,6 +360,7 @@ def save_answers(artifact_dir: Path, result: dict[str, Any], meta: dict[str, Any
         "models": result.get("models"),
         "seeds": result.get("seeds"),
         "scenarios": result.get("scenarios"),
+        "languages": result.get("languages") or "scenario",
         "judge_used": result.get("judge_used"),
         "side_by_side": result.get("side_by_side"),
         "rows": rows,

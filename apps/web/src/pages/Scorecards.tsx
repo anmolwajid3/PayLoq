@@ -7,7 +7,7 @@ import { JudgePanel } from "../components/JudgePanel";
 import { t } from "../i18n";
 import { CostPanel } from "../components/CostPanel";
 import { LineupPanel } from "../components/LineupPanel";
-import { ModelPicker, type Depth } from "../components/ModelPicker";
+import { ModelPicker, type Depth, type Languages } from "../components/ModelPicker";
 import { formatEuroSmall, formatLatencyMs, formatScore, formatTokens } from "../lib/scoreFormat";
 
 function showValue(value: number | string | null | undefined): string {
@@ -116,6 +116,7 @@ export function ScorecardsPage() {
   const [error, setError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [depth, setDepth] = useState<Depth>("quick");
+  const [languages, setLanguages] = useState<Languages>("scenario");
   const [busy, setBusy] = useState(false);
   const [watching, setWatching] = useState(false);
 
@@ -180,7 +181,7 @@ export function ScorecardsPage() {
     setBusy(true);
     setError(null);
     try {
-      const job = await api.startRace({ models: chosen, depth });
+      const job = await api.startRace({ models: chosen, depth, languages });
       setBoard((current) => (current ? { ...current, race_job: job } : current));
       if (job.status === "running") setWatching(true);
       else {
@@ -277,6 +278,8 @@ export function ScorecardsPage() {
             onSelected={setChosen}
             depth={depth}
             onDepth={setDepth}
+            languages={languages}
+            onLanguages={setLanguages}
           />
           <div className="race-actions">
             <button

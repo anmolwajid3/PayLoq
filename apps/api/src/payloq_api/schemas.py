@@ -415,6 +415,7 @@ class RaceJobOut(BaseModel):
     judge_enabled: bool
     include_optional: bool
     depth: str = "full"
+    languages: str = "scenario"
     judge_note: str | None = None
     models: list[RaceModelProgress] = Field(default_factory=list)
 
@@ -425,6 +426,8 @@ class RaceStartIn(BaseModel):
     models: list[str] = Field(default_factory=list, max_length=20)
     # "quick": one seed per scenario (a short test run). "full": every seed.
     depth: str = "full"
+    # "scenario": each scenario in its own language. "both": Finnish and English.
+    languages: str = "scenario"
 
 
 class JudgeToggleIn(BaseModel):

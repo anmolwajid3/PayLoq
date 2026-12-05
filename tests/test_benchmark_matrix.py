@@ -148,3 +148,26 @@ def test_usage_is_counted_per_answer_set() -> None:
     add_usage(adapter, {"tokens_in": 3, "tokens_out": 2, "latency_ms": 1})
     assert take_usage(adapter)["tokens_in"] == 3
     assert take_usage(adapter)["calls"] == 0
+
+
+def test_both_languages_give_a_separate_finnish_score() -> None:
+    result = bm.run_matrix(
+        repo_root=ROOT,
+        models=["a:3b"],
+        host="http://unused",
+        seeds=bm.QUICK_SEEDS,
+        use_judge=True,
+        adapter_factory=_Good,
+        judge_factory=lambda _pack: _Judge(),
+        languages="both",
+    )
+    scenarios = result["scenarios"]
+    assert result["languages"] == "both"
+    assert len(result["rows"]) == 2 * len(scenarios)
+    assert {row["language"] for row in result["rows"]} == {"fi", "en"}
+    # The judge compares each language's answers on their own.
+    assert len(result["side_by_side"]) == 2 * len(scenarios)
+    row = result["by_model"][0]
+    assert row["runs_fi"] == row["runs_en"] == len(scenarios)
+    assert row["composite_fi"] is not None and row["composite_en"] is not None
+    assert row["fi_quality_score"] is not None

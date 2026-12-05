@@ -535,6 +535,17 @@ const dict = {
     fi: "Tallennetusta skenaariosta (kirjoittajaa ei kirjattu).",
     en: "From the saved scenario (the writer was not recorded).",
   },
+  languagesTitle: { fi: "Kieli", en: "Language" },
+  languagesScenario: {
+    fi: "Jokainen skenaario omalla kielellään",
+    en: "Each scenario in its own language",
+  },
+  languagesBoth: {
+    fi: "Suomeksi ja englanniksi (erillinen suomen arvio, kaksi kertaa pidempi)",
+    en: "In Finnish and in English (a separate Finnish score; takes twice as long)",
+  },
+  reportOverallFi: { fi: "Kokonais suomeksi", en: "Overall in Finnish" },
+  reportOverallEn: { fi: "Kokonais englanniksi", en: "Overall in English" },
   report: { fi: "Raportti", en: "Report" },
   openReport: { fi: "Avaa raportti", en: "Open the report" },
   reportWhat: {

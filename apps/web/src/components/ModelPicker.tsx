@@ -3,6 +3,7 @@ import * as api from "../api";
 import { t } from "../i18n";
 
 export type Depth = "quick" | "full";
+export type Languages = "scenario" | "both";
 
 type Props = {
   lang: "fi" | "en";
@@ -11,10 +12,21 @@ type Props = {
   onSelected: (models: string[]) => void;
   depth: Depth;
   onDepth: (depth: Depth) => void;
+  languages?: Languages;
+  onLanguages?: (languages: Languages) => void;
 };
 
 /** Installed models grouped by size and purpose, plus a quick / full choice. */
-export function ModelPicker({ lang, disabled, selected, onSelected, depth, onDepth }: Props) {
+export function ModelPicker({
+  lang,
+  disabled,
+  selected,
+  onSelected,
+  depth,
+  onDepth,
+  languages = "scenario",
+  onLanguages,
+}: Props) {
   const [data, setData] = useState<api.InstalledModels | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,6 +112,29 @@ export function ModelPicker({ lang, disabled, selected, onSelected, depth, onDep
           {t("depthFull", lang)}
         </label>
       </div>
+      {onLanguages && (
+        <div className="model-group">
+          <strong>{t("languagesTitle", lang)}</strong>
+          <label className="check-row">
+            <input
+              type="radio"
+              name="languages"
+              checked={languages === "scenario"}
+              onChange={() => onLanguages("scenario")}
+            />
+            {t("languagesScenario", lang)}
+          </label>
+          <label className="check-row">
+            <input
+              type="radio"
+              name="languages"
+              checked={languages === "both"}
+              onChange={() => onLanguages("both")}
+            />
+            {t("languagesBoth", lang)}
+          </label>
+        </div>
+      )}
     </fieldset>
   );
 }
