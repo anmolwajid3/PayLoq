@@ -361,7 +361,8 @@ class AnthropicCloudAdapter(LlmAdapter):
         self._assert_synthetic(self.scenario_id)
         prompt = (
             "Answer the numeric probe using ONLY Figures JSON. "
-            'Return ONLY JSON like {"value": <number-or-null>}.\n\n'
+            "Return ONLY JSON in the shape the probe asks for "
+            '(usually {"value": <number-or-null>}).\n\n'
             f"Figures JSON:\n{json.dumps(pack_summary, ensure_ascii=False)}\n\n"
             f"Probe:\n{question}\n"
         )

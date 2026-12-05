@@ -574,6 +574,9 @@ class ProbeSpec:
     question_en: str
     absolute_tol: float | None = None  # e.g. week index
     tol: float = 0.02
+    # "number": one value read from the figures. "changes": every monthly line's change
+    # last month vs the month before. "biggest_change": the month revenue moved most.
+    kind: str = "number"
 
 
 DEFAULT_PROBES: list[ProbeSpec] = [
@@ -602,7 +605,98 @@ DEFAULT_PROBES: list[ProbeSpec] = [
         question_en='In which week does the open-invoice projection first go negative? If never, {"value": null}. Else {"value": <week>}.',
         absolute_tol=0.1,
     ),
+    ProbeSpec(
+        id="mom_changes",
+        key="monthly_series",
+        kind="changes",
+        question_fi=(
+            "Vertaa kuukausilukujen (monthly_series) viimeistä kuukautta sitä edeltävään. "
+            "Laske jokaisen rivin muutos euroina (viimeinen − edellinen; lasku on negatiivinen). "
+            'Vastaa JSON: {"revenue": <luku>, "costs": <luku>, "result": <luku>, '
+            '"cash": <luku>, "receivables": <luku>}'
+        ),
+        question_en=(
+            "Compare the last month in the monthly figures (monthly_series) with the month "
+            "before it. Work out each line's change in euros (last − previous; a fall is "
+            'negative). Reply JSON: {"revenue": <number>, "costs": <number>, '
+            '"result": <number>, "cash": <number>, "receivables": <number>}'
+        ),
+    ),
+    ProbeSpec(
+        id="mom_biggest_change",
+        key="monthly_series",
+        kind="biggest_change",
+        question_fi=(
+            "Minä kuukautena liikevaihto muuttui eniten edellisestä kuukaudesta (euroina, "
+            'ylös tai alas)? Vastaa JSON: {"value": "VVVV-KK", "direction": "up" tai "down"}'
+        ),
+        question_en=(
+            "In which month did revenue change the most from the month before (in euros, "
+            'up or down)? Reply JSON: {"value": "YYYY-MM", "direction": "up" or "down"}'
+        ),
+    ),
 ]
+
+
+def _json_field(text: str, name: str) -> str | None:
+    """The raw value of a JSON-ish field in an answer (quoted or bare), or None."""
+    pattern = r'"' + re.escape(name) + r'"\s*:\s*(?:"([^"]*)"|([^,}\n]+))'
+    match = re.search(pattern, text or "", re.I)
+    if not match:
+        return None
+    return (match.group(1) if match.group(1) is not None else match.group(2)).strip()
+
+
+def grade_month_changes(answer_text: str, summary: dict[str, Any], *, tol: float = 0.02) -> GradeDetail:
+    """Each monthly line's change (last vs previous month), checked by code."""
+    from payloq_benchmark.pack_summary import month_changes
+
+    expected = (month_changes(summary) or {}).get("last") or {}
+    if not expected:
+        return GradeDetail(score=0.0, notes="fewer than two months in the figures")
+    per_field: dict[str, float] = {}
+    for name, truth in expected.items():
+        raw = _json_field(answer_text, name)
+        got = parse_unified_number(raw) if raw is not None else None
+        if got is None:
+            per_field[name] = 0.0
+        elif abs(truth) < 1.0:
+            per_field[name] = 1.0 if abs(got - truth) <= 1.0 else 0.0
+        else:
+            per_field[name] = round(_rel_score(got, truth, tol=tol), 4)
+    score = sum(per_field.values()) / len(per_field)
+    return GradeDetail(
+        score=round(score, 4),
+        notes="; ".join(f"{k}={v:.2f}" for k, v in per_field.items()),
+        per_field=per_field,
+    )
+
+
+def grade_biggest_change(answer_text: str, summary: dict[str, Any]) -> GradeDetail:
+    """Month of the largest revenue move (0.7) and its direction (0.3)."""
+    from payloq_benchmark.pack_summary import month_changes
+
+    truth = (month_changes(summary) or {}).get("biggest_revenue_change")
+    if not truth:
+        return GradeDetail(score=0.0, notes="fewer than two months in the figures")
+    text = answer_text or ""
+    month = _json_field(text, "value") or _json_field(text, "month") or ""
+    found = re.search(r"\b(\d{4})-(\d{1,2})\b", month) or re.search(r"\b(\d{4})-(\d{1,2})\b", text)
+    got_month = f"{found.group(1)}-{int(found.group(2)):02d}" if found else None
+    direction = (_json_field(text, "direction") or "").lower()
+    if not direction:
+        low = text.lower()
+        direction = "down" if any(w in low for w in ("down", "fell", "drop", "lask", "alas")) else (
+            "up" if any(w in low for w in ("up", "rose", "grew", "nous", "ylös", "kasv")) else ""
+        )
+    month_ok = got_month == truth["month"]
+    direction_ok = direction.startswith(truth["direction"])
+    score = 0.7 * month_ok + 0.3 * direction_ok
+    return GradeDetail(
+        score=round(score, 4),
+        notes=f"got={got_month} {direction or '?'} expected={truth['month']} {truth['direction']}",
+        per_field={"month": float(month_ok), "direction": float(direction_ok)},
+    )
 
 
 def grade_probes(
@@ -619,7 +713,18 @@ def grade_probes(
     for probe in probes:
         expected = pack_summary.get(probe.key)
         text = answers.get(probe.id, "")
-        if expected is None and probe.key == "first_negative_projection_week":
+        if probe.kind in {"changes", "biggest_change"}:
+            from payloq_benchmark.pack_summary import month_changes
+
+            if not month_changes(pack_summary):
+                # Figures without month-by-month rows: the question cannot be answered,
+                # so it does not count for or against the model.
+                continue
+        if probe.kind == "changes":
+            detail = grade_month_changes(text, pack_summary, tol=probe.tol)
+        elif probe.kind == "biggest_change":
+            detail = grade_biggest_change(text, pack_summary)
+        elif expected is None and probe.key == "first_negative_projection_week":
             # Never negative: accept null / none / ei / never
             low = text.lower()
             ok = any(tok in low for tok in ("null", "none", "ei mene", "never", "ei negatiiv"))

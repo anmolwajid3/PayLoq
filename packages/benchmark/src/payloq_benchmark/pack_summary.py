@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from typing import Any
 
 from payloq_schemas.models import ScenarioPack
@@ -63,11 +64,82 @@ def build_pack_summary(pack: ScenarioPack) -> dict[str, Any]:
             None,
         ),
         "balance_history_last": cash.balance_history[-1].balance if cash.balance_history else None,
+        # Month by month, so a model has to work out the changes itself (work order B:
+        # identify changes between months). The expected changes are not given here;
+        # graders compute them from these rows.
+        "monthly_series": monthly_series(pack),
         "allowed_facts": [
             "All figures above are produced by code from parameters.",
             "Projection excludes payroll/tax/recurring costs; overdue sales assumed paid in week 1.",
             "Do not invent external causes (customers leaving, bank freezes, fraud, etc.).",
         ],
+    }
+
+
+# Monthly lines a model is asked to compare, with plain labels (en, fi).
+SERIES_FIELDS: dict[str, tuple[str, str]] = {
+    "revenue": ("Revenue", "Liikevaihto"),
+    "costs": ("Operating costs", "Liiketoiminnan kulut"),
+    "result": ("Net result", "Nettotulos"),
+    "cash": ("Cash", "Kassa"),
+    "receivables": ("Receivables", "Myyntisaamiset"),
+}
+
+
+def monthly_series(pack: ScenarioPack) -> list[dict[str, Any]]:
+    """One row per month with the lines a model is asked to compare."""
+    rows: list[dict[str, Any]] = []
+    for month in pack.monthly_reports.months:
+        inc = month.income_statement
+        costs = (
+            inc.materials_and_services
+            + inc.personnel_costs
+            + inc.other_operating_costs
+            + inc.depreciation
+        )
+        rows.append(
+            {
+                "month": month.month,
+                "revenue": round(inc.revenue, 2),
+                "costs": round(costs, 2),
+                "result": round(inc.net_result, 2),
+                "cash": round(month.balance_sheet.assets.cash, 2),
+                "receivables": round(month.balance_sheet.assets.receivables, 2),
+            }
+        )
+    return rows
+
+
+def month_changes(summary: dict[str, Any]) -> dict[str, Any]:
+    """Answer key for the change questions, worked out from ``monthly_series``.
+
+    ``last``: each line's change from the month before the last month to the last.
+    ``biggest_revenue_change``: the month whose revenue moved most from the month
+    before (by euros), and whether it went up or down. Empty when there are fewer
+    than two months.
+    """
+    rows = [row for row in summary.get("monthly_series") or [] if isinstance(row, dict)]
+    if len(rows) < 2:
+        return {}
+    last, prev = rows[-1], rows[-2]
+    changes = {
+        key: round(float(last.get(key) or 0.0) - float(prev.get(key) or 0.0), 2)
+        for key in SERIES_FIELDS
+    }
+    best: tuple[float, str, str] | None = None
+    for before, after in itertools.pairwise(rows):
+        delta = float(after.get("revenue") or 0.0) - float(before.get("revenue") or 0.0)
+        if best is None or abs(delta) > abs(best[0]):
+            best = (delta, str(after.get("month")), "up" if delta >= 0 else "down")
+    return {
+        "last": changes,
+        "biggest_revenue_change": {
+            "month": best[1],
+            "direction": best[2],
+            "change": round(best[0], 2),
+        }
+        if best
+        else None,
     }
 
 

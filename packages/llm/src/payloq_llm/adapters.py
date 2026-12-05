@@ -51,6 +51,7 @@ from payloq_llm.nl_param_hints import (
 from payloq_llm.params_coerce import coerce_parameters_dict
 from payloq_llm.invoice_text_defaults import default_invoice_texts
 from payloq_llm.text_sanitize import sanitize_invoice_texts
+import itertools
 
 
 class LlmAdapter(ABC):
@@ -555,7 +556,13 @@ class StubLlmAdapter(LlmAdapter):
         }
         key = key_map.get(probe_id)
         value = pack_summary.get(key) if key else None
-        if value is None and probe_id == "first_negative_projection_week":
+        changes = _stub_month_changes(pack_summary)
+        if probe_id == "mom_changes":
+            out = json.dumps(changes.get("last") or {})
+        elif probe_id == "mom_biggest_change":
+            best = changes.get("biggest") or {}
+            out = json.dumps({"value": best.get("month"), "direction": best.get("direction")})
+        elif value is None and probe_id == "first_negative_projection_week":
             out = '{"value": null}'
         else:
             out = json.dumps({"value": value})
@@ -717,7 +724,8 @@ class OllamaAdapter(LlmAdapter):
         _ = probe_id
         prompt = (
             "Answer the numeric probe using ONLY Figures JSON. "
-            'Return ONLY JSON like {"value": <number-or-null>}.\n\n'
+            "Return ONLY JSON in the shape the probe asks for "
+            '(usually {"value": <number-or-null>}).\n\n'
             f"Figures JSON:\n{json.dumps(pack_summary, ensure_ascii=False)}\n\n"
             f"Probe:\n{question}\n"
         )
@@ -1198,3 +1206,18 @@ def input_from_descriptions(
         parameters_from_language_model=validated,
         invoice_texts=invoice_texts,
     )
+
+
+def _stub_month_changes(summary: dict[str, Any]) -> dict[str, Any]:
+    """Exact month-on-month changes from ``monthly_series`` (stub answers are correct)."""
+    rows = [row for row in summary.get("monthly_series") or [] if isinstance(row, dict)]
+    if len(rows) < 2:
+        return {}
+    keys = [key for key in rows[-1] if key != "month"]
+    last = {key: round(float(rows[-1][key]) - float(rows[-2][key]), 2) for key in keys}
+    moves = [
+        (float(after["revenue"]) - float(before["revenue"]), str(after["month"]))
+        for before, after in itertools.pairwise(rows)
+    ]
+    delta, month = max(moves, key=lambda item: abs(item[0]))
+    return {"last": last, "biggest": {"month": month, "direction": "up" if delta >= 0 else "down"}}

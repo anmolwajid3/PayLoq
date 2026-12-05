@@ -91,7 +91,7 @@ const dict = {
   packModel: { fi: "Pakettimalli", en: "Pack model" },
   colParam: { fi: "Param", en: "Param" },
   colRead: { fi: "Luku", en: "Read" },
-  colMom: { fi: "MoM", en: "MoM" },
+  colMom: { fi: "Kuukausimuutokset", en: "Month changes" },
   colInterp: { fi: "Tulkinta", en: "Interp" },
   colFi: { fi: "FI", en: "FI" },
   colLatency: { fi: "Latency", en: "Latency" },
