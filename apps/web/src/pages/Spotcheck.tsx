@@ -4,6 +4,7 @@ import type { AnswerCard, DataCard, Rating, ReviewPayload } from "../api";
 import { useAuth } from "../auth";
 import { fmtEur } from "../lib/format";
 import { t, type MsgKey } from "../i18n";
+import { isTotalLine, itemLabel, valueLabel } from "../lib/itemLabels";
 
 type Lang = "fi" | "en";
 type Tab = "data" | "answers";
@@ -20,72 +21,74 @@ function score(value: number | null | undefined): string {
   return value == null ? "—" : value.toFixed(2);
 }
 
-function label(key: string): string {
-  return key.replaceAll("_", " ");
-}
-
 function money(value: unknown, lang: Lang): string {
   return typeof value === "number" ? fmtEur(value, lang) : String(value ?? "—");
 }
 
-function KeyValueTable({ data, lang }: { data: Record<string, unknown>; lang: Lang }) {
+function SheetTable({ data, lang }: { data: Record<string, unknown>; lang: Lang }) {
+  const rows: { key: string; label: string; value?: unknown; group?: boolean }[] = [];
+  for (const [key, value] of Object.entries(data)) {
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      rows.push({ key, label: itemLabel(key, lang), group: true });
+      for (const [inner, v] of Object.entries(value as Record<string, unknown>)) {
+        if (!v || typeof v !== "object") rows.push({ key: inner, label: itemLabel(inner, lang), value: v });
+      }
+    } else {
+      rows.push({ key, label: itemLabel(key, lang), value });
+    }
+  }
   return (
-    <table className="data-table compact">
+    <table className="data-table compact sheet-table">
       <tbody>
-        {Object.entries(data).map(([key, value]) =>
-          value && typeof value === "object" && !Array.isArray(value) ? (
-            <tr key={key}>
-              <th colSpan={2}>{label(key)}</th>
+        {rows.map((row, index) =>
+          row.group ? (
+            <tr key={`${row.key}-${index}`} className="is-group">
+              <td colSpan={2}>{row.label}</td>
             </tr>
           ) : (
-            <tr key={key}>
-              <td>{label(key)}</td>
-              <td className="num">{money(value, lang)}</td>
+            <tr key={`${row.key}-${index}`} className={isTotalLine(row.key) ? "is-total" : undefined}>
+              <td>{row.label}</td>
+              <td className="num">{money(row.value, lang)}</td>
             </tr>
           ),
         )}
-        {Object.entries(data)
-          .filter(([, value]) => value && typeof value === "object" && !Array.isArray(value))
-          .map(([key, value]) =>
-            Object.entries(value as Record<string, unknown>).map(([inner, v]) =>
-              v && typeof v === "object" ? null : (
-                <tr key={`${key}.${inner}`}>
-                  <td>
-                    {label(key)} · {label(inner)}
-                  </td>
-                  <td className="num">{money(v, lang)}</td>
-                </tr>
-              ),
-            ),
-          )}
       </tbody>
     </table>
   );
 }
 
+const HIDDEN_COLUMNS = ["vat_eur", "amount_net_eur"];
+
 function RowsTable({ rows, lang }: { rows: Record<string, unknown>[]; lang: Lang }) {
   if (!rows.length) return <p className="muted">—</p>;
-  const keys = Object.keys(rows[0]).filter((key) => !["vat_eur", "amount_net_eur"].includes(key));
+  const keys = Object.keys(rows[0]).filter((key) => !HIDDEN_COLUMNS.includes(key));
   return (
     <div className="table-wrap">
-      <table className="data-table compact">
+      <table className="data-table compact sheet-table">
         <thead>
           <tr>
             {keys.map((key) => (
-              <th key={key}>{label(key)}</th>
+              <th key={key} className={typeof rows[0][key] === "number" ? "num" : undefined}>
+                {itemLabel(key, lang)}
+              </th>
             ))}
           </tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
             <tr key={index}>
-              {keys.map((key) => (
-                <td key={key} className={typeof row[key] === "number" ? "num" : undefined}>
-                  {typeof row[key] === "number" && key !== "week"
-                    ? money(row[key], lang)
-                    : String(row[key] ?? "—")}
-                </td>
-              ))}
+              {keys.map((key) => {
+                const value = row[key];
+                return (
+                  <td key={key} className={typeof value === "number" ? "num" : undefined}>
+                    {typeof value === "number" && key !== "week"
+                      ? money(value, lang)
+                      : typeof value === "string"
+                        ? valueLabel(value, lang)
+                        : String(value ?? "—")}
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>
@@ -103,17 +106,17 @@ function DataContent({ card, lang }: { card: DataCard; lang: Lang }) {
     };
     return (
       <>
-        <p>
-          <strong>{content.month}</strong>
+        <p className="tag is-gold" style={{ width: "fit-content" }}>
+          {content.month}
         </p>
         <div className="two-col">
           <div>
             <h4>{t("incomeStatement", lang)}</h4>
-            <KeyValueTable data={content.income_statement} lang={lang} />
+            <SheetTable data={content.income_statement} lang={lang} />
           </div>
           <div>
             <h4>{t("balanceSheet", lang)}</h4>
-            <KeyValueTable data={content.balance_sheet} lang={lang} />
+            <SheetTable data={content.balance_sheet} lang={lang} />
           </div>
         </div>
       </>
@@ -121,6 +124,13 @@ function DataContent({ card, lang }: { card: DataCard; lang: Lang }) {
   }
   return <RowsTable rows={card.content as Record<string, unknown>[]} lang={lang} />;
 }
+
+const VERDICT_STYLE: Record<string, string> = {
+  credible: "is-yes",
+  not_credible: "is-no",
+  unsure: "is-maybe",
+};
+const RATING_STYLE: Record<string, string> = { yes: "is-yes", partly: "is-maybe", no: "is-no" };
 
 function DataReview({
   card,
@@ -150,43 +160,49 @@ function DataReview({
 
   const description = lang === "fi" ? card.context.description_fi : card.context.description_en;
   return (
-    <div className="review-card">
-      <p className="muted">
-        {t("reviewSource", lang)}: <strong>{card.source}</strong> ·{" "}
-        {t(`reviewKind_${card.kind}` as MsgKey, lang)}
-      </p>
-      <blockquote className="quote-text">{description}</blockquote>
-      <p className="muted">
-        {card.context.industry} · {card.context.company_size}
-      </p>
+    <div>
+      <div className="chips" style={{ marginBottom: "0.75rem" }}>
+        <span className="tag">
+          {t("reviewSource", lang)}: <b>{card.source.replace(/_/g, " ")}</b>
+        </span>
+        <span className="tag">{t(`reviewKind_${card.kind}` as MsgKey, lang)}</span>
+        <span className="tag">
+          {card.context.industry} · {card.context.company_size}
+        </span>
+      </div>
+      <blockquote className="review-quote">{description}</blockquote>
       <DataContent card={card} lang={lang} />
-      <fieldset className="review-choice">
-        <legend>{t("reviewDataQuestion", lang)}</legend>
-        {VERDICTS.map((value) => (
-          <label key={value} className="check-row">
-            <input
-              type="radio"
-              name={`verdict-${card.id}`}
-              checked={verdict === value}
-              onChange={() => setVerdict(value)}
-            />
-            {t(`verdict_${value}` as MsgKey, lang)}
-          </label>
-        ))}
+      <fieldset className="review-choice-plain">
+        <legend className="review-question">{t("reviewDataQuestion", lang)}</legend>
+        <div className="choice-grid">
+          {VERDICTS.map((value) => (
+            <label key={value} className={`choice-btn ${VERDICT_STYLE[value]}`}>
+              <input
+                type="radio"
+                name={`verdict-${card.id}`}
+                checked={verdict === value}
+                onChange={() => setVerdict(value)}
+              />
+              {t(`verdict_${value}` as MsgKey, lang)}
+            </label>
+          ))}
+        </div>
       </fieldset>
-      <label className="field">
-        {t("reviewNote", lang)}
-        <textarea value={note} rows={2} onChange={(event) => setNote(event.target.value)} />
-      </label>
+      <div className="review-foot">
+        <label>
+          {t("reviewNote", lang)}
+          <textarea value={note} rows={2} onChange={(event) => setNote(event.target.value)} />
+        </label>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy || !verdict}
+          onClick={() => void save()}
+        >
+          {card.review ? t("reviewSaveAgain", lang) : t("reviewSaveNext", lang)}
+        </button>
+      </div>
       {error && <p className="error-banner">{error}</p>}
-      <button
-        type="button"
-        className="btn btn-primary btn-small"
-        disabled={busy || !verdict}
-        onClick={() => void save()}
-      >
-        {card.review ? t("reviewSaveAgain", lang) : t("reviewSave", lang)}
-      </button>
     </div>
   );
 }
@@ -219,53 +235,74 @@ function AnswerReview({
   }
 
   return (
-    <div className="review-card">
-      <p className="muted">
-        {t("reviewScenario", lang)}: <strong>{card.scenario_id}</strong> ·{" "}
-        {t("reviewModelHidden", lang)}
-      </p>
-      {card.question && <p className="muted">{card.question}</p>}
-      <pre className="compare-answer">{card.answer || "—"}</pre>
+    <div>
+      <div className="chips" style={{ marginBottom: "0.75rem" }}>
+        <span className="tag">
+          {t("reviewScenario", lang)}: <b>{card.scenario_id.replace(/_/g, " ")}</b>
+        </span>
+        <span className="tag">{card.language === "fi" ? "suomi" : "English"}</span>
+        <span className="tag is-gold">{t("reviewModelHidden", lang)}</span>
+      </div>
+      {card.question && (
+        <>
+          <div className="stat-label">{t("reviewQuestionLabel", lang)}</div>
+          <p style={{ marginTop: "0.25rem" }}>{card.question}</p>
+        </>
+      )}
+      <div className="stat-label">{t("reviewAnswerTitle", lang)}</div>
+      <pre className="answer-box" style={{ marginTop: "0.35rem" }}>
+        {card.answer || "—"}
+      </pre>
       {card.withheld && <p className="muted">{t("reviewWithheld", lang)}</p>}
+      <h3 className="review-question">{t("reviewRateTitle", lang)}</h3>
       {AXES.map((axis) => (
-        <fieldset key={axis} className="review-choice">
+        <fieldset key={axis} className="axis-row">
           <legend>{t(`axis_${axis}` as MsgKey, lang)}</legend>
-          {RATINGS.map((value) => (
-            <label key={value} className="check-row">
-              <input
-                type="radio"
-                name={`${card.id}-${axis}`}
-                checked={ratings[axis] === value}
-                onChange={() => setRatings({ ...ratings, [axis]: value })}
-              />
-              {t(`rating_${value}` as MsgKey, lang)}
-            </label>
-          ))}
+          <div className="choice-grid">
+            {RATINGS.map((value) => (
+              <label key={value} className={`choice-btn ${RATING_STYLE[value]}`}>
+                <input
+                  type="radio"
+                  name={`${card.id}-${axis}`}
+                  checked={ratings[axis] === value}
+                  onChange={() => setRatings({ ...ratings, [axis]: value })}
+                />
+                {t(`rating_${value}` as MsgKey, lang)}
+              </label>
+            ))}
+          </div>
         </fieldset>
       ))}
-      <label className="field">
-        {t("reviewNote", lang)}
-        <textarea value={note} rows={2} onChange={(event) => setNote(event.target.value)} />
-      </label>
+      <div className="review-foot">
+        <label>
+          {t("reviewNote", lang)}
+          <textarea value={note} rows={2} onChange={(event) => setNote(event.target.value)} />
+        </label>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy || !complete}
+          onClick={() => void save()}
+        >
+          {card.reviewed ? t("reviewSaveAgain", lang) : t("reviewSaveNext", lang)}
+        </button>
+      </div>
       {error && <p className="error-banner">{error}</p>}
-      <button
-        type="button"
-        className="btn btn-primary btn-small"
-        disabled={busy || !complete}
-        onClick={() => void save()}
-      >
-        {card.reviewed ? t("reviewSaveAgain", lang) : t("reviewSave", lang)}
-      </button>
       {card.reviewed && (
-        <div className="review-reveal">
-          <p>
-            <strong>{t("reviewRevealTitle", lang)}</strong> {card.model}
-          </p>
-          <p>
-            {t("colJudge", lang)}: {score(card.judge_score)} · {t("reviewCodeScore", lang)}:{" "}
-            {score(card.code_score)}
-          </p>
-          {card.judge_notes && <p className="muted">{card.judge_notes}</p>}
+        <div className="reveal-card">
+          <div>
+            <span className="stat-label">{t("reviewRevealTitle", lang)}</span>{" "}
+            <strong>{card.model}</strong>
+          </div>
+          <div className="chips">
+            <span className="tag">
+              {t("colJudge", lang)}: <b>{score(card.judge_score)}</b>
+            </span>
+            <span className="tag">
+              {t("reviewCodeScore", lang)}: <b>{score(card.code_score)}</b>
+            </span>
+          </div>
+          {card.judge_notes && <p className="muted" style={{ margin: 0 }}>{card.judge_notes}</p>}
         </div>
       )}
     </div>
@@ -307,92 +344,192 @@ export function SpotcheckPage() {
     if (index < cards.length - 1) setIndex(index + 1);
   }
 
+  const dataDone = (payload?.data ?? []).filter((card) => card.review).length;
+  const answersDone = (payload?.answers ?? []).filter((card) => card.reviewed).length;
+  const position = Math.min(index, Math.max(cards.length - 1, 0));
+
+  function switchTab(next: Tab) {
+    setTab(next);
+    setIndex(0);
+  }
+
+  function dotClass(card: DataCard | AnswerCard): string {
+    if ("kind" in card) {
+      if (!card.review) return "sample-dot";
+      if (card.review.verdict === "not_credible") return "sample-dot is-bad";
+      if (card.review.verdict === "unsure") return "sample-dot is-unsure";
+      return "sample-dot is-done";
+    }
+    return card.reviewed ? "sample-dot is-done" : "sample-dot";
+  }
+
   return (
-    <section className="panel">
-      <h1>{t("spotcheck", lang)}</h1>
-      <div className="page-intro">
-        <strong>{t("spotcheckWhatTitle", lang)}</strong>
-        <p>{t("reviewWhat", lang)}</p>
-        <p>{t("reviewHowTo", lang)}</p>
-      </div>
+    <div className="dash">
+      <header className="dash-head">
+        <div>
+          <h1>{t("spotcheck", lang)}</h1>
+          <p className="dash-sub">{t("spotSub", lang)}</p>
+        </div>
+      </header>
       {error && <div className="error-banner">{error}</div>}
-      {summary && (
-        <div className="review-summary">
-          <div>
-            <span className="muted">{t("reviewDataDone", lang)}</span>
-            <strong>
-              {summary.data_reviewed} · {t("reviewCredible", lang)} {pct(summary.data_credible_share)}
-            </strong>
+      {summary && payload && (
+        <div className="stat-grid">
+          <div className="stat-card is-gold">
+            <span className="stat-label">{t("reviewDataDone", lang)}</span>
+            <span className="stat-value">
+              {t("statOfTotal", lang)
+                .replace("{n}", String(dataDone))
+                .replace("{total}", String(payload.data.length))}
+            </span>
+            <div className="bar bar-gold">
+              <span style={{ width: `${payload.data.length ? (dataDone / payload.data.length) * 100 : 0}%` }} />
+            </div>
           </div>
-          <div>
-            <span className="muted">{t("reviewAnswersDone", lang)}</span>
-            <strong>
-              {summary.answers_reviewed} · {t("reviewAgreement", lang)}{" "}
-              {pct(summary.agreement_with_judge)}
-            </strong>
+          <div className="stat-card is-ok">
+            <span className="stat-label">{t("reviewDataCredible", lang)}</span>
+            <span className="stat-value">{pct(summary.data_credible_share)}</span>
+            <span className="stat-hint">
+              {t("statRatedSamples", lang).replace("{n}", String(summary.data_reviewed))}
+            </span>
+          </div>
+          <div className="stat-card is-gold">
+            <span className="stat-label">{t("reviewAnswersDone", lang)}</span>
+            <span className="stat-value">
+              {t("statOfTotal", lang)
+                .replace("{n}", String(answersDone))
+                .replace("{total}", String(payload.answers.length))}
+            </span>
+            <div className="bar bar-gold">
+              <span
+                style={{
+                  width: `${payload.answers.length ? (answersDone / payload.answers.length) * 100 : 0}%`,
+                }}
+              />
+            </div>
+          </div>
+          <div className="stat-card is-info">
+            <span className="stat-label">{t("reviewJudgeAgree", lang)}</span>
+            <span className="stat-value">{pct(summary.agreement_with_judge)}</span>
+            <span className="stat-hint">
+              {t("statComparedPairs", lang).replace("{n}", String(summary.agreement_pairs))}
+            </span>
           </div>
         </div>
       )}
-      <div className="tabs">
-        <button
-          type="button"
-          className={tab === "data" ? "btn btn-small active" : "btn btn-ghost btn-small"}
-          onClick={() => {
-            setTab("data");
-            setIndex(0);
-          }}
-        >
-          {t("reviewTabData", lang)}
-        </button>
-        <button
-          type="button"
-          className={tab === "answers" ? "btn btn-small active" : "btn btn-ghost btn-small"}
-          onClick={() => {
-            setTab("answers");
-            setIndex(0);
-          }}
-        >
-          {t("reviewTabAnswers", lang)}
-        </button>
-      </div>
-      {payload && !cards.length && (
-        <p className="muted">
-          {tab === "answers" ? t("reviewNoAnswers", lang) : t("reviewNoData", lang)}
-        </p>
-      )}
-      {current && (
-        <>
-          <div className="row-actions">
-            <button
-              type="button"
-              className="btn btn-ghost btn-small"
-              disabled={index === 0}
-              onClick={() => setIndex(index - 1)}
-            >
-              {t("previous", lang)}
-            </button>
-            <span>
-              {t("reviewItemOf", lang)
-                .replace("{n}", String(Math.min(index, cards.length - 1) + 1))
-                .replace("{total}", String(cards.length))
-                .replace("{done}", String(done))}
-            </span>
-            <button
-              type="button"
-              className="btn btn-ghost btn-small"
-              disabled={index >= cards.length - 1}
-              onClick={() => setIndex(index + 1)}
-            >
-              {t("next", lang)}
-            </button>
-          </div>
-          {"kind" in current ? (
-            <DataReview key={current.id} card={current} lang={lang} onSaved={saved} />
-          ) : (
-            <AnswerReview key={current.id} card={current} lang={lang} onSaved={saved} />
+      <div className="dash-grid">
+        <div className="dash-main">
+          <section className="card">
+            <div className="review-head">
+              <div className="seg-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === "data"}
+                  className={tab === "data" ? "is-active" : undefined}
+                  onClick={() => switchTab("data")}
+                >
+                  {t("reviewTabData", lang)}
+                  <span className="count">{payload?.data.length ?? 0}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === "answers"}
+                  className={tab === "answers" ? "is-active" : undefined}
+                  onClick={() => switchTab("answers")}
+                >
+                  {t("reviewTabAnswers", lang)}
+                  <span className="count">{payload?.answers.length ?? 0}</span>
+                </button>
+              </div>
+              {current && (
+                <div className="row-actions" style={{ alignItems: "center" }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-small"
+                    disabled={position === 0}
+                    onClick={() => setIndex(position - 1)}
+                  >
+                    ← {t("previous", lang)}
+                  </button>
+                  <span className="muted small">
+                    {t("reviewItemOf", lang)
+                      .replace("{n}", String(position + 1))
+                      .replace("{total}", String(cards.length))
+                      .replace("{done}", String(done))}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-small"
+                    disabled={position >= cards.length - 1}
+                    onClick={() => setIndex(position + 1)}
+                  >
+                    {t("next", lang)} →
+                  </button>
+                </div>
+              )}
+            </div>
+            {payload && !cards.length && (
+              <div className="empty-state">
+                {tab === "answers" ? t("reviewNoAnswers", lang) : t("reviewNoData", lang)}
+              </div>
+            )}
+            {cards.length > 0 && done === cards.length && (
+              <p className="tag is-ok" style={{ width: "fit-content", whiteSpace: "normal" }}>
+                ✓ {t("reviewAllDone", lang)}
+              </p>
+            )}
+            {current &&
+              ("kind" in current ? (
+                <DataReview key={current.id} card={current} lang={lang} onSaved={saved} />
+              ) : (
+                <AnswerReview key={current.id} card={current} lang={lang} onSaved={saved} />
+              ))}
+          </section>
+        </div>
+        <aside className="dash-side">
+          {cards.length > 0 && (
+            <section className="card">
+              <h2>
+                {t("reviewSamples", lang)}
+                <span className="muted">
+                  {done} / {cards.length}
+                </span>
+              </h2>
+              <div className="sample-list">
+                {cards.map((card, i) => (
+                  <button
+                    type="button"
+                    key={card.id}
+                    className={i === position ? "sample-item is-current" : "sample-item"}
+                    onClick={() => setIndex(i)}
+                  >
+                    <span className={dotClass(card)}>{i + 1}</span>
+                    <span className="sample-text">
+                      {"kind" in card ? (
+                        <>
+                          {card.source.replace(/_/g, " ")}
+                          <small>{t(`reviewKind_${card.kind}` as MsgKey, lang)}</small>
+                        </>
+                      ) : (
+                        <>
+                          {card.scenario_id.replace(/_/g, " ")}
+                          <small>{card.question || "—"}</small>
+                        </>
+                      )}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
           )}
-        </>
-      )}
-    </section>
+          <details className="card help-card" open>
+            <summary>{t("spotcheckWhatTitle", lang)}</summary>
+            <p>{t("reviewWhat", lang)}</p>
+            <p>{t("reviewHowTo", lang)}</p>
+          </details>
+        </aside>
+      </div>
+    </div>
   );
 }

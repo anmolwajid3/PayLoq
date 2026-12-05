@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { ScorecardsPage } from "./Scorecards";
 
 vi.mock("../api", () => ({
+  getReview: vi.fn(() => Promise.reject(new Error("no review"))),
   getScorecards: vi.fn(),
   getRace: vi.fn(),
   startRace: vi.fn(),
@@ -202,7 +203,7 @@ function renderPage() {
   );
 }
 
-it("shows the ranked models, the stored why, and the race list", async () => {
+it("shows the ranked models in plain words", async () => {
   vi.mocked(api.getScorecards).mockResolvedValue(BOARD);
   renderPage();
   expect(await screen.findByText("Showing 2 ranked.")).toBeTruthy();
@@ -213,19 +214,20 @@ it("shows the ranked models, the stored why, and the race list", async () => {
     false,
   );
   expect(screen.getAllByText(/claude-sonnet-5-5/).length).toBeGreaterThan(0);
-  expect(screen.getByText(BOARD.why.en)).toBeTruthy();
   expect(screen.getByText("Agreement is below the ranking threshold.")).toBeTruthy();
-  expect(screen.getByText("Showing 2 ranked models by composite score then latency: mistral:7b composite 5 latency 40 ms; phi3:mini composite 4 latency 10 ms.")).toBeTruthy();
-  expect(screen.getAllByText(FINGPT).length).toBeGreaterThan(0);
-  expect(screen.getByText("Optional, off")).toBeTruthy();
   expect(screen.queryByText(/unavailable until a Mac/i)).toBeNull();
   expect(screen.getByText("Cost settings")).toBeTruthy();
-  expect(screen.getByText("40 ms")).toBeTruthy();
-  expect(screen.getByText("0.012 €")).toBeTruthy();
-  expect(screen.getByText(/paid licence/)).toBeTruthy();
+  expect(screen.getAllByText("40 ms").length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/0.012 €/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/paid licence/).length).toBeGreaterThan(0);
   expect((await screen.findAllByText("qwen2.5:3b")).length).toBeGreaterThan(0);
   expect(screen.getByText("Models compared when generating")).toBeTruthy();
   expect(screen.getAllByText("5.00").length).toBeGreaterThan(0);
+  expect(screen.getByText("Ranking")).toBeTruthy();
+  expect(screen.getAllByText("Below the threshold").length).toBe(1);
+  expect(screen.queryByText(/decision_pending|below_threshold|Cap hit|Judge excluded|Race models/)).toBeNull();
+  expect(screen.queryByText(/composite 5 latency/)).toBeNull();
+  expect(screen.getAllByText(/not checked yet/).length).toBeGreaterThan(0);
   expect(screen.queryByText(/sk-or/)).toBeNull();
   expect(screen.queryByText(/ANTHROPIC_API_KEY/)).toBeNull();
   expect(screen.queryByText(/OPENROUTER_API_KEY/)).toBeNull();
@@ -303,9 +305,7 @@ it("shows a finished comparison without waiting for reload", async () => {
   );
   fireEvent.click(await screen.findByRole("button", { name: "Run comparison" }));
   expect(await screen.findByText("Comparison finished. (100%)")).toBeTruthy();
-  expect(
-    screen.getByText("Comparison finished. Results below are saved until you run again."),
-  ).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open the report" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Review spot-check (optional)" })).toBeTruthy();
 });
 

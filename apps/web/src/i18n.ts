@@ -1,6 +1,6 @@
 export type Lang = "fi" | "en";
 
-const dict = {
+export const dict = {
   brandTagline: {
     fi: "Synteettiset talousaineistot — koodi laskee, malli tulkitsee.",
     en: "Synthetic financial datasets — code calculates, the model interprets.",
@@ -1106,6 +1106,87 @@ const dict = {
     fi: "Näin käytät: 1) Kirjoita nimesi. 2) Lue jokainen vastaus ja valitse samaa mieltä / eri mieltä. 3) Paina ”Lähetä pistokoe”. Tuomarin pisteet näkyvät vasta lähetyksen jälkeen, jotta ne eivät ohjaa arviotasi.",
     en: "How to use it: 1) Enter your name. 2) Read each answer and choose agree / disagree. 3) Press “Submit spot-check”. The judge's scores appear only after you submit, so they don't steer your view.",
   },
+  // Dashboard pages (Scorecards, Spot-check, Report)
+  scoreSub: {
+    fi: "Mikä paikallinen kielimalli lukee ja selittää yrityksen luvut parhaiten.",
+    en: "Which local language model reads and explains a company's figures best.",
+  },
+  statWinner: { fi: "Paras kokonaisuutena", en: "Best overall" },
+  statFastest: { fi: "Nopein", en: "Fastest" },
+  statValue: { fi: "Paras hinta-laatu", en: "Best value" },
+  statHuman: { fi: "Ihmisen pistokokeet", en: "Human spot checks" },
+  statPerAnswer: { fi: "{s} / vastaus", en: "{s} per answer" },
+  statPerPoint: { fi: "{eur} laatupistettä kohden", en: "{eur} per quality point" },
+  statHumanHint: {
+    fi: "vastausta tarkistettu · samaa mieltä tuomarin kanssa {pct}",
+    en: "answers checked · {pct} agree with the judge",
+  },
+  statHumanNone: { fi: "Ei vielä aloitettu", en: "Not started yet" },
+  statOfTotal: { fi: "{n} / {total}", en: "{n} of {total}" },
+  rankingTitle: { fi: "Järjestys", en: "Ranking" },
+  rankRule: {
+    fi: "Järjestetty kokonaispisteen mukaan (0–1, suurempi on parempi). Tasapisteissä nopeampi malli on ensin.",
+    en: "Ordered by overall score (0–1, higher is better). With equal scores, the faster model goes first.",
+  },
+  overallShort: { fi: "kokonais", en: "overall" },
+  tagTokens: { fi: "{n} tokenia", en: "{n} tokens" },
+  tagMemory: { fi: "{gb} GB muistia", en: "{gb} GB memory" },
+  tagCost: { fi: "{eur} / ajo", en: "{eur} per run" },
+  spotNone: { fi: "ei vielä tarkistettu", en: "not checked yet" },
+  spotSome: {
+    fi: "{n} tarkistettu · ihmisen pisteet {score}",
+    en: "{n} checked · human score {score}",
+  },
+  judgeLowered: {
+    fi: "koodi laski tuomarin arviota {n} vastauksessa",
+    en: "code lowered the judge's rating for {n} answer(s)",
+  },
+  judgeMissing: { fi: "{n} vastausta ilman tuomarin arviota", en: "{n} answer(s) not judged" },
+  flaggedTag: { fi: "{n} merkittyä vastausta", en: "{n} flagged answer(s)" },
+  allNumbers: { fi: "Kaikki luvut", en: "All numbers" },
+  allNumbersHint: {
+    fi: "Samat tulokset taulukkona. Pisteet 0–1, suurempi on parempi.",
+    en: "The same results as a table. Scores 0–1, higher is better.",
+  },
+  newComparison: { fi: "Uusi vertailu", en: "New comparison" },
+  judgeCardHint: {
+    fi: "Pilvimalli lukee vastaukset ilman mallien nimiä ja arvioi selitysten laadun.",
+    en: "A cloud model reads the answers without model names and rates how good the explanations are.",
+  },
+  scenarioWinner: { fi: "Paras", en: "Best" },
+  modelStatus_ranked: { fi: "Mukana järjestyksessä", en: "Ranked" },
+  modelStatus_decision_pending: { fi: "Mukana järjestyksessä", en: "Ranked" },
+  modelStatus_below_threshold: { fi: "Raja-arvon alla", en: "Below the threshold" },
+  modelStatus_withheld: { fi: "Vastaukset pidätetty", en: "Answers withheld" },
+  modelStatus_unavailable: { fi: "Ei käytettävissä", en: "Not available" },
+  modelStatus_timed_out: { fi: "Liian hidas", en: "Took too long" },
+  colHumanCheck: { fi: "Ihmisen tarkistus", en: "Human check" },
+  spotSub: {
+    fi: "Tarkista itse otoksia luodusta datasta ja mallien vastauksista.",
+    en: "Check samples of the generated data and of the models' answers yourself.",
+  },
+  statRatedSamples: { fi: "{n} otosta arvioitu", en: "{n} samples rated" },
+  statComparedPairs: { fi: "{n} vastausta verrattu tuomariin", en: "{n} answers compared with the judge" },
+  reviewProgress: { fi: "Edistyminen", en: "Progress" },
+  reviewDataCredible: { fi: "Uskottavaksi arvioitu", en: "Judged credible" },
+  reviewJudgeAgree: { fi: "Samaa mieltä tuomarin kanssa", en: "Agree with the judge" },
+  reviewSamples: { fi: "Otokset", en: "Samples" },
+  reviewSaveNext: { fi: "Tallenna ja seuraava", en: "Save and next" },
+  reviewAllDone: {
+    fi: "Kaikki tämän välilehden otokset on tarkistettu. Voit silti muuttaa arviotasi.",
+    en: "Every sample on this tab is checked. You can still change a rating.",
+  },
+  reviewAnswerTitle: { fi: "Mallin vastaus", en: "The model's answer" },
+  reviewQuestionLabel: { fi: "Kysymys", en: "Question" },
+  reviewRateTitle: { fi: "Arvioi vastaus", en: "Rate the answer" },
+  reportSub: {
+    fi: "Mallien tulokset, arviointitapa, ihmisen pistokokeet ja rajoitukset yhdessä paikassa.",
+    en: "How the models did, how they were rated, the human spot checks and the limits, in one place.",
+  },
+  reportCredibleShort: { fi: "uskottava", en: "credible" },
+  reportChartTitle: { fi: "Kokonaispisteet", en: "Overall scores" },
+  reportFinishedShort: { fi: "Valmistui", en: "Finished" },
+  reportRefLegend: { fi: "Raidallinen palkki = pilvivertailu (ei mukana järjestyksessä)", en: "Striped bar = cloud reference (not ranked)" },
 } as const;
 
 export type MsgKey = keyof typeof dict;

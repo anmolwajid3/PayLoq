@@ -7,7 +7,10 @@ import { MachineDetails } from "../components/MachineDetails";
 import { t } from "../i18n";
 import { exportReportPdf } from "../lib/exportReportPdf";
 import {
+  euros,
   findingLines,
+  score,
+  seconds,
   modelCells,
   modelColumns,
   referenceCells,
@@ -47,141 +50,311 @@ export function ReportPage() {
   if (error) return <div className="error-banner">{error}</div>;
   if (!report) return <p className="muted">…</p>;
   const columns = modelColumns(lang);
+  const f = report.findings;
+  const best = report.models.find((m) => m.model === f.best_overall);
+  const finished = report.finished_at
+    ? new Date(report.finished_at).toLocaleString(lang === "fi" ? "fi-FI" : "en-GB")
+    : null;
+  const chartRows = [
+    ...report.models
+      .filter((m) => m.finished)
+      .map((m) => ({ name: m.model, value: m.overall, reference: false })),
+    ...(report.reference?.available
+      ? [{ name: report.reference.model || "—", value: report.reference.overall, reference: true }]
+      : []),
+  ];
+  const spot = report.spot_checks;
+  const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)} %`);
 
   return (
-    <section className="panel">
-      <h1>{lang === "fi" ? report.title_fi : report.title_en}</h1>
-      <p className="report-disclaimer">
-        {lang === "fi" ? report.disclaimer_fi : report.disclaimer_en}
-      </p>
-      <div className="page-intro">
-        <p>{t("reportWhat", lang)}</p>
-      </div>
-      <div className="race-actions">
-        <button
-          type="button"
-          className="btn btn-primary btn-small"
-          onClick={() => exportReportPdf(report, lang)}
-        >
-          {t("reportPdf", lang)}
-        </button>
-        <button type="button" className="btn btn-ghost btn-small" onClick={() => downloadJson(report)}>
-          {t("reportJson", lang)}
-        </button>
-      </div>
-      {report.finished_at && (
-        <p className="muted">
-          {t("reportFinishedAt", lang)}: {report.finished_at}
-          {report.scenarios?.length ? ` · ${report.scenarios.length} ${t("reportScenarios", lang)}` : ""}
-          {report.seeds?.length ? ` · ${report.seeds.length} ${t("reportDatasets", lang)}` : ""}
-          {report.judge_used && report.judge ? ` · ${t("colJudge", lang)}: ${report.judge}` : ""}
-        </p>
+    <div className="dash">
+      <header className="dash-head">
+        <div>
+          <h1>{lang === "fi" ? report.title_fi : report.title_en}</h1>
+          <p className="dash-sub">{t("reportSub", lang)}</p>
+          <p className="disclaimer-pill report-disclaimer">
+            {lang === "fi" ? report.disclaimer_fi : report.disclaimer_en}
+          </p>
+        </div>
+        <div className="dash-actions">
+          <button type="button" className="btn btn-primary" onClick={() => exportReportPdf(report, lang)}>
+            {t("reportPdf", lang)}
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => downloadJson(report)}>
+            {t("reportJson", lang)}
+          </button>
+        </div>
+      </header>
+      {finished && (
+        <div className="chips">
+          <span className="tag">
+            {t("reportFinishedShort", lang)}: <b>{finished}</b>
+          </span>
+          {report.scenarios?.length ? (
+            <span className="tag">
+              <b>{report.scenarios.length}</b> {t("reportScenarios", lang)}
+            </span>
+          ) : null}
+          {report.seeds?.length ? (
+            <span className="tag">
+              <b>{report.seeds.length}</b> {t("reportDatasets", lang)}
+            </span>
+          ) : null}
+          {report.judge_used && report.judge && (
+            <span className="tag">
+              {t("colJudge", lang)}: <b>{report.judge}</b>
+            </span>
+          )}
+        </div>
       )}
       {!report.has_results ? (
-        <p>
-          {t("benchReportEmpty", lang)} <Link to="/scorecards">{t("scorecards", lang)}</Link>
-        </p>
+        <div className="card empty-state">
+          <strong>{t("benchReportEmpty", lang)}</strong>
+          <Link to="/scorecards">{t("scorecards", lang)}</Link>
+        </div>
       ) : (
         <>
-          <div className="report-section">
-            <h2>{t("reportFindings", lang)}</h2>
-            <ul>
-              {findingLines(report, lang).map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
+          <div className="stat-grid">
+            {best && (
+              <div className="stat-card is-gold">
+                <span className="stat-label">{t("statWinner", lang)}</span>
+                <span className="stat-value is-name">{best.model}</span>
+                <span className="stat-hint">
+                  {score(best.overall)} {t("overallShort", lang)}
+                </span>
+              </div>
+            )}
+            {f.best_interpretation && (
+              <div className="stat-card is-ok">
+                <span className="stat-label">{t("reportInterpretation", lang)}</span>
+                <span className="stat-value is-name">{f.best_interpretation.model}</span>
+                <span className="stat-hint">{score(f.best_interpretation.value)}</span>
+              </div>
+            )}
+            {f.fastest && (
+              <div className="stat-card is-info">
+                <span className="stat-label">{t("statFastest", lang)}</span>
+                <span className="stat-value is-name">{f.fastest.model}</span>
+                <span className="stat-hint">
+                  {t("statPerAnswer", lang).replace("{s}", seconds(f.fastest.value))}
+                </span>
+              </div>
+            )}
+            {f.best_value && (
+              <div className="stat-card">
+                <span className="stat-label">{t("statValue", lang)}</span>
+                <span className="stat-value is-name">{f.best_value.model}</span>
+                <span className="stat-hint">
+                  {t("statPerPoint", lang).replace("{eur}", euros(f.best_value.value, lang))}
+                </span>
+              </div>
+            )}
           </div>
-          <div className="report-section">
-            <h2>{t("reportModels", lang)}</h2>
-            <div className="table-wrap">
-              <table className="data-table compact">
-                <thead>
-                  <tr>
-                    {columns.map((column) => (
-                      <th key={column}>{column}</th>
+          <div className="dash-grid">
+            <div className="dash-main">
+              <section className="card">
+                <h2>{t("reportFindings", lang)}</h2>
+                <ul className="plain-list">
+                  {findingLines(report, lang).map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </section>
+              {chartRows.length > 0 && (
+                <section className="card">
+                  <h2>{t("reportChartTitle", lang)}</h2>
+                  <div className="hbar-chart">
+                    {chartRows.map((row) => (
+                      <div
+                        key={row.name}
+                        className={row.reference ? "hbar-row is-reference" : "hbar-row"}
+                      >
+                        <span className="hbar-name" title={row.name}>
+                          {row.name}
+                        </span>
+                        <div className={row.name === f.best_overall ? "bar bar-gold" : "bar"}>
+                          <span
+                            style={{
+                              width: `${Math.max(0, Math.min(1, row.value ?? 0)) * 100}%`,
+                            }}
+                          />
+                        </div>
+                        <b>{score(row.value)}</b>
+                      </div>
                     ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.models.map((model) => (
-                    <tr key={model.model}>
-                      {modelCells(model, lang).map((cell, index) => (
-                        <td key={columns[index]} className={index > 2 ? "num" : undefined}>
-                          {cell}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                  {report.reference && (
-                    <tr className="reference-row">
-                      {referenceCells(report.reference, lang).map((cell, index) => (
-                        <td key={columns[index]} className={index > 2 ? "num" : undefined}>
-                          {cell}
-                        </td>
-                      ))}
-                    </tr>
+                  </div>
+                  {report.reference?.available && (
+                    <p className="field-hint">{t("reportRefLegend", lang)}</p>
                   )}
-                </tbody>
-              </table>
-            </div>
-            {report.reference && <p className="field-hint">{t("reportRefNote", lang)}</p>}
-          </div>
-          {report.by_scenario.length > 0 && (
-            <div className="report-section">
-              <h2>{t("reportByScenario", lang)}</h2>
-              <table className="data-table compact">
-                <tbody>
-                  {report.by_scenario.map((row) => (
-                    <tr key={row.scenario_id}>
-                      <td>{row.scenario_id}</td>
-                      <td>{row.model}</td>
-                      <td className="num">{row.composite == null ? "—" : row.composite.toFixed(2)}</td>
-                    </tr>
+                </section>
+              )}
+              <section className="card table-card">
+                <h2>{t("reportModels", lang)}</h2>
+                <div className="table-wrap">
+                  <table className="data-table compact">
+                    <thead>
+                      <tr>
+                        {columns.map((column, index) => (
+                          <th key={column} className={index > 2 ? "num" : undefined}>
+                            {column}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {report.models.map((model) => (
+                        <tr key={model.model}>
+                          {modelCells(model, lang).map((cell, index) => (
+                            <td key={columns[index]} className={index > 2 ? "num" : undefined}>
+                              {index === 3 ? <strong>{cell}</strong> : cell}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                      {report.reference && (
+                        <tr className="reference-row">
+                          {referenceCells(report.reference, lang).map((cell, index) => (
+                            <td key={columns[index]} className={index > 2 ? "num" : undefined}>
+                              {cell}
+                            </td>
+                          ))}
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                {report.reference && <p className="field-hint">{t("reportRefNote", lang)}</p>}
+              </section>
+              {report.by_scenario.length > 0 && (
+                <section className="card">
+                  <h2>{t("reportByScenario", lang)}</h2>
+                  <div className="tile-grid">
+                    {report.by_scenario.map((row) => (
+                      <div className="tile" key={row.scenario_id}>
+                        <span className="tile-label">{row.scenario_id.replace(/_/g, " ")}</span>
+                        <span className="tile-value">{row.model}</span>
+                        <div className="bar">
+                          <span
+                            style={{
+                              width: `${Math.max(0, Math.min(1, row.composite ?? 0)) * 100}%`,
+                            }}
+                          />
+                        </div>
+                        <div className="tile-foot">
+                          <span>
+                            {score(row.composite)} {t("overallShort", lang)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {report.judge_notes.length > 0 && (
+                <section className="card">
+                  <h2>{t("reportJudgeNotes", lang)}</h2>
+                  <div className="note-list">
+                    {report.judge_notes.map((note) => (
+                      <div className="note-item" key={`${note.scenario_id}-${note.seed}`}>
+                        <div className="chips">
+                          <span className="tag is-gold">{note.scenario_id.replace(/_/g, " ")}</span>
+                          {note.ranking.map((model, i) => (
+                            <span className="tag" key={model}>
+                              {i + 1}. <b>{model}</b>
+                            </span>
+                          ))}
+                        </div>
+                        <p>{note.reason}</p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+              <section className="card">
+                <h2>{t("reportMethod", lang)}</h2>
+                <ul className="plain-list">
+                  {(lang === "fi" ? report.method_fi : report.method_en).map((line) => (
+                    <li key={line}>{line}</li>
                   ))}
-                </tbody>
-              </table>
+                </ul>
+              </section>
             </div>
-          )}
-          <div className="report-section">
-            <h2>{t("reportSpotChecks", lang)}</h2>
-            {spotCheckLines(report, lang).map((line) => (
-              <p key={line}>{line}</p>
-            ))}
-            <Link to="/spotcheck">{t("spotcheck", lang)}</Link>
-          </div>
-          {report.judge_notes.length > 0 && (
-            <div className="report-section">
-              <h2>{t("reportJudgeNotes", lang)}</h2>
-              <ul>
-                {report.judge_notes.map((note) => (
-                  <li key={`${note.scenario_id}-${note.seed}`}>
-                    <strong>{note.scenario_id}</strong>: {note.ranking.join(" > ")} – {note.reason}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <div className="report-section">
-            <MachineDetails machine={report.hardware} lang={lang} />
+            <aside className="dash-side">
+              <section className="card card-gold">
+                <h2>{t("reportSpotChecks", lang)}</h2>
+                <div className="stat-grid" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                  <div className="stat-card">
+                    <span className="stat-label">{t("reviewDataDone", lang)}</span>
+                    <span className="stat-value">{spot.data_reviewed}</span>
+                    <span className="stat-hint">
+                      {t("reportCredibleShort", lang)} {pct(spot.data_credible_share)}
+                    </span>
+                  </div>
+                  <div className="stat-card">
+                    <span className="stat-label">{t("reviewAnswersDone", lang)}</span>
+                    <span className="stat-value">{spot.answers_reviewed}</span>
+                    <span className="stat-hint">
+                      {t("reviewJudgeAgree", lang)} {pct(spot.agreement_with_judge)}
+                    </span>
+                  </div>
+                </div>
+                <div className="sr-only">
+                  {spotCheckLines(report, lang).map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </div>
+                {spot.data_notes.filter((n) => n.note).length > 0 && (
+                  <ul className="plain-list" style={{ marginTop: "0.75rem" }}>
+                    {spot.data_notes
+                      .filter((n) => n.note)
+                      .map((n) => (
+                        <li key={n.id}>{n.note}</li>
+                      ))}
+                  </ul>
+                )}
+                <p style={{ marginBottom: 0 }}>
+                  <Link className="btn btn-ghost btn-small" to="/spotcheck">
+                    {t("spotcheck", lang)} →
+                  </Link>
+                </p>
+              </section>
+              {report.hardware && (
+                <section className="card">
+                  <MachineDetails machine={report.hardware} lang={lang} />
+                </section>
+              )}
+              <section className="card">
+                <h2>{t("reportLimitations", lang)}</h2>
+                <ul className="plain-list">
+                  {(lang === "fi" ? report.limitations_fi : report.limitations_en).map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </section>
+            </aside>
           </div>
         </>
       )}
-      <div className="report-section">
-        <h2>{t("reportMethod", lang)}</h2>
-        <ul>
-          {(lang === "fi" ? report.method_fi : report.method_en).map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      </div>
-      <div className="report-section">
-        <h2>{t("reportLimitations", lang)}</h2>
-        <ul>
-          {(lang === "fi" ? report.limitations_fi : report.limitations_en).map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      </div>
-    </section>
+      {!report.has_results && (
+        <div className="two-col">
+          <section className="card">
+            <h2>{t("reportMethod", lang)}</h2>
+            <ul className="plain-list">
+              {(lang === "fi" ? report.method_fi : report.method_en).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </section>
+          <section className="card">
+            <h2>{t("reportLimitations", lang)}</h2>
+            <ul className="plain-list">
+              {(lang === "fi" ? report.limitations_fi : report.limitations_en).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      )}
+    </div>
   );
 }

@@ -5,6 +5,7 @@ import type { ChatLogEntry, Run } from "../api";
 import type { Lang } from "../i18n";
 import { t } from "../i18n";
 import { fmtEur } from "./format";
+import { itemLabel } from "./itemLabels";
 import { extraAssumedRows, resolveFieldSummary } from "./fieldSummary";
 import { issueExplanation, issueTitle } from "./issueText";
 import { changeLabel, formatChangeValue } from "./runChanges";
@@ -156,34 +157,6 @@ export const L = {
 
 export function l(key: keyof typeof L, lang: Lang): string {
   return L[key][lang];
-}
-
-/** Line-item names from the monthly reports, in a reader's words. */
-const ITEM_LABELS: Record<string, { fi: string; en: string }> = {
-  revenue: { fi: "Liikevaihto", en: "Revenue" },
-  materials_and_services: { fi: "Aineet ja palvelut", en: "Materials & services" },
-  personnel_costs: { fi: "Henkilöstökulut", en: "Personnel" },
-  other_operating_costs: { fi: "Muut kulut", en: "Other costs" },
-  depreciation: { fi: "Poistot", en: "Depreciation" },
-  operating_profit: { fi: "Liikevoitto", en: "Operating profit" },
-  interest_expense: { fi: "Korot", en: "Interest" },
-  profit_before_tax: { fi: "Tulos ennen veroja", en: "Profit before tax" },
-  income_tax: { fi: "Verot", en: "Tax" },
-  net_result: { fi: "Nettotulos", en: "Net result" },
-  fixed_assets: { fi: "Pysyvät vastaavat", en: "Fixed assets" },
-  inventory: { fi: "Vaihto-omaisuus", en: "Inventory" },
-  receivables: { fi: "Myyntisaamiset", en: "Receivables" },
-  cash: { fi: "Kassa", en: "Cash" },
-  total_assets: { fi: "Vastaavaa yht.", en: "Total assets" },
-  equity: { fi: "Oma pääoma", en: "Equity" },
-  loans: { fi: "Lainat", en: "Loans" },
-  payables: { fi: "Ostovelat", en: "Payables" },
-  other_current_liabilities: { fi: "Muut lyhyet velat", en: "Other current liab." },
-  total_equity_and_liabilities: { fi: "Vastattavaa yht.", en: "Total equity & liab." },
-};
-
-function itemLabel(key: string, lang: Lang): string {
-  return ITEM_LABELS[key]?.[lang] ?? key.replace(/_/g, " ");
 }
 
 // --- Text that the built-in PDF fonts can draw ------------------------------------

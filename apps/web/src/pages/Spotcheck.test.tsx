@@ -73,7 +73,7 @@ it("shows a data sample and saves a verdict", async () => {
   render(<SpotcheckPage />);
   expect(await screen.findByText("A steady small shop.")).toBeTruthy();
   expect(screen.getByText("Acme")).toBeTruthy();
-  const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+  const save = screen.getByRole("button", { name: "Save and next" }) as HTMLButtonElement;
   expect(save.disabled).toBe(true);
   fireEvent.click(screen.getByLabelText("Credible"));
   fireEvent.click(save);
@@ -82,7 +82,7 @@ it("shows a data sample and saves a verdict", async () => {
     verdict: "credible",
     note: "",
   });
-  expect(await screen.findByText(/1 · credible 100 %/)).toBeTruthy();
+  expect(await screen.findByText("1 samples rated")).toBeTruthy();
 });
 
 it("hides the model until the answer is rated on all three points", async () => {
@@ -106,12 +106,12 @@ it("hides the model until the answer is rated on all three points", async () => 
     ],
   });
   render(<SpotcheckPage />);
-  fireEvent.click(await screen.findByRole("button", { name: "Model answers" }));
+  fireEvent.click(await screen.findByRole("tab", { name: /Model answers/ }));
   expect(screen.getByText("Cash falls because invoices are paid late.")).toBeTruthy();
   expect(screen.queryByText("qwen2.5:7b")).toBeNull();
-  const groups = screen.getAllByRole("group");
+  const groups = Array.from(document.querySelectorAll("fieldset.axis-row"));
   expect(groups).toHaveLength(3);
-  const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+  const save = screen.getByRole("button", { name: "Save and next" }) as HTMLButtonElement;
   fireEvent.click(groups[0].querySelectorAll("input")[0]);
   expect(save.disabled).toBe(true);
   fireEvent.click(groups[1].querySelectorAll("input")[0]);
@@ -129,6 +129,6 @@ it("hides the model until the answer is rated on all three points", async () => 
 it("says when there are no answers yet", async () => {
   vi.mocked(api.getReview).mockResolvedValue({ ...PAYLOAD, answers: [] });
   render(<SpotcheckPage />);
-  fireEvent.click(await screen.findByRole("button", { name: "Model answers" }));
+  fireEvent.click(await screen.findByRole("tab", { name: /Model answers/ }));
   expect(screen.getByText(/No answers yet/)).toBeTruthy();
 });
