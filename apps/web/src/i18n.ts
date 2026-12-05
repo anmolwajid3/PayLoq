@@ -799,20 +799,20 @@ const dict = {
   failureReason: { fi: "Miksi pisteet puuttuvat", en: "Why the scores are missing" },
   columnsExplained: { fi: "Mitä sarakkeet tarkoittavat?", en: "What do the columns mean?" },
   helpParam: {
-    fi: "Param: osuus kuvauksessa mainituista luvuista (esim. myynti, palkat), jotka malli poimi oikein. 'ei arvioitu', jos kuvauksessa ei ole lukuja – silloin sarake jätetään pois kokonaispisteistä.",
-    en: "Param: share of the figures stated in the description (e.g. sales, salaries) that the model picked up correctly. 'not scored' when the description states no figures – the column is then left out of the overall score.",
+    fi: "Param: ymmärsikö malli kuvauksen. Koodi tarkistaa: kuvauksessa mainitut luvut, tilanteen tyypin (esim. kassa kriittinen), tuottavatko mallin parametrit saman tilanteen oikeaan aikaan, ja ettei malli väitä keksittyjä lukuja annetuiksi. 'ei arvioitu', jos kuvauksessa ei ole mitään tarkistettavaa.",
+    en: "Param: did the model understand the description? Code checks the figures the description states, the kind of situation (e.g. cash critical), whether data built from the model's parameters shows that situation on time, and that the model does not pass off made-up figures as stated. 'not scored' when the description gives nothing to check.",
   },
   helpRead: {
     fi: "Luku: osuus lukukysymyksistä, joihin malli vastasi oikein (kassa kauden lopussa, viimeisen kuukauden myynti, ensimmäinen negatiivinen ennusteviikko). 1 = kaikki oikein, 0 = ei yhtään oikein.",
     en: "Read: share of the reading questions the model answered right (cash at period end, last month's sales, first week the forecast goes negative). 1 = all right, 0 = none right.",
   },
   helpMom: {
-    fi: "Kuukausimuutokset: ei keskiarvo kaikista kuukausista. Malli vertaa viimeistä kuukautta edelliseen (myynti, kulut, tulos, kassa, saatavat) ja nimeää kuukauden, jolloin myynti muuttui eniten, sekä suunnan. Pisteet ovat näiden kysymysten keskiarvo.",
-    en: "Month changes: not an average over all months. The model compares the last month with the one before (sales, costs, result, cash, receivables) and names the month with the biggest sales change and its direction. The score is the average of these questions.",
+    fi: "Kuukausimuutokset: koodi laskee muutokset, malli tunnistaa ne. Malli kertoo, nousiko vai laskiko kukin rivi viimeisenä kuukautena, mikä rivi muuttui eniten ja minä kuukautena myynti muuttui eniten. Pisteet ovat näiden kysymysten keskiarvo.",
+    en: "Month changes: code works out the changes, the model identifies them. The model says whether each line went up or down in the last month, which line changed most, and in which month sales changed most. The score is the average of these questions.",
   },
   helpInterp: {
-    fi: "Tulkinta: koodin tarkistus mallin selityksestä – käyttääkö se vain annettuja lukuja ja keksiikö se syitä.",
-    en: "Interp: code check of the model's explanation – does it use only the given figures, and does it invent causes.",
+    fi: "Tulkinta: kuinka hyvä mallin selitys on. Kun tuomari on päällä, pisteet ovat tuomarin arvio (asiallinen, ymmärrettävä, ei keksittyjä syitä); koodi voi vain laskea niitä, jos selityksessä on vääriä tai keksittyjä lukuja. Ilman tuomaria pisteet tulevat vain koodin tarkistuksesta.",
+    en: "Interp: how good the model's explanation is. With the judge on, this is the judge's rating (factual, understandable, no invented causes); code can only lower it when the explanation has wrong or invented figures. Without the judge it comes from the code check only.",
   },
   helpJudge: {
     fi: "Tuomari: Claude lukee kaikki vastaukset rinnakkain ilman mallien nimiä ja pisteyttää ne. Näkyy vain, kun live-tuomarointi on päällä.",

@@ -558,7 +558,12 @@ class StubLlmAdapter(LlmAdapter):
         value = pack_summary.get(key) if key else None
         changes = _stub_month_changes(pack_summary)
         if probe_id == "mom_changes":
-            out = json.dumps(changes.get("last") or {})
+            out = json.dumps(
+                {key: ("down" if delta < 0 else "up") for key, delta in (changes.get("last") or {}).items()}
+            )
+        elif probe_id == "mom_biggest_line":
+            last = changes.get("last") or {}
+            out = json.dumps({"value": max(last, key=lambda key: abs(last[key])) if last else None})
         elif probe_id == "mom_biggest_change":
             best = changes.get("biggest") or {}
             out = json.dumps({"value": best.get("month"), "direction": best.get("direction")})

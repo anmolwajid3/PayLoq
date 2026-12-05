@@ -64,10 +64,10 @@ def build_pack_summary(pack: ScenarioPack) -> dict[str, Any]:
             None,
         ),
         "balance_history_last": cash.balance_history[-1].balance if cash.balance_history else None,
-        # Month by month, so a model has to work out the changes itself (work order B:
-        # identify changes between months). The expected changes are not given here;
-        # graders compute them from these rows.
         "monthly_series": monthly_series(pack),
+        # Code works out each month's change from the month before. A model only has to
+        # spot and explain the changes (work order: code calculates, the model interprets).
+        "monthly_changes": monthly_change_rows(monthly_series(pack)),
         "allowed_facts": [
             "All figures above are produced by code from parameters.",
             "Projection excludes payroll/tax/recurring costs; overdue sales assumed paid in week 1.",
@@ -84,6 +84,17 @@ SERIES_FIELDS: dict[str, tuple[str, str]] = {
     "cash": ("Cash", "Kassa"),
     "receivables": ("Receivables", "Myyntisaamiset"),
 }
+
+
+def monthly_change_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each month's change from the month before, per line (euros, a fall is negative)."""
+    out: list[dict[str, Any]] = []
+    for before, after in itertools.pairwise(rows):
+        change: dict[str, Any] = {"month": after.get("month")}
+        for key in SERIES_FIELDS:
+            change[key] = round(float(after.get(key) or 0.0) - float(before.get(key) or 0.0), 2)
+        out.append(change)
+    return out
 
 
 def monthly_series(pack: ScenarioPack) -> list[dict[str, Any]]:
@@ -131,8 +142,10 @@ def month_changes(summary: dict[str, Any]) -> dict[str, Any]:
         delta = float(after.get("revenue") or 0.0) - float(before.get("revenue") or 0.0)
         if best is None or abs(delta) > abs(best[0]):
             best = (delta, str(after.get("month")), "up" if delta >= 0 else "down")
+    biggest_line = max(changes, key=lambda key: abs(changes[key])) if changes else None
     return {
         "last": changes,
+        "biggest_line": biggest_line,
         "biggest_revenue_change": {
             "month": best[1],
             "direction": best[2],

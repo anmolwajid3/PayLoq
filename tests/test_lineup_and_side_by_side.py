@@ -233,6 +233,11 @@ def test_generate_comparison_uses_one_side_by_side_judgement(monkeypatch) -> Non
     assert rows["qwen2.5:7b"]["side_by_side_rank"] == 1
     assert rows["qwen2.5:3b"]["slot"] == "small"
     assert rows["qwen2.5:7b"]["judge_score"] > rows["qwen2.5:3b"]["judge_score"]
+    # The judge's rating is the explanation score; it moves the overall score too.
+    for row in rows.values():
+        assert row["interpretation_source"] == "judge"
+        assert row["interpretation_score"] <= row["judge_score"] + 1e-9
+    assert rows["qwen2.5:7b"]["composite_score"] > rows["qwen2.5:3b"]["composite_score"]
     assert all("_interpretation_raw" not in row for row in payload["models"])
     assert payload["judge_name"] == JUDGE_NAME
     assert [item["slot"] for item in payload["lineup"]] == ["small", "mid", "finance"]

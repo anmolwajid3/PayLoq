@@ -9,15 +9,12 @@ from typing import Any
 
 from payloq_benchmark.graders import (
     DEFAULT_PROBES,
-    NO_STATED_FIELDS,
     classify_answer_failure,
     fi_applicable,
     coerce_score,
     grade_fi_quality,
     grade_interpretation,
-    grade_parameters_binary,
     grade_probes,
-    parameter_score_or_none,
 )
 from payloq_benchmark.judge import (
     cap_axes_for_ungrounded_figure,
@@ -26,6 +23,7 @@ from payloq_benchmark.judge import (
 )
 from payloq_benchmark.ranking import whole_milliseconds
 from payloq_benchmark.pack_summary import build_pack_summary
+from payloq_benchmark.understanding import NOTHING_TO_CHECK, grade_understanding
 from payloq_benchmark.scorecard import (
     aggregate_judge_panel,
     excluded_from_ranking,
@@ -187,9 +185,9 @@ def _code_findings(row: dict[str, Any], language: str) -> list[str]:
             else f"Figures read correctly: {float(row.get('reading_score') or 0):.0%}"
         ),
         (
-            f"Kuukausimuutokset laskettu oikein: {float(row.get('mom_score') or 0):.0%}"
+            f"Kuukausimuutokset tunnistettu oikein: {float(row.get('mom_score') or 0):.0%}"
             if fi
-            else f"Month-to-month changes worked out correctly: {float(row.get('mom_score') or 0):.0%}"
+            else f"Month-to-month changes identified correctly: {float(row.get('mom_score') or 0):.0%}"
         ),
     ]
     axes = row.get("interpretation_axes") or {}
@@ -280,6 +278,8 @@ def _apply_side_by_side(
         row["judge_cap_count"] = 1 if cell["capped"] else 0
         row["failed_judge_count"] = 0
         row["side_by_side_rank"] = result["ranking"].index(model) + 1
+        if row.get("status", "ok") == "ok":
+            apply_judge_to_interpretation(row)
     reason = mask_secrets(str(result.get("reason") or ""))
     out: dict[str, Any] = {
         "status": "failed" if failed else "ok",
@@ -437,6 +437,34 @@ def _composite(row: dict[str, Any]) -> float:
     return round(total / weight_sum, 4) if weight_sum else 0.0
 
 
+def apply_judge_to_interpretation(row: dict[str, Any]) -> None:
+    """Set the explanation score and the overall score from what is known about the answer.
+
+    Work order: code checks the figures, the judge rates the explanation. When the
+    judge scored the answer, its rating is the explanation score and the code check
+    can only lower it (wrong or invented figures). A withheld answer is capped, and a
+    flagged answer (empty, wrong language, timed out) scores 0.
+    """
+    code = row.get("interpretation_code_score")
+    if code is None:
+        code = row.get("interpretation_score")
+    if code is None:
+        return
+    value = float(code)
+    judge = row.get("judge_score")
+    if judge is not None:
+        value = min(value, float(judge))
+        row["interpretation_source"] = "judge"
+    else:
+        row["interpretation_source"] = "code"
+    if row.get("answer_rejected"):
+        value = min(value, WITHHELD_INTERPRETATION_CAP)
+    if row.get("answer_flag"):
+        value = 0.0
+    row["interpretation_score"] = coerce_score(value)
+    row["composite_score"] = _composite(row)
+
+
 def _stop_kind(exc: BaseException) -> str | None:
     """'timeout' or 'server' when asking the same model again is pointless."""
     text = str(exc)
@@ -528,12 +556,15 @@ def score_model_on_pack(
         predicted = {}
         stopped = _stop_kind(exc)
 
-    description = " ".join(
-        part.strip()
-        for part in (description_fi or "", description_en or "")
-        if part and part.strip()
+    _ = parameter_key  # the description itself is the answer key (read by code)
+    param_grade = grade_understanding(
+        predicted,
+        description_fi=description_fi or "",
+        description_en=description_en or "",
+        options=options,
+        language=language,
+        extraction_error="; ".join(notes),
     )
-    param_grade = grade_parameters_binary(predicted, parameter_key, description=description or None)
 
     answers: dict[str, str] = {}
     for probe in DEFAULT_PROBES:
@@ -577,8 +608,8 @@ def score_model_on_pack(
 
     wrong_params = [k for k, v in (param_grade.per_field or {}).items() if float(v) < 0.5]
     score_why: list[str] = []
-    if param_grade.notes == NO_STATED_FIELDS:
-        score_why.append("parameters: not scored (the description states no figures to check)")
+    if param_grade.notes == NOTHING_TO_CHECK:
+        score_why.append("parameters: not scored (the description gives nothing to check)")
     elif param_grade.notes:
         score_why.append(f"params: {param_grade.notes}")
     elif wrong_params:
@@ -726,9 +757,11 @@ def score_model_on_pack(
         "fi_quality_score",
     ):
         row[score_key] = coerce_score(row.get(score_key))
-    if withheld_cap is not None:
-        row["interpretation_score"] = min(row["interpretation_score"], withheld_cap)
-    row["parameter_score"] = parameter_score_or_none(param_grade)
+    row["interpretation_code_score"] = row["interpretation_score"]
+    _ = withheld_cap  # applied in apply_judge_to_interpretation
+    row["parameter_score"] = (
+        None if param_grade.notes == NOTHING_TO_CHECK else coerce_score(param_grade.score)
+    )
     model_notes = [part for part in notes if not str(part).startswith("judge ")]
     timed_out = any(is_timeout_text(part) for part in model_notes)
     if timed_out and answer_flag is None:
@@ -757,7 +790,7 @@ def score_model_on_pack(
     row["excluded_from_ranking"] = timed_out or bool(row.get("excluded_from_ranking"))
     if timed_out and "timeout" not in row["notes"]:
         row["notes"] = (row["notes"] + "; timeout").strip("; ")
-    row["composite_score"] = _composite(row)
+    apply_judge_to_interpretation(row)
     if stopped:
         # The model never finished: show no scores rather than zeros.
         for score_key in (*COMPOSITE_WEIGHTS, "composite_score"):

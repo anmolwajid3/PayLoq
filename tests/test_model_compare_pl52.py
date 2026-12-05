@@ -86,10 +86,11 @@ def test_score_stub_on_preset_pack(tmp_path: Path) -> None:
         pack_summary=summary,
         language="fi",
     )
-    # The preset text does not state the numeric parameter fields.
-    assert row["parameter_field_scores"] == {}
-    # Nothing to check, so the parameter score is "not scored" (None), not 0.
-    assert row["parameter_score"] is None
+    # The options state the yearly revenue, and the description names the situation.
+    fields = row["parameter_field_scores"]
+    assert fields["stated.monthly_revenue_start_eur"] == pytest.approx(1.0)
+    assert fields["reproduces"] == pytest.approx(1.0)
+    assert row["parameter_score"] is not None
     assert row["reading_score"] == pytest.approx(1.0)
     assert row["mom_score"] == pytest.approx(1.0)
     assert row["interpretation_score"] == pytest.approx(1.0)
