@@ -306,6 +306,8 @@ class ScorecardModelOut(BaseModel):
     tokens_in: int | None = None
     tokens_out: int | None = None
     tokens_total: int | None = None
+    runs: int | None = None
+    cost: dict[str, Any] | None = None
     language_markers: list[str] = Field(default_factory=list)
 
 
@@ -431,6 +433,20 @@ class ScorecardOut(BaseModel):
     include_preferences: bool = True
     preferences: list[PreferenceOut] = Field(default_factory=list)
     review_status: str = "not_started"
+    cost_settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class CostSettingsIn(BaseModel):
+    """Cost inputs for cost-effectiveness. Fields left out keep their saved values."""
+
+    hardware_price_eur: float | None = None
+    hardware_years: float | None = None
+    power_watts: float | None = None
+    electricity_eur_per_kwh: float | None = None
+    upkeep_hours_per_year: float | None = None
+    upkeep_eur_per_hour: float | None = None
+    runs_per_year: float | None = None
+    licence_eur_per_year: dict[str, float] | None = None
 
 
 class SpotcheckVerdictIn(BaseModel):

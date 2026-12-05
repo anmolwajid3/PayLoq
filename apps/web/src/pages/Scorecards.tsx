@@ -5,7 +5,8 @@ import type { RaceJob, ScorecardBoard, ScorecardModel } from "../api";
 import { useAuth } from "../auth";
 import { JudgePanel } from "../components/JudgePanel";
 import { t } from "../i18n";
-import { formatLatencyMs, formatScore, formatTokens } from "../lib/scoreFormat";
+import { CostPanel } from "../components/CostPanel";
+import { formatEuroSmall, formatLatencyMs, formatScore, formatTokens } from "../lib/scoreFormat";
 
 function showValue(value: number | string | null | undefined): string {
   if (value == null || value === "") return "—";
@@ -74,6 +75,8 @@ export function ScoreTable({ rows, lang }: { rows: ScorecardModel[]; lang: "fi" 
             <th>{t("colJudge", lang)}</th>
             <th>{t("colLatency", lang)}</th>
             <th>{t("colResource", lang)}</th>
+            <th title={t("costPerRunHint", lang)}>{t("colCostPerRun", lang)}</th>
+            <th title={t("costPerQualityHint", lang)}>{t("colCostPerQuality", lang)}</th>
             <th>{t("colFlagged", lang)}</th>
             <th>{t("colSpotCheck", lang)}</th>
           </tr>
@@ -94,6 +97,13 @@ export function ScoreTable({ rows, lang }: { rows: ScorecardModel[]; lang: "fi" 
                   ? formatTokens(row.tokens_total, lang)
                   : showResource(row.resource_use, lang)}
               </td>
+              <td>
+                {formatEuroSmall(row.cost?.cost_per_run_eur, lang)}
+                {row.cost?.paid_licence && (
+                  <span className="muted"> · {t("costPaidLicence", lang)}</span>
+                )}
+              </td>
+              <td>{formatEuroSmall(row.cost?.cost_per_quality_eur, lang)}</td>
               <td>{String(row.flagged_answer_count ?? 0)}</td>
               <td>{showValue(row.spot_check_status)}</td>
             </tr>
@@ -218,7 +228,18 @@ export function ScorecardsPage() {
       {board && (
         <>
           <p>{reviewLabel(board.review_status, lang)}</p>
-          <p>{t("costFieldsNote", lang)}</p>
+          <CostPanel
+            lang={lang}
+            settings={board.cost_settings}
+            models={[
+              ...new Set([
+                ...board.race.map((entry) => entry.model),
+                ...board.top.map((row) => row.model),
+                ...board.others.map((row) => row.model),
+              ]),
+            ]}
+            onSaved={(payload) => setBoard(payload)}
+          />
           {(board.fingpt.availability === "unverified" || board.fingpt_warning) && (
             <div className="error-banner" role="status">
               <p>

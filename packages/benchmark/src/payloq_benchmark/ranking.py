@@ -459,6 +459,7 @@ def _card(row: dict[str, Any], *, reason: str | None) -> dict[str, Any]:
         "tokens_in": _count_or_none(row, "tokens_in") if stored else None,
         "tokens_out": _count_or_none(row, "tokens_out") if stored else None,
         "tokens_total": _count_or_none(row, "tokens_total") if stored else None,
+        "runs": _count_or_none(row, "runs") if stored else None,
         "language_markers": markers if stored else [],
     }
     for public, keys in _SCORE_FIELDS.items():

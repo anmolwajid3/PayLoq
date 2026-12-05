@@ -510,6 +510,9 @@ def normalize_outcome(model: str, raw: dict[str, Any]) -> dict[str, Any]:
     ):
         if extra in raw and raw.get(extra) is not None:
             row[extra] = raw.get(extra)
+    runs = raw.get("runs", raw.get("n"))
+    if isinstance(runs, (int, float)) and not isinstance(runs, bool) and runs > 0:
+        row["runs"] = int(runs)
     if isinstance(raw.get("language_markers"), list):
         row["language_markers"] = [str(item) for item in raw["language_markers"] if item]
     elif raw.get("language_marker"):

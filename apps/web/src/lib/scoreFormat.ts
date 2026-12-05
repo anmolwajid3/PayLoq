@@ -21,3 +21,15 @@ export function formatTokens(value: number | null | undefined, lang: "fi" | "en"
     maximumFractionDigits: 0,
   }).format(Math.round(value));
 }
+
+/** Euros with enough decimals to tell small per-run costs apart (0,0042 €). */
+export function formatEuroSmall(value: number | null | undefined, lang: "fi" | "en"): string {
+  if (value == null || Number.isNaN(value)) return "—";
+  const abs = Math.abs(value);
+  const digits = abs >= 1 ? 2 : abs >= 0.01 ? 3 : 4;
+  const text = new Intl.NumberFormat(lang === "fi" ? "fi-FI" : "en-GB", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(value);
+  return `${text} €`;
+}

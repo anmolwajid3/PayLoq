@@ -182,3 +182,55 @@ def test_fingpt_probe_from_the_app_clears_the_warning(
         "FinGPT is unverified. It stays out of the ranking "
         "until a Mac pull of this tag is verified."
     )
+
+
+def test_scorecard_costs_follow_the_saved_settings(client: TestClient) -> None:
+    from payloq_benchmark.costs import settings_path
+
+    headers = _headers(client)
+    artifact = get_settings().artifact_dir
+    if settings_path(artifact).exists():
+        settings_path(artifact).unlink()
+    board = board_path(artifact)
+    board.parent.mkdir(parents=True, exist_ok=True)
+    board.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {
+                        "model": "mistral:7b",
+                        "composite": 0.6,
+                        "parameter_score": 0.6,
+                        "reading_score": 0.6,
+                        "mom_score": 0.6,
+                        "interpretation_score": 0.6,
+                        "latency_ms": 20_000,
+                        "tokens_total": 9000,
+                        "runs": 3,
+                    }
+                ]
+            }
+        )
+    )
+    payload = client.get("/api/scorecards", headers=headers).json()
+    rows = payload["top"] + payload["others"] + payload.get("provisional", [])
+    row = next(r for r in rows if r["model"] == "mistral:7b")
+    assert row["cost"]["cost_per_run_eur"] > 0
+    assert payload["cost_settings"]["runs_per_year"] > 0
+
+    saved = client.post(
+        "/api/scorecards/cost-settings",
+        headers=headers,
+        json={"licence_eur_per_year": {"mistral:7b": 1000}},
+    )
+    assert saved.status_code == 200, saved.text
+    rows = saved.json()["top"] + saved.json()["others"] + saved.json().get("provisional", [])
+    paid = next(r for r in rows if r["model"] == "mistral:7b")
+    assert paid["cost"]["paid_licence"] is True
+    assert paid["cost"]["cost_per_run_eur"] > row["cost"]["cost_per_run_eur"]
+
+    refused = client.post(
+        "/api/scorecards/cost-settings", headers=headers, json={"runs_per_year": 0}
+    )
+    assert refused.status_code == 422
+    settings_path(artifact).unlink()

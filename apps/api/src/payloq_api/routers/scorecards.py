@@ -5,11 +5,14 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from payloq_benchmark.costs import CostSettingsError
+from payloq_benchmark.costs import save_settings as save_cost_settings
 
 from payloq_api.auth import get_current_user
 from payloq_api.config import Settings, get_settings
 from payloq_api.models import User
 from payloq_api.schemas import (
+    CostSettingsIn,
     JudgeConfigIn,
     JudgeConfigOut,
     JudgeToggleIn,
@@ -90,6 +93,20 @@ def post_judge_config(
         "include_preferences": judge["include_preferences"],
         "catalog": judge["judge_catalog"],
     }
+
+
+@router.post("/scorecards/cost-settings", response_model=ScorecardOut)
+def post_cost_settings(
+    body: CostSettingsIn,
+    _: Annotated[User, Depends(get_current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, Any]:
+    """Save cost inputs and return the board with costs worked out again."""
+    try:
+        save_cost_settings(settings.artifact_dir, body.model_dump(exclude_none=True))
+    except CostSettingsError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return scorecard_payload(settings.artifact_dir)
 
 
 @router.post("/scorecards/fingpt-probe", response_model=ScorecardOut)

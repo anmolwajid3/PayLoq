@@ -55,6 +55,14 @@ const BOARD: ScorecardBoard = {
       spot_check_status: "ranked",
       agreement: 0.8,
       exclusion_reason: null,
+      cost: {
+        cost_per_run_eur: 0.0123,
+        cost_per_1k_tokens_eur: 0.004,
+        cost_per_quality_eur: 0.00246,
+        licence_eur_per_year: 500,
+        paid_licence: true,
+        breakdown: { hardware_eur: 0.075, upkeep_eur: 0.12, licence_eur: 0.05, electricity_eur: 0.0001 },
+      },
     },
     {
       model: "phi3:mini",
@@ -165,8 +173,10 @@ it("shows the ranked models, the stored why, and the race list", async () => {
   expect(screen.getAllByText(FINGPT).length).toBeGreaterThan(0);
   expect(screen.getByText("Optional, off")).toBeTruthy();
   expect(screen.queryByText(/unavailable until a Mac/i)).toBeNull();
-  expect(screen.getByText("cost fields not counted: parser does not read them.")).toBeTruthy();
+  expect(screen.getByText("Cost settings")).toBeTruthy();
   expect(screen.getByText("40 ms")).toBeTruthy();
+  expect(screen.getByText("0.012 €")).toBeTruthy();
+  expect(screen.getByText(/paid licence/)).toBeTruthy();
   expect(screen.getAllByText("5.00").length).toBeGreaterThan(0);
   expect(screen.queryByText(/sk-or/)).toBeNull();
   expect(screen.queryByText(/ANTHROPIC_API_KEY/)).toBeNull();
@@ -297,7 +307,7 @@ it("shows a provisional board and clears the FinGPT warning after the Mac probe"
   ).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Use these rankings now" })).toBeNull();
   expect(screen.queryByText("Why these")).toBeNull();
-  expect(screen.getByText("cost fields not counted: parser does not read them.")).toBeTruthy();
+  expect(screen.getByText("Cost settings")).toBeTruthy();
   expect(
     screen.getByText(
       "FinGPT is unverified. It stays out of the ranking until a Mac pull of this tag is verified.",

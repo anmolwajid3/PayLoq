@@ -602,7 +602,35 @@ export type ScorecardModel = {
   tokens_in?: number | null;
   tokens_out?: number | null;
   tokens_total?: number | null;
+  runs?: number | null;
+  cost?: ModelCost | null;
   language_markers?: string[];
+};
+
+/** Cost of one run (one full check of a scenario) on the user's own machine. */
+export type ModelCost = {
+  cost_per_run_eur: number | null;
+  cost_per_1k_tokens_eur: number | null;
+  cost_per_quality_eur: number | null;
+  licence_eur_per_year: number;
+  paid_licence: boolean;
+  breakdown: {
+    hardware_eur: number | null;
+    upkeep_eur: number | null;
+    licence_eur: number | null;
+    electricity_eur: number | null;
+  };
+};
+
+export type CostSettings = {
+  hardware_price_eur: number;
+  hardware_years: number;
+  power_watts: number;
+  electricity_eur_per_kwh: number;
+  upkeep_hours_per_year: number;
+  upkeep_eur_per_hour: number;
+  runs_per_year: number;
+  licence_eur_per_year: Record<string, number>;
 };
 
 export type ScorecardBoard = {
@@ -629,6 +657,7 @@ export type ScorecardBoard = {
   provisional?: ScorecardModel[];
   recommendation_ready?: boolean;
   cost_fields_note?: string;
+  cost_settings?: CostSettings;
   fingpt_warning?: string | null;
   fingpt_warning_fi?: string | null;
   race: {
@@ -684,6 +713,13 @@ export async function getScorecards() {
 
 export async function probeFingpt() {
   return request<ScorecardBoard>("/api/scorecards/fingpt-probe", { method: "POST" });
+}
+
+export async function saveCostSettings(body: Partial<CostSettings>) {
+  return request<ScorecardBoard>("/api/scorecards/cost-settings", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }
 
 export async function getRace() {

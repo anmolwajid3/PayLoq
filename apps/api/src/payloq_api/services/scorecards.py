@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from payloq_benchmark.costs import load_settings as load_cost_settings
+from payloq_benchmark.costs import row_cost
 from payloq_benchmark.ranking import build_scorecard_view
 from payloq_llm.cloud_anthropic import mask_secrets
 
@@ -84,6 +86,12 @@ def scorecard_payload(artifact_dir: Path) -> dict[str, Any]:
     view["include_preferences"] = judge["include_preferences"]
     view["preferences"] = review["preferences"]
     view["review_status"] = review["review_status"]
+    costs = load_cost_settings(artifact_dir)
+    for group in ("top", "others", "provisional"):
+        for card in view.get(group) or []:
+            if isinstance(card, dict):
+                card["cost"] = row_cost(card, costs)
+    view["cost_settings"] = costs.as_dict()
     masked = mask_secrets(json.dumps(view, ensure_ascii=False))
     parsed = json.loads(masked)
     if not isinstance(parsed, dict):
