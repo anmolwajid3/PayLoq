@@ -121,12 +121,52 @@ def _best(rows: list[dict[str, Any]], key: str, *, lowest: bool = False) -> dict
     return {"model": pick["model"], "value": pick[key]}
 
 
+def _answer_sets(answers: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Per model: question sets answered and asked, and the first failure, from the saved answers."""
+    out: dict[str, dict[str, Any]] = {}
+    for row in answers.get("rows") or []:
+        name = canonical_model(str(row.get("model") or ""))
+        entry = out.setdefault(
+            name, {"done": 0, "asked": 0, "failure_en": None, "failure_fi": None}
+        )
+        entry["asked"] += 1
+        if row.get("status") == "ok":
+            entry["done"] += 1
+        elif entry["failure_en"] is None:
+            entry["failure_en"] = row.get("failure_reason_en")
+            entry["failure_fi"] = row.get("failure_reason_fi") or row.get("failure_reason_en")
+    return out
+
+
+def _not_ranked_reason(done: int, asked: int, failure: str | None, lang: str) -> str:
+    """Why a model is left out of the ranking, in plain words."""
+    fi = lang == "fi"
+    if asked and done:
+        return (
+            f"Vastasi vain {done}/{asked} kysymyssarjaan; mallipalvelin pysähtyi muissa. "
+            "Osittaista tulosta ei voi verrata muihin, joten mallia ei ole järjestyksessä."
+            if fi
+            else f"Answered only {done} of {asked} question sets; the model server stopped "
+            "on the rest. A partial result cannot be compared with the others, so the model "
+            "is not ranked."
+        )
+    if asked:
+        lead = (
+            f"Ei vastannut yhteenkään {asked} kysymyssarjasta."
+            if fi
+            else f"Did not answer any of the {asked} question sets."
+        )
+        return f"{lead} {failure}" if failure else lead
+    return failure or ("Ei tulosta." if fi else "No result.")
+
+
 def build_report(artifact_dir: Path) -> dict[str, Any]:
     answers = load_answers(artifact_dir)
     rows, _error = load_rows(artifact_dir)
     board = load_board(artifact_dir)
     costs = load_cost_settings(artifact_dir)
     summary = review_summary(_load_state(artifact_dir), answers)
+    sets = _answer_sets(answers)
     chosen = {canonical_model(str(m)) for m in answers.get("models") or []}
     models: list[dict[str, Any]] = []
     for row in rows:
@@ -146,6 +186,8 @@ def build_report(artifact_dir: Path) -> dict[str, Any]:
                 "finished": not row.get("excluded_from_ranking")
                 and row.get("composite") is not None,
                 "reason": row.get("error"),
+                "answered_sets": sets.get(name, {}).get("done"),
+                "asked_sets": sets.get(name, {}).get("asked"),
                 "overall": _num(row.get("composite")),
                 "parameters": _num(row.get("parameter_score")),
                 "reading": _num(row.get("reading_score")),
@@ -167,6 +209,15 @@ def build_report(artifact_dir: Path) -> dict[str, Any]:
                 "agreement_with_judge": human.get("agreement_with_judge"),
             }
         )
+    for model in models:
+        if model["finished"]:
+            continue
+        done, asked = model["answered_sets"] or 0, model["asked_sets"] or 0
+        seen = sets.get(model["model"], {})
+        failure_en = seen.get("failure_en") or model["reason"]
+        failure_fi = seen.get("failure_fi") or failure_en
+        model["reason"] = _not_ranked_reason(done, asked, failure_en, "en")
+        model["reason_fi"] = _not_ranked_reason(done, asked, failure_fi, "fi")
     finished = [m for m in models if m["finished"]]
     finished.sort(key=lambda m: (-(m["overall"] or 0.0), m["latency_ms"] or 1e12))
     for place, model in enumerate(finished, start=1):
@@ -221,7 +272,12 @@ def build_report(artifact_dir: Path) -> dict[str, Any]:
             "best_overall": finished[0]["model"] if finished else None,
             "best_in_group": best_in_group,
             "fastest": _best(finished, "latency_ms", lowest=True),
-            "best_value": _best(finished, "cost_per_quality_eur", lowest=True),
+            # Costs of 0 mean the cost settings are empty: nothing to compare then.
+            "best_value": _best(
+                [m for m in finished if (_num(m.get("cost_per_quality_eur")) or 0) > 0],
+                "cost_per_quality_eur",
+                lowest=True,
+            ),
             # Best when asked in Finnish: the overall score of the Finnish answers
             # when both languages were run, else the Finnish language quality.
             "best_finnish": _best(finished, "overall_fi") or _best(finished, "finnish"),

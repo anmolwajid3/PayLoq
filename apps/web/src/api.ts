@@ -1112,6 +1112,9 @@ export type ReportModel = {
   group_label_fi: string;
   finished: boolean;
   reason: string | null;
+  reason_fi?: string | null;
+  answered_sets?: number | null;
+  asked_sets?: number | null;
   place?: number;
   overall: number | null;
   parameters: number | null;

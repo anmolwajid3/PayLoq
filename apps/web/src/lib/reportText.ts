@@ -1,7 +1,7 @@
 import type { Report, ReportModel, ReportReference } from "../api";
 import type { Lang } from "../i18n";
-import { t } from "../i18n";
-import { fmtEur } from "./format";
+import { dict, t, type MsgKey } from "../i18n";
+import { formatEuroSmall } from "./scoreFormat";
 
 export function score(value: number | null | undefined): string {
   return value == null ? "—" : value.toFixed(2);
@@ -11,8 +11,50 @@ export function seconds(ms: number | null | undefined): string {
   return ms == null ? "—" : `${(ms / 1000).toFixed(1)} s`;
 }
 
+/** Euros with enough decimals for small per-run costs (0.197 €, not €0). */
 export function euros(value: number | null | undefined, lang: Lang): string {
-  return value == null ? "—" : fmtEur(value, lang);
+  return formatEuroSmall(value, lang);
+}
+
+/** A scenario's name for reading (cash_critical → cash critical). */
+export function scenarioName(id: string | null | undefined): string {
+  return (id || "—").replace(/_/g, " ");
+}
+
+/** When the comparison finished, as a reader's date and time. */
+export function finishedAt(value: string | null | undefined, lang: Lang): string {
+  if (!value) return "—";
+  const when = new Date(value);
+  return Number.isNaN(when.getTime())
+    ? value
+    : when.toLocaleString(lang === "fi" ? "fi-FI" : "en-GB", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+}
+
+/** Ranked models only; the others are listed apart with the reason. */
+export function rankedModels(report: Report): ReportModel[] {
+  return report.models.filter((m) => m.finished);
+}
+
+export function notRankedColumns(lang: Lang): string[] {
+  return [t("filterModel", lang), t("reportGroup", lang), t("reportAnswered", lang), t("reportReason", lang)];
+}
+
+export function notRankedRows(report: Report, lang: Lang): string[][] {
+  return report.models
+    .filter((m) => !m.finished)
+    .map((m) => [
+      m.model,
+      lang === "fi" ? m.group_label_fi : m.group_label_en,
+      m.asked_sets
+        ? t("reportAnsweredOf", lang)
+            .replace("{n}", String(m.answered_sets ?? 0))
+            .replace("{total}", String(m.asked_sets))
+        : "—",
+      (lang === "fi" ? m.reason_fi || m.reason : m.reason) || t("reportNotFinished", lang),
+    ]);
 }
 
 /** Column headers and cells for the models table, shared by the page and the PDF. */
@@ -42,7 +84,7 @@ export function modelCells(model: ReportModel, lang: Lang): string[] {
     model.place != null ? String(model.place) : "—",
     model.model,
     lang === "fi" ? model.group_label_fi : model.group_label_en,
-    model.finished ? score(model.overall) : model.reason || t("reportNotFinished", lang),
+    score(model.overall),
     score(model.parameters),
     score(model.reading),
     score(model.changes),
@@ -130,6 +172,15 @@ export function findingLines(report: Report, lang: Lang): string[] {
   return lines;
 }
 
+/** A data sample's name for reading: "d|good|month" → "good – one month's …". */
+export function sampleName(id: string, lang: Lang): string {
+  const [, source, kind] = id.split("|");
+  if (!source || !kind) return id;
+  const key = `reviewKind_${kind}` as MsgKey;
+  const what = key in dict ? t(key, lang) : kind;
+  return `${scenarioName(source)} – ${what}`;
+}
+
 export function spotCheckLines(report: Report, lang: Lang): string[] {
   const s = report.spot_checks;
   const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)} %`);
@@ -140,6 +191,6 @@ export function spotCheckLines(report: Report, lang: Lang): string[] {
     t("reportSpotAnswers", lang)
       .replace("{n}", String(s.answers_reviewed))
       .replace("{share}", pct(s.agreement_with_judge)),
-    ...s.data_notes.map((note) => `• ${note.id}: ${note.note}`),
+    ...s.data_notes.filter((note) => note.note).map((note) => `• ${sampleName(note.id, lang)}: ${note.note}`),
   ];
 }

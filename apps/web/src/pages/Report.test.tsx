@@ -113,3 +113,38 @@ it("says when there are no results yet", async () => {
   );
   expect(await screen.findByText(/No results yet/)).toBeTruthy();
 });
+
+it("lists a model that did not finish apart from the ranking, with the reason", async () => {
+  vi.mocked(api.getReport).mockResolvedValue({
+    ...REPORT,
+    models: [
+      MODEL,
+      {
+        ...MODEL,
+        model: "qwen2.5:0.5b",
+        finished: false,
+        place: undefined,
+        overall: 0.36,
+        answered_sets: 3,
+        asked_sets: 8,
+        reason: "Answered only 3 of 8 question sets; the model server stopped on the rest.",
+        reason_fi: "Vastasi vain 3/8 kysymyssarjaan.",
+      },
+    ],
+    findings: { ...REPORT.findings, best_value: { model: "qwen2.5:7b", value: 0.256 } },
+  });
+  render(
+    <MemoryRouter>
+      <ReportPage />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("Not ranked")).toBeTruthy();
+  expect(screen.getByText("3 of 8")).toBeTruthy();
+  expect(
+    screen.getByText("Answered only 3 of 8 question sets; the model server stopped on the rest."),
+  ).toBeTruthy();
+  expect(screen.getByText(/Best value for quality: qwen2.5:7b \(0.256 € per quality point\)/)).toBeTruthy();
+  // The ranked table has one row; the unfinished model is not in it.
+  const ranked = screen.getAllByRole("table")[0];
+  expect(ranked.textContent).not.toContain("qwen2.5:0.5b");
+});

@@ -166,3 +166,45 @@ def test_the_report_shows_the_cloud_reference_apart_from_the_ranking(tmp_path: P
     assert report["reference"]["model"] == "cloud-ref"
     assert report["reference"]["overall"] is not None
     assert [m["model"] for m in report["models"]] == ["a:3b"]
+
+
+def test_a_partly_answered_model_is_not_ranked_and_says_why(finished: Path) -> None:
+    # A model that answered some question sets before the model server stopped.
+    path = bm.answers_path(finished)
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    mine = [row for row in saved["rows"] if row["model"] == "a:3b"]
+    mine[0]["status"] = "failed"
+    mine[0]["failure_reason_en"] = "The model server could not run this model."
+    mine[0]["failure_reason_fi"] = "Mallipalvelin ei pystynyt ajamaan tätä mallia."
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    board = json.loads(board_path(finished).read_text(encoding="utf-8"))
+    for row in board["rows"]:
+        if row["model"] == "a:3b":
+            row["excluded_from_ranking"] = True
+            row["error"] = "The model server could not run this model."
+    board_path(finished).write_text(json.dumps(board), encoding="utf-8")
+
+    report = build_report(finished)
+    partly = next(m for m in report["models"] if m["model"] == "a:3b")
+    assert partly["finished"] is False and "place" not in partly
+    total = len(mine)
+    assert partly["reason"].startswith(f"Answered only {total - 1} of {total} question sets")
+    assert partly["reason_fi"].startswith(f"Vastasi vain {total - 1}/{total}")
+    assert report["findings"]["best_overall"] == "b:7b"
+
+
+def test_best_value_is_left_out_when_every_cost_is_zero(finished: Path) -> None:
+    from payloq_benchmark.costs import save_settings
+
+    assert build_report(finished)["findings"]["best_value"] is not None
+    save_settings(
+        finished,
+        {
+            "hardware_price_eur": 0,
+            "power_watts": 0,
+            "electricity_eur_per_kwh": 0,
+            "upkeep_hours_per_year": 0,
+            "upkeep_eur_per_hour": 0,
+        },
+    )
+    assert build_report(finished)["findings"]["best_value"] is None

@@ -9,8 +9,14 @@ import { t } from "../i18n";
 import { exportReportPdf } from "../lib/exportReportPdf";
 import {
   euros,
+  finishedAt,
   findingLines,
+  notRankedColumns,
+  notRankedRows,
+  rankedModels,
+  sampleName,
   score,
+  scenarioName,
   seconds,
   modelCells,
   modelColumns,
@@ -53,9 +59,8 @@ export function ReportPage() {
   const columns = modelColumns(lang);
   const f = report.findings;
   const best = report.models.find((m) => m.model === f.best_overall);
-  const finished = report.finished_at
-    ? new Date(report.finished_at).toLocaleString(lang === "fi" ? "fi-FI" : "en-GB")
-    : null;
+  const finished = report.finished_at ? finishedAt(report.finished_at, lang) : null;
+  const notRanked = notRankedRows(report, lang);
   const chartRows = [
     ...report.models
       .filter((m) => m.finished)
@@ -204,7 +209,7 @@ export function ReportPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {report.models.map((model) => (
+                      {rankedModels(report).map((model) => (
                         <tr key={model.model}>
                           {modelCells(model, lang).map((cell, index) => (
                             <td key={columns[index]} className={index > 2 ? "num" : undefined}>
@@ -227,13 +232,44 @@ export function ReportPage() {
                 </div>
                 {report.reference && <p className="field-hint">{t("reportRefNote", lang)}</p>}
               </section>
+              {notRanked.length > 0 && (
+                <section className="card table-card">
+                  <h2>{t("reportNotRanked", lang)}</h2>
+                  <p className="card-hint">{t("reportNotRankedHint", lang)}</p>
+                  <div className="table-wrap">
+                    <table className="data-table compact">
+                      <thead>
+                        <tr>
+                          {notRankedColumns(lang).map((column) => (
+                            <th key={column}>{column}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {notRanked.map((cells) => (
+                          <tr key={cells[0]}>
+                            {cells.map((cell, index) => (
+                              <td
+                                key={index}
+                                style={index === 3 ? { whiteSpace: "normal", minWidth: "22rem" } : undefined}
+                              >
+                                {cell}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
               {report.by_scenario.length > 0 && (
                 <section className="card">
                   <h2>{t("reportByScenario", lang)}</h2>
                   <div className="tile-grid">
                     {report.by_scenario.map((row) => (
                       <div className="tile" key={row.scenario_id}>
-                        <span className="tile-label">{row.scenario_id.replace(/_/g, " ")}</span>
+                        <span className="tile-label">{scenarioName(row.scenario_id)}</span>
                         <span className="tile-value">{row.model}</span>
                         <div className="bar">
                           <span
@@ -259,7 +295,7 @@ export function ReportPage() {
                     {report.judge_notes.map((note) => (
                       <div className="note-item" key={`${note.scenario_id}-${note.seed}`}>
                         <div className="chips">
-                          <span className="tag is-gold">{note.scenario_id.replace(/_/g, " ")}</span>
+                          <span className="tag is-gold">{scenarioName(note.scenario_id)}</span>
                           {note.ranking.map((model, i) => (
                             <span className="tag" key={model}>
                               {i + 1}. <b>{model}</b>
@@ -310,7 +346,9 @@ export function ReportPage() {
                     {spot.data_notes
                       .filter((n) => n.note)
                       .map((n) => (
-                        <li key={n.id}>{n.note}</li>
+                        <li key={n.id}>
+                          <span className="muted">{sampleName(n.id, lang)}:</span> {n.note}
+                        </li>
                       ))}
                   </ul>
                 )}
