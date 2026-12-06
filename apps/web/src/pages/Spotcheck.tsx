@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as api from "../api";
 import type { AnswerCard, DataCard, Rating, ReviewPayload } from "../api";
 import { useAuth } from "../auth";
+import { StudySteps } from "../components/StudySteps";
 import { fmtEur } from "../lib/format";
 import { t, type MsgKey } from "../i18n";
 import { isTotalLine, itemLabel, valueLabel } from "../lib/itemLabels";
@@ -365,6 +366,7 @@ export function SpotcheckPage() {
 
   return (
     <div className="dash">
+      <StudySteps lang={lang} review={payload} />
       <header className="dash-head">
         <div>
           <h1>{t("spotcheck", lang)}</h1>

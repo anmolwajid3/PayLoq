@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ReviewPayload } from "../api";
+import { MemoryRouter } from "react-router-dom";
 import { SpotcheckPage } from "./Spotcheck";
 
 vi.mock("../api", () => ({
@@ -70,7 +71,11 @@ it("shows a data sample and saves a verdict", async () => {
     ...PAYLOAD,
     summary: { ...SUMMARY, data_reviewed: 1, data_credible_share: 1 },
   });
-  render(<SpotcheckPage />);
+  render(
+    <MemoryRouter>
+      <SpotcheckPage />
+    </MemoryRouter>,
+  );
   expect(await screen.findByText("A steady small shop.")).toBeTruthy();
   expect(screen.getByText("Acme")).toBeTruthy();
   const save = screen.getByRole("button", { name: "Save and next" }) as HTMLButtonElement;
@@ -105,7 +110,11 @@ it("hides the model until the answer is rated on all three points", async () => 
       },
     ],
   });
-  render(<SpotcheckPage />);
+  render(
+    <MemoryRouter>
+      <SpotcheckPage />
+    </MemoryRouter>,
+  );
   fireEvent.click(await screen.findByRole("tab", { name: /Model answers/ }));
   expect(screen.getByText("Cash falls because invoices are paid late.")).toBeTruthy();
   expect(screen.queryByText("qwen2.5:7b")).toBeNull();
@@ -126,9 +135,25 @@ it("hides the model until the answer is rated on all three points", async () => 
   expect(await screen.findByText("qwen2.5:7b")).toBeTruthy();
 });
 
+it("shows the three steps of the model comparison", async () => {
+  vi.mocked(api.getReview).mockResolvedValue(PAYLOAD);
+  render(
+    <MemoryRouter initialEntries={["/spotcheck"]}>
+      <SpotcheckPage />
+    </MemoryRouter>,
+  );
+  expect(await screen.findByText("Compare models")).toBeTruthy();
+  expect(screen.getByText("0 of 2 checked")).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Report/ }).getAttribute("href")).toBe("/report");
+});
+
 it("says when there are no answers yet", async () => {
   vi.mocked(api.getReview).mockResolvedValue({ ...PAYLOAD, answers: [] });
-  render(<SpotcheckPage />);
+  render(
+    <MemoryRouter>
+      <SpotcheckPage />
+    </MemoryRouter>,
+  );
   fireEvent.click(await screen.findByRole("tab", { name: /Model answers/ }));
   expect(screen.getByText(/No answers yet/)).toBeTruthy();
 });

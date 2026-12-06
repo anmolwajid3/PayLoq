@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Report } from "../api";
 import { ReportPage } from "./Report";
 
-vi.mock("../api", () => ({ getReport: vi.fn() }));
+vi.mock("../api", () => ({ getReport: vi.fn(), getReview: vi.fn(() => Promise.reject(new Error("none"))) }));
 vi.mock("../auth", () => ({ useAuth: () => ({ lang: "en" as const }) }));
 
 import * as api from "../api";

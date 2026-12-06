@@ -323,8 +323,8 @@ _JUDGE_FAILURES: tuple[tuple[tuple[str, ...], str, str], ...] = (
     ),
     (
         ("404", "not a valid model", "model not found", "no endpoints"),
-        "OpenRouter does not offer the chosen judge model. Pick another on the Scorecards page.",
-        "OpenRouter ei tarjoa valittua tuomarimallia. Valitse toinen Tulostaulu-sivulla.",
+        "OpenRouter does not offer the chosen judge model. Pick another under Model comparison.",
+        "OpenRouter ei tarjoa valittua tuomarimallia. Valitse toinen Mallivertailu-sivulla.",
     ),
     (
         ("429", "rate limit"),

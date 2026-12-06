@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import * as api from "../api";
 import type { InstalledModels, RaceJob, ReviewSummary, ScorecardBoard, ScorecardModel } from "../api";
 import { useAuth } from "../auth";
+import { StudySteps } from "../components/StudySteps";
 import { JudgePanel } from "../components/JudgePanel";
 import { dict, t, type MsgKey } from "../i18n";
 import { CostPanel } from "../components/CostPanel";
@@ -391,9 +392,10 @@ export function ScorecardsPage() {
 
   return (
     <div className="dash">
+      <StudySteps lang={lang} />
       <header className="dash-head">
         <div>
-          <h1>{t("scorecards", lang)}</h1>
+          <h1>{t("stepCompare", lang)}</h1>
           <p className="dash-sub">{t("scoreSub", lang)}</p>
         </div>
         {finished && (

@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../auth";
 import {
   IconCompany,
@@ -6,12 +6,13 @@ import {
   IconRuns,
   IconScenarios,
   IconScorecards,
-  IconSpotcheck,
 } from "./icons";
 import { t } from "../i18n";
 
 export function Layout() {
   const { username, lang, setLang, logout } = useAuth();
+  const { pathname } = useLocation();
+  const inStudy = ["/scorecards", "/spotcheck", "/report"].some((path) => pathname.startsWith(path));
 
   return (
     <div className="app-shell">
@@ -36,17 +37,9 @@ export function Layout() {
             <IconRuns />
             {t("runs", lang)}
           </NavLink>
-          <NavLink to="/scorecards" className={({ isActive }) => (isActive ? "active" : "")}>
+          <NavLink to="/scorecards" className={inStudy ? "active" : ""}>
             <IconScorecards />
-            {t("scorecards", lang)}
-          </NavLink>
-          <NavLink to="/spotcheck" className={({ isActive }) => (isActive ? "active" : "")}>
-            <IconSpotcheck />
-            {t("spotcheck", lang)}
-          </NavLink>
-          <NavLink to="/report" className={({ isActive }) => (isActive ? "active" : "")}>
-            <IconScorecards />
-            {t("report", lang)}
+            {t("studyTitle", lang)}
           </NavLink>
           <div className="lang-toggle" aria-label="Language">
             <button

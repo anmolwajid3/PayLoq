@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import * as api from "../api";
 import type { Report } from "../api";
 import { useAuth } from "../auth";
+import { StudySteps } from "../components/StudySteps";
 import { MachineDetails } from "../components/MachineDetails";
 import { t } from "../i18n";
 import { exportReportPdf } from "../lib/exportReportPdf";
@@ -68,6 +69,7 @@ export function ReportPage() {
 
   return (
     <div className="dash">
+      <StudySteps lang={lang} />
       <header className="dash-head">
         <div>
           <h1>{lang === "fi" ? report.title_fi : report.title_en}</h1>
