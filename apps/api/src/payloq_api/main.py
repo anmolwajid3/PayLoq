@@ -42,7 +42,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="PayLoq API",
+    title="Liquidity Lab API",
     description=(
         "Research PoC — browse scenarios, generate packs, chat demo over figures, "
         "synthetic financial packs."

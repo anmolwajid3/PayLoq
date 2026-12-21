@@ -1,4 +1,4 @@
-"""Persistent ORM models for the PayLoq app layer."""
+"""Persistent ORM models for the Liquidity Lab app layer."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ class User(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     username: str = Field(index=True, unique=True, max_length=64)
     password_hash: str
-    display_name: str = "PayLoq"
+    display_name: str = "Liquidity Lab"
     created_at: datetime = Field(default_factory=_utcnow)
 
 

@@ -137,5 +137,5 @@ export function exportReportPdf(report: Report, lang: Lang): void {
   (lang === "fi" ? report.limitations_fi : report.limitations_en).forEach((line) =>
     para(`• ${line}`),
   );
-  doc.save(`payloq-report-${(report.finished_at || "empty").slice(0, 10)}.pdf`);
+  doc.save(`liquidity-lab-report-${(report.finished_at || "empty").slice(0, 10)}.pdf`);
 }

@@ -1088,7 +1088,7 @@ export function drawCover(
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
   doc.setTextColor(...C.gold);
-  doc.text("PAYLOQ", MARGIN, 12);
+  doc.text("Liquidity Lab", MARGIN, 12);
   doc.setFontSize(20);
   doc.setTextColor(255, 255, 255);
   doc.text(opts.title, MARGIN, 22);
@@ -1124,7 +1124,7 @@ export function drawPageChrome(doc: PdfDoc, opts: { header: string; footer: stri
       doc.setFont("helvetica", "bold");
       doc.setFontSize(7.5);
       doc.setTextColor(...C.gold);
-      doc.text("PAYLOQ", MARGIN, 5.8);
+      doc.text("Liquidity Lab", MARGIN, 5.8);
       doc.setFont("helvetica", "normal");
       doc.setTextColor(220, 232, 229);
       doc.text(opts.header, PAGE_W - MARGIN, 5.8, { align: "right" });
@@ -1471,7 +1471,7 @@ export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF 
 
   drawPageChrome(doc, {
     header: `${t("exportPdfTitle", lang)} #${run.id}${scenarioName ? ` · ${scenarioName}` : ""}`,
-    footer: `PayLoq · run #${run.id}`,
+    footer: `Liquidity Lab · run #${run.id}`,
   });
 
   return doc;
@@ -1503,5 +1503,5 @@ export async function loadRunPdfData(run: Run): Promise<RunPdfData> {
 export async function exportRunPdf(run: Run, lang: Lang): Promise<void> {
   const data = await loadRunPdfData(run);
   const doc = buildRunPdf(run, lang, data);
-  doc.save(`payloq-run-${run.id}-results.pdf`);
+  doc.save(`liquidity-lab-run-${run.id}-results.pdf`);
 }

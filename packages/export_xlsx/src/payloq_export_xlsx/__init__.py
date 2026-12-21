@@ -1,4 +1,4 @@
-"""Excel export for PayLoq scenario packs."""
+"""Excel export for Liquidity Lab scenario packs."""
 
 from payloq_export_xlsx.writer import write_scenario_xlsx
 

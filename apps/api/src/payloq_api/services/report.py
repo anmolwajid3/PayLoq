@@ -245,8 +245,8 @@ def build_report(artifact_dir: Path) -> dict[str, Any]:
     reference = _reference(answers, costs)
     return {
         "reference": reference,
-        "title_en": "PayLoq pilot – benchmark results",
-        "title_fi": "PayLoq-pilotti – vertailun tulokset",
+        "title_en": "Liquidity Lab pilot – benchmark results",
+        "title_fi": "Liquidity Lab -pilotti – vertailun tulokset",
         "disclaimer_en": (
             "A research experiment and demonstration (PoC), not an application for any "
             "company. Everything is open source and uses only synthetic data."

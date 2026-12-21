@@ -329,11 +329,11 @@ export function buildCompanyPdf(session: CompanySession, lang: Lang): jsPDF {
 
   drawPageChrome(doc, {
     header: `${l("title", lang)} · ${session.filenames.length} ${l("files", lang).toLowerCase()}`,
-    footer: `PayLoq · ${l("title", lang).toLowerCase()}`,
+    footer: `Liquidity Lab · ${l("title", lang).toLowerCase()}`,
   });
   return doc;
 }
 
 export function exportCompanyChatPdf(session: CompanySession, lang: Lang): void {
-  buildCompanyPdf(session, lang).save("payloq-company-data.pdf");
+  buildCompanyPdf(session, lang).save("liquidity-lab-company-data.pdf");
 }

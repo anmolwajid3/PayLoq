@@ -1131,6 +1131,12 @@ def write_pack(
         "cash_and_invoices.json",
         "answer_key.json",
         "accounting_entries.json",
+        "financial_statement.json",
+        "accounts_receivable.json",
+        "accounts_payable.json",
+        "cashflow_forecast.json",
+        "creditor_report.json",
+        "slump_warning.json",
     )
     from payloq_export_xlsx.csv_writer import CSV_FILES
 
@@ -1200,6 +1206,10 @@ def write_pack(
     (out_dir / "cash_and_invoices.json").write_text(
         pack.cash_and_invoices.model_dump_json(indent=2) + "\n", encoding="utf-8"
     )
+    # Client format (pilot): same data, in the six files the client asked for.
+    from payloq_generator.client_format import write_client_files
+
+    write_client_files(pack, out_dir)
     output = pack.input.options.output
     if output.accounting_entries:
         from payloq_schemas.accounting import build_journal

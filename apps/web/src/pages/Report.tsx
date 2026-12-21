@@ -29,7 +29,7 @@ function downloadJson(report: Report) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `payloq-report-${(report.finished_at || "empty").slice(0, 10)}.json`;
+  link.download = `liquidity-lab-report-${(report.finished_at || "empty").slice(0, 10)}.json`;
   link.click();
   URL.revokeObjectURL(url);
 }

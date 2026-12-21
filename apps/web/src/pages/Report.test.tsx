@@ -48,8 +48,8 @@ const MODEL = {
 };
 
 const REPORT: Report = {
-  title_en: "PayLoq pilot – benchmark results",
-  title_fi: "PayLoq-pilotti – vertailun tulokset",
+  title_en: "Liquidity Lab pilot – benchmark results",
+  title_fi: "Liquidity Lab -pilotti – vertailun tulokset",
   disclaimer_en: "A research experiment and demonstration (PoC). Only synthetic data.",
   disclaimer_fi: "Tutkimuskokeilu.",
   has_results: true,
@@ -93,7 +93,7 @@ it("shows findings, the models table, spot checks, method and limits", async () 
       <ReportPage />
     </MemoryRouter>,
   );
-  expect(await screen.findByText("PayLoq pilot – benchmark results")).toBeTruthy();
+  expect(await screen.findByText("Liquidity Lab pilot – benchmark results")).toBeTruthy();
   expect(screen.getByText("Best overall: qwen2.5:7b (0.81).")).toBeTruthy();
   expect(screen.getByText("Best in group Mid-size: qwen2.5:7b (0.81).")).toBeTruthy();
   expect(screen.getByText("Fastest: qwen2.5:7b (4.2 s per answer).")).toBeTruthy();

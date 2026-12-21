@@ -176,8 +176,8 @@ export const dict = {
   },
   back: { fi: "Takaisin", en: "Back" },
   loginHint: {
-    fi: "PoC-kirjautuminen — oletus payloq / payloq",
-    en: "PoC login — default payloq / payloq",
+    fi: "PoC-kirjautuminen — demotunnus",
+    en: "PoC login — demo account",
   },
   heroCta: { fi: "Selaa skenaarioita", en: "Browse scenarios" },
   heroSecondary: { fi: "Generoi tekstistä", en: "Generate from text" },
