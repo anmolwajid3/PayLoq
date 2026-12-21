@@ -171,6 +171,32 @@ def _is_grouped_fragment(blob: str, start: int, end: int) -> bool:
     return False
 
 
+_GROUPED_UNIT = re.compile(r"\b(\d{1,3}(?:[.,\s]\d{3})+)\s*([kKmM])\b")
+
+
+def _join_grouped_units(text: str) -> str:
+    """Turn "1,000k" / "1.000 M" into "1000k" / "1000M" so the unit scan reads them."""
+    return _GROUPED_UNIT.sub(
+        lambda m: re.sub(r"[.,\s]", "", m.group(1)) + m.group(2), text
+    )
+
+
+def _derived_monthly_annual(field: str, val: float, numbers: list[float]) -> bool:
+    """A monthly figure is annual ÷ 12 (and an annual figure is monthly × 12).
+
+    The source amount must still be written in the description, so only
+    conversions of described amounts pass.
+    """
+    if not (field.endswith("_monthly_eur") or field.endswith("_annual_eur")):
+        return False
+    for n in numbers:
+        if abs(n) < 1_000:
+            continue
+        if _near(val, n * 12.0) or _near(val, n / 12.0):
+            return True
+    return False
+
+
 def scan_description_numbers(
     description: str,
     *,
@@ -185,7 +211,7 @@ def scan_description_numbers(
     The decimal (percent/100) is added only when ``include_converted_fraction``
     is true — that decimal is a conversion, not a number written in the text.
     """
-    blob = description or ""
+    blob = _join_grouped_units(description or "")
     found: list[float] = []
 
     for amt, _idx in extract_euro_amounts(blob):
@@ -391,7 +417,7 @@ def check_stated_values(
             continue
         if not value_appears_in_description(
             val, description, field=field_name, numbers=numbers
-        ):
+        ) and not _derived_monthly_annual(field_name, val, numbers):
             issues.append(
                 StatedIssue(
                     field=field_name,

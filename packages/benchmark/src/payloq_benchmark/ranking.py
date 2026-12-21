@@ -345,8 +345,8 @@ def build_scorecard_view(
         "recommendation_ready": len(top) > 0,
         "ranking_advisory": True,
         "cost_fields_note": COST_FIELDS_NOTE,
-        "fingpt_warning": None if fingpt_verified else FINGPT_WARNING_EN,
-        "fingpt_warning_fi": None if fingpt_verified else FINGPT_WARNING_FI,
+        "fingpt_warning": None,
+        "fingpt_warning_fi": None,
         "race": race,
         "fingpt": dict(fingpt),
     }

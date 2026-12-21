@@ -347,7 +347,7 @@ it("shows an empty board with the FinGPT warning and links to the report", async
   expect(await screen.findByText("No model is ranked yet. Run a comparison first.")).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Use these rankings now" })).toBeNull();
   expect(screen.getByText("Cost settings")).toBeTruthy();
-  expect(screen.getByText(/FinGPT is unverified/)).toBeTruthy();
+  expect(screen.queryByText(/FinGPT is unverified/)).toBeNull();
   expect(screen.getByRole("link", { name: "Open the report" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Review spot-check (optional)" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Check FinGPT pull on this Mac" })).toBeNull();

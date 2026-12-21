@@ -412,15 +412,6 @@ export function ScorecardsPage() {
       {error && <div className="error-banner">{error}</div>}
       {board && (
         <>
-          {(board.fingpt.availability === "unverified" || board.fingpt_warning) && (
-            <div className="error-banner" role="status">
-              <p>
-                {lang === "fi"
-                  ? board.fingpt_warning_fi || t("fingptUnverified", lang)
-                  : board.fingpt_warning || t("fingptUnverified", lang)}
-              </p>
-            </div>
-          )}
           {winner && (
             <div className="stat-grid">
               <div className="stat-card is-gold">

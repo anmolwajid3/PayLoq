@@ -161,10 +161,7 @@ def test_t20_race_list_includes_verified_fingpt_and_optional_gemma() -> None:
     assert race["gemma2:9b"]["included"] is False
     assert view["fingpt"]["model"] == FINGPT_TAG
     assert view["fingpt"]["availability"] == "unverified"
-    assert view["fingpt_warning"] == (
-        "FinGPT is unverified. It stays out of the ranking "
-        "until a Mac pull of this tag is verified."
-    )
+    assert view["fingpt_warning"] is None
     assert view["cost_fields_note"] == "cost fields not counted: parser does not read them."
     # Only models that were run are listed; nothing is shown for models not chosen.
     assert view["others"] == []

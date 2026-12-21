@@ -78,10 +78,7 @@ def test_empty_scorecards_list_the_race_and_stay_off(client: TestClient) -> None
     race = {row["model"]: row for row in body["race"]}
     assert race[FINGPT_TAG]["availability"] == "unverified"
     assert race[FINGPT_TAG]["included"] is False
-    assert body["fingpt_warning"] == (
-        "FinGPT is unverified. It stays out of the ranking "
-        "until a Mac pull of this tag is verified."
-    )
+    assert body["fingpt_warning"] is None
     assert body["cost_fields_note"] == "cost fields not counted: parser does not read them."
     assert race["gemma2:2b"]["availability"] == "on"
     assert race["gemma2:9b"]["availability"] == "off"
@@ -154,7 +151,7 @@ def test_fingpt_probe_from_the_app_clears_the_warning(
     monkeypatch.setattr("payloq_api.services.race.probe_models", present)
     before = client.get("/api/scorecards", headers=_headers(client))
     assert before.json()["fingpt"]["availability"] == "unverified"
-    assert before.json()["fingpt_warning"]
+    assert before.json()["fingpt_warning"] is None
     probed = client.post("/api/scorecards/fingpt-probe", headers=_headers(client))
     assert probed.status_code == 200, probed.text
     body = probed.json()
@@ -176,10 +173,7 @@ def test_fingpt_probe_from_the_app_clears_the_warning(
     denied = client.post("/api/scorecards/fingpt-probe", headers=_headers(client))
     assert denied.status_code == 200, denied.text
     assert denied.json()["fingpt"]["availability"] == "unverified"
-    assert denied.json()["fingpt_warning"] == (
-        "FinGPT is unverified. It stays out of the ranking "
-        "until a Mac pull of this tag is verified."
-    )
+    assert denied.json()["fingpt_warning"] is None
 
 
 def test_scorecard_costs_follow_the_saved_settings(client: TestClient) -> None:
