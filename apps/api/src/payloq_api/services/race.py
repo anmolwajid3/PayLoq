@@ -110,6 +110,7 @@ def reconcile_stale_race(artifact_dir: Path) -> None:
         return
     if _thread_alive(artifact_dir):
         return
+    _keep_finished(artifact_dir)
     current["status"] = "failed"
     current["stage"] = "interrupted"
     current["error"] = "Comparison stopped because the API restarted."
@@ -728,11 +729,21 @@ def _write_progress(
     _write_job(artifact_dir, job)
 
 
+def _keep_finished(artifact_dir: Path) -> None:
+    """Save the models that finished. An empty partial file never overwrites the board."""
+    rows, cells = _load_partial(artifact_dir)
+    if rows or cells:
+        _commit_partial(artifact_dir)
+    else:
+        _discard_partial(artifact_dir)
+
+
 def _finish(artifact_dir: Path, *, status: str, error: str | None) -> None:
     if status == "done":
         _commit_partial(artifact_dir)
     else:
-        _discard_partial(artifact_dir)
+        # A failed or interrupted run keeps every model that already finished.
+        _keep_finished(artifact_dir)
     job = _read_job(artifact_dir)
     job["status"] = status
     job["percent"] = 100 if status == "done" else int(job.get("percent") or 0)
