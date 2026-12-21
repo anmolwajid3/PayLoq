@@ -37,3 +37,4 @@ apps/web/.env.local
 !apps/web/.env.example
 apps/web/.env
 apps/web/.env.local
+docker-compose.openrouter.yml
