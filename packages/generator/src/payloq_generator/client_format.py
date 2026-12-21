@@ -152,14 +152,76 @@ def build_client_files(
 
 def write_client_files(
     pack: Any, out_dir: Any, *, warning_threshold_eur: float | None = None
-) -> list[str]:
+) -> dict[str, Any]:
+    """Write the client files, read them back, and return the check result."""
     import json
     from pathlib import Path
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    written: list[str] = []
-    for name, obj in build_client_files(pack, warning_threshold_eur=warning_threshold_eur).items():
+    files = build_client_files(pack, warning_threshold_eur=warning_threshold_eur)
+    for name, obj in files.items():
         (out / name).write_text(json.dumps(obj, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        written.append(name)
-    return written
+    return check_client_files(out)
+
+
+def check_client_files(out_dir: Any) -> dict[str, Any]:
+    """Read the written client files back and list consistency problems.
+
+    These are warnings only. The client's real data can be unusual, so a
+    problem here never blocks a run.
+    """
+    import json
+    from pathlib import Path
+
+    out = Path(out_dir)
+    issues: list[dict[str, Any]] = []
+
+    def load(name: str) -> Any:
+        f = out / name
+        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+
+    def add(file: str, check: str, detail: str) -> None:
+        issues.append({"file": file, "check": check, "detail": detail})
+
+    for name in ("accounts_receivable.json", "accounts_payable.json"):
+        rep = load(name)
+        if rep is None:
+            continue
+        counts = sum(b["invoiceCount"] for b in rep["buckets"])
+        amounts = sum(b["amount"] for b in rep["buckets"])
+        if counts != rep["openInvoiceCount"]:
+            add(name, "aging_count_mismatch", f"buckets {counts} vs total {rep['openInvoiceCount']}")
+        if abs(amounts - rep["totalOpenAmount"]) > 0.05:
+            add(name, "aging_amount_mismatch", f"buckets {amounts:.2f} vs total {rep['totalOpenAmount']:.2f}")
+        not_due = rep["buckets"][0]["amount"]
+        if abs((rep["totalOpenAmount"] - not_due) - rep["totalOverdueAmount"]) > 0.05:
+            add(name, "overdue_mismatch", "overdue is not total minus not-yet-due")
+
+    fs = load("financial_statement.json")
+    if fs is not None:
+        gap = fs["balanceSheetTotal"] - fs["equity"] - fs["shortTermLiabilities"] - fs["longTermLiabilities"]
+        if abs(gap) > 0.5:
+            add("financial_statement.json", "balance_sheet_not_balanced",
+                f"assets minus equity and liabilities is {gap:,.2f}")
+
+    creditor = load("creditor_report.json")
+    if creditor is not None and fs is not None and creditor["financialStatement"] != fs:
+        add("creditor_report.json", "creditor_statement_differs", "embedded statement differs from financial_statement.json")
+
+    fc = load("cashflow_forecast.json")
+    if fc is not None:
+        from datetime import date as _date
+        dates = [_date.fromisoformat(r["date"]) for r in fc]
+        if any((b - a).days != 1 for a, b in zip(dates, dates[1:])):
+            add("cashflow_forecast.json", "forecast_dates_not_continuous", "gap or repeat in daily dates")
+
+    slump = load("slump_warning.json")
+    if slump is not None and slump["days"]:
+        lowest = min(r["balance"] for r in slump["days"])
+        if abs(lowest - slump["lowestBalance"]) > 0.01:
+            add("slump_warning.json", "slump_lowest_mismatch", "lowestBalance is not the lowest listed day")
+
+    return {"ok": not issues, "issues": issues, "files_checked": sorted(p.name for p in out.glob("*.json") if p.name in {
+        "financial_statement.json", "accounts_receivable.json", "accounts_payable.json",
+        "cashflow_forecast.json", "creditor_report.json", "slump_warning.json"})}

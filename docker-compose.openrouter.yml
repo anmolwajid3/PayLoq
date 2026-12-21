@@ -1,0 +1,4 @@
+services:
+  api:
+    environment:
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}

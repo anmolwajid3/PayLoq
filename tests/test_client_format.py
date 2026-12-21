@@ -103,7 +103,7 @@ def test_daily_forecast_is_continuous_from_as_of(pack) -> None:
 
 
 def test_write_client_files_writes_expected_names(pack, tmp_path: Path) -> None:
-    written = write_client_files(pack, tmp_path)
-    assert "creditor_report.json" in written
-    for name in written:
+    result = write_client_files(pack, tmp_path)
+    assert "creditor_report.json" in result["files_checked"]
+    for name in result["files_checked"]:
         json.loads((tmp_path / name).read_text(encoding="utf-8"))

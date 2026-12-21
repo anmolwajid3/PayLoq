@@ -79,6 +79,8 @@ class Options(BaseModel):
         default=None,
         description="Anchor date YYYY-MM-DD for cash history / projection (default: last day of final month).",
     )
+    # Optional bank-warning level in EUR. When set, slump_warning.json is written.
+    warning_threshold_eur: float | None = Field(default=None, ge=0)
     output: OutputOptions = Field(default_factory=OutputOptions)
 
 
