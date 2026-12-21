@@ -333,6 +333,25 @@ export async function companyChat(body: {
   );
 }
 
+export type ModelJob = {
+  id: string;
+  kind: string;
+  label: string;
+  stoppable: boolean;
+  started_at: string;
+  stop_requested: boolean;
+};
+
+export async function listJobs() {
+  return request<{ jobs: ModelJob[] }>("/api/jobs");
+}
+
+export async function stopJob(id: string) {
+  return request<{ stop_requested: boolean }>(`/api/jobs/${encodeURIComponent(id)}/stop`, {
+    method: "POST",
+  });
+}
+
 export async function me() {
   return request<{ username: string; display_name: string }>("/api/auth/me");
 }

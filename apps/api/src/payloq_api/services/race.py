@@ -30,6 +30,7 @@ from payloq_llm.adapters import list_ollama_models
 from payloq_llm.cloud_anthropic import mask_secrets, product_openrouter_ready
 
 from payloq_api.services.judge_toggle import product_judge_enabled
+from payloq_api.services.model_jobs import ModelJobBusy, check_stop, finish_job, start_job
 from payloq_api.services.model_compare import _composite
 from payloq_api.services.scorecards import board_path
 
@@ -181,6 +182,11 @@ def start_race(
     with _LOCK:
         if _thread_alive(artifact_dir):
             raise RaceBusy("A comparison is already running.")
+        try:
+            job_id = start_job("comparison", "Model comparison", stoppable=True)
+        except ModelJobBusy as exc:
+            raise RaceBusy(str(exc)) from exc
+        job["job_id"] = job_id
         partial_board_path(artifact_dir).unlink(missing_ok=True)
         _write_job(artifact_dir, job)
         thread = threading.Thread(
@@ -194,6 +200,7 @@ def start_race(
                 "depth": depth,
                 "languages": languages,
                 "reference": bool(reference),
+                "job_id": job_id,
             },
             name="payloq-race",
             daemon=True,
@@ -317,6 +324,7 @@ def _run(
     depth: str = "full",
     languages: str = "scenario",
     reference: bool = False,
+    job_id: str | None = None,
 ) -> None:
     try:
         from payloq_api.services.judge_config import load_config
@@ -347,6 +355,7 @@ def _run(
                 _set_model_state(artifact_dir, model, "unavailable")
 
         def progress(info: dict[str, Any]) -> None:
+            check_stop(job_id)
             done = int(info.get("done") or 0)
             total = max(1, int(info.get("total") or 1))
             model = info.get("model")
@@ -440,6 +449,7 @@ def _run(
             current = _THREADS.get(_key(artifact_dir))
             if current is threading.current_thread():
                 _THREADS.pop(_key(artifact_dir), None)
+        finish_job(job_id)
 
 
 def _model_was_skipped(summary: dict[str, Any], model: str) -> bool:

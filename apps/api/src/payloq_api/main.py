@@ -13,6 +13,7 @@ from payloq_api.db import init_db
 from payloq_api.routers import (
     auth,
     company_data,
+    jobs,
     research,
     runs,
     scenarios,
@@ -72,6 +73,7 @@ app.include_router(scenarios.router, prefix="/api")
 app.include_router(runs.router, prefix="/api")
 app.include_router(company_data.router, prefix="/api")
 app.include_router(scorecards.router, prefix="/api")
+app.include_router(jobs.router, prefix="/api")
 app.include_router(spotcheck.router, prefix="/api")
 app.include_router(research.router, prefix="/api")
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { ModelJob } from "../api";
 import { Link, useNavigate } from "react-router-dom";
 import * as api from "../api";
 import type { Run, Scenario } from "../api";
@@ -178,6 +179,7 @@ export function RunsPage() {
 
   return (
     <div>
+      <JobsPanel lang={lang} />
       <div className="section-head">
         <div>
           <h1>{t("runs", lang)}</h1>
@@ -419,5 +421,69 @@ export function RunsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+function JobsPanel({ lang }: { lang: "en" | "fi" }) {
+  const [jobs, setJobs] = useState<ModelJob[]>([]);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    async function load() {
+      try {
+        const res = await api.listJobs();
+        if (alive) setJobs(res.jobs ?? []);
+      } catch {
+        // Keep the last list when the server cannot be reached.
+      }
+    }
+    void load();
+    const timer = window.setInterval(load, 5000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  async function onStop(job: ModelJob) {
+    setMessage(null);
+    try {
+      await api.stopJob(job.id);
+      setMessage(
+        lang === "fi"
+          ? "Pysäytys pyydetty. Malli pysähtyy, kun nykyinen vastaus on valmis."
+          : "Stop requested. The model stops when the answer it is writing now is finished.",
+      );
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Error");
+    }
+  }
+
+  if (jobs.length === 0) return null;
+  return (
+    <section className="panel" aria-label={lang === "fi" ? "Käynnissä olevat mallityöt" : "Running model jobs"}>
+      <h3>{lang === "fi" ? "Käynnissä olevat mallityöt" : "Running model jobs"}</h3>
+      <ul>
+        {jobs.map((job) => (
+          <li key={job.id}>
+            <strong>{job.label}</strong> · {lang === "fi" ? "alkoi" : "started"}{" "}
+            {new Date(job.started_at).toLocaleTimeString()}
+            {job.stop_requested ? (
+              <span> · {lang === "fi" ? "pysäytys pyydetty" : "stop requested"}</span>
+            ) : null}
+            {!job.stoppable ? (
+              <span> · {lang === "fi" ? "ei voi vielä pysäyttää" : "cannot be stopped yet"}</span>
+            ) : null}
+            {job.stoppable && !job.stop_requested ? (
+              <button type="button" onClick={() => void onStop(job)}>
+                {lang === "fi" ? "Pysäytä" : "Stop"}
+              </button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {message ? <p role="status">{message}</p> : null}
+    </section>
   );
 }

@@ -42,6 +42,7 @@ from payloq_api.services.chat import (
     suggestions_for_run,
 )
 from payloq_api.services.chat_log import append_chat_entry, clear_chat_log, load_chat_log
+from payloq_api.services.model_jobs import ModelJobBusy, finish_job, start_job
 from payloq_api.services.generate import (
     artifacts_for_run,
     create_from_text_run,
@@ -316,6 +317,15 @@ def generate_from_text(
         return _generate_from_text(body, background_tasks, session, settings)
     except ModelUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ModelJobBusy as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def _background_from_text(job_id: str, run_id: int, **kwargs: Any) -> None:
+    try:
+        execute_from_text_job(run_id, **kwargs)
+    finally:
+        finish_job(job_id)
 
 
 def _generate_from_text(body, background_tasks, session, settings) -> RunOut:
@@ -336,19 +346,26 @@ def _generate_from_text(body, background_tasks, session, settings) -> RunOut:
         compare_models=body.compare_models,
         judge=body.judge,
     )
-    if body.background:
-        run = create_from_text_run(
-            session,
-            settings,
-            text=body.text,
-            llm=body.llm,
-            ollama_model=body.ollama_model,
-            seed=body.seed,
-        )
-        background_tasks.add_task(execute_from_text_job, run.id, **kwargs)
+    job_id = start_job("generation", "Generation from text", stoppable=False)
+    handed_off = False
+    try:
+        if body.background:
+            run = create_from_text_run(
+                session,
+                settings,
+                text=body.text,
+                llm=body.llm,
+                ollama_model=body.ollama_model,
+                seed=body.seed,
+            )
+            background_tasks.add_task(_background_from_text, job_id, run.id, **kwargs)
+            handed_off = True
+            return _run_out(run)
+        run = run_from_text(session, settings, **kwargs)
         return _run_out(run)
-    run = run_from_text(session, settings, **kwargs)
-    return _run_out(run)
+    finally:
+        if not handed_off:
+            finish_job(job_id)
 
 
 @router.get("/llm/models", response_model=OllamaModelsResponse)
