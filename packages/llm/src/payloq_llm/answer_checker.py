@@ -851,6 +851,23 @@ def highest_balance_problems(answer: str, figures: dict[str, Any]) -> list[str]:
     return []
 
 
+_SPECIAL_INVESTMENT_NOT_IN_CASH = re.compile(
+    r"not (shown|reflected|part of (the )?cash|in (the )?cash)"
+    r"|ei (näy|vaikuta|ole mukana)[^.]{0,30}kass"
+    r"|kassassa ei näy|ei näy kassassa",
+    re.IGNORECASE,
+)
+
+
+def special_investment_problems(answer: str, figures: dict[str, Any]) -> list[str]:
+    """A special investment is paid out of cash, so an answer must not say it is absent."""
+    if not figures.get("special_investment_eur"):
+        return []
+    if _SPECIAL_INVESTMENT_NOT_IN_CASH.search(answer or ""):
+        return ["Answer says the special investment is not in cash, but it is paid out of cash."]
+    return []
+
+
 def check_answer(answer: str, figures: dict[str, Any]) -> list[str]:
     """E-12: problems for E-09, E-10, and E-11. Empty means the answer may be shown."""
     return [
@@ -859,6 +876,7 @@ def check_answer(answer: str, figures: dict[str, Any]) -> list[str]:
         *highest_balance_problems(answer, figures),
         *ungrounded_number_problems(answer, figures),
         *field_name_problems(answer, figures),
+        *special_investment_problems(answer, figures),
     ]
 
 

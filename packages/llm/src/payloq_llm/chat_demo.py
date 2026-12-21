@@ -267,6 +267,7 @@ def _pack_figures(pack: ScenarioPack) -> dict[str, Any]:
             for point in hist
         ],
         "special_investment_eur": params.special_investment_eur,
+        "special_investment_month": getattr(params, "special_investment_month", None),
         "target_cash_at_end_eur": params.target_cash_at_end_eur,
         "target_cash_label": "Target cash (reference only)",
         "covenant_min_cash_eur": covenant,
@@ -314,6 +315,10 @@ def _pack_figures(pack: ScenarioPack) -> dict[str, Any]:
             "Dates and balances come from week_table only. Do not mix in another week table.",
             "Never write field names. Use plain sentences and figures from this object only.",
             "If cash dropped, cite balance_history_change / mom_cash_change / largest_weekly_cash_drops / special_investment_eur.",
+            "If client_format.daily_forecast_first_negative is present, it is the first day the daily "
+            "forecast goes below zero: use its date and balance for when cash goes negative.",
+            "The special investment is paid out of cash in special_investment_month, so cash fell that month. "
+            "Never say it is not shown in cash.",
             "If asked when cash goes negative, cite first_negative_date and first_negative_balance "
             "(or first_negative_projection_week + week_end + balance). If null, say it does not go negative.",
             (

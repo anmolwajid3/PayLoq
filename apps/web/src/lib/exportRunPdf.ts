@@ -1236,6 +1236,44 @@ function flattenClientValues(value: unknown, prefix = ""): [string, unknown][] {
 }
 
 /** Client format (pilot) tables: the same figures as the client's JSON files. */
+/** Readable labels for the client statement's fields (fi, en). Unknown keys stay as they are. */
+const CLIENT_FIELD_LABELS: Record<string, { fi: string; en: string }> = {
+  reportingMonthSource: { fi: "Raportointikuukauden lähde", en: "Reporting month source" },
+  reportingMonthEnd: { fi: "Raportointikuukauden loppu", en: "Reporting month end" },
+  fiscalYearStart: { fi: "Tilikauden alku", en: "Fiscal year start" },
+  comparisonPeriodEnd: { fi: "Vertailukauden loppu", en: "Comparison period end" },
+  revenue: { fi: "Liikevaihto (alkuvuosi)", en: "Revenue (year to date)" },
+  comparisonRevenue: { fi: "Vertailukauden liikevaihto", en: "Comparison revenue" },
+  operatingResult: { fi: "Liikevoitto (alkuvuosi)", en: "Operating result (year to date)" },
+  comparisonOperatingResult: { fi: "Vertailukauden liikevoitto", en: "Comparison operating result" },
+  equity: { fi: "Oma pääoma", en: "Equity" },
+  balanceSheetTotal: { fi: "Taseen loppusumma", en: "Balance sheet total" },
+  cash: { fi: "Kassa", en: "Cash" },
+  shortTermLiabilities: { fi: "Lyhytaikainen vieras pääoma", en: "Short-term liabilities" },
+  longTermLiabilities: { fi: "Pitkäaikainen vieras pääoma", en: "Long-term liabilities" },
+};
+
+/** Readable values for the client statement's code values. */
+const CLIENT_VALUE_LABELS: Record<string, { fi: string; en: string }> = {
+  MONTHLY_REPORTS: { fi: "Kuukausiraportit", en: "Monthly reports" },
+  VAT_SCHEDULE_FALLBACK: { fi: "ALV-aikataulu (varalähde)", en: "VAT schedule (fallback)" },
+};
+
+export function clientFieldLabel(key: string, lang: Lang): string {
+  const label = CLIENT_FIELD_LABELS[key];
+  if (!label) return key;
+  return lang === "fi" ? label.fi : label.en;
+}
+
+export function clientValueLabel(value: unknown, lang: Lang): string {
+  if (typeof value === "number") return money(value, lang);
+  if (value == null) return "";
+  const text = String(value);
+  const label = CLIENT_VALUE_LABELS[text];
+  if (!label) return text;
+  return lang === "fi" ? label.fi : label.en;
+}
+
 export function clientTables(
   doc: PdfDoc,
   y: number,
@@ -1247,8 +1285,8 @@ export function clientTables(
   if (statement) {
     y = subTitle(doc, fi ? "Tilinpäätös (financial_statement)" : "Financial statement", y, 30);
     const rows = flattenClientValues(statement).map(([k, v]) => [
-      k,
-      typeof v === "number" ? money(v, lang) : v == null ? "" : String(v),
+      clientFieldLabel(k, lang),
+      clientValueLabel(v, lang),
     ]);
     autoTable(doc, {
       ...TABLE_BASE,
