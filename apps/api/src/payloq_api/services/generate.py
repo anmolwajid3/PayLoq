@@ -19,10 +19,11 @@ from payloq_llm.nl_quality import assess_nl_params
 from payloq_schemas.field_map import build_field_summary_rows
 from payloq_schemas.models import GeneratorInput, OutputOptions, ScenarioPack
 from payloq_schemas.run_summary import build_run_summary
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from payloq_api.config import Settings
 from payloq_api.models import GenerationRun, Scenario
+from payloq_api.services.model_jobs import check_stop_current
 
 
 def _pack_summary(
@@ -507,6 +508,7 @@ def execute_from_text(
             error=error,
         )
 
+    check_stop_current()
     try:
         if llm != "ollama":
             raise ValueError(
@@ -594,6 +596,7 @@ def execute_from_text(
             )
 
         # PL-52: score shortlist on the same code-owned pack (best-effort; never fail the run).
+        check_stop_current()
         if (
             compare
             and outcome.ok
@@ -781,3 +784,16 @@ def artifacts_for_run(run: GenerationRun) -> list[str]:
     if not run.artifact_dir:
         return []
     return _list_artifacts(Path(run.artifact_dir))
+
+
+def mark_interrupted_runs(session: Session) -> int:
+    """At API start nothing is still working, so runs left running or pending were interrupted."""
+    stale = session.exec(
+        select(GenerationRun).where(GenerationRun.status.in_(["running", "pending"]))
+    ).all()
+    for run in stale:
+        run.status = "interrupted"
+        run.error_message = "Interrupted: the API restarted before this run finished."
+        session.add(run)
+    session.commit()
+    return len(stale)

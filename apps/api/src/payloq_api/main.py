@@ -6,10 +6,11 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
+from sqlmodel import Session
 from fastapi.middleware.cors import CORSMiddleware
 
 from payloq_api.config import Settings, get_settings
-from payloq_api.db import init_db
+from payloq_api.db import get_engine, init_db
 from payloq_api.routers import (
     auth,
     company_data,
@@ -22,6 +23,7 @@ from payloq_api.routers import (
 )
 from payloq_api.schemas import HealthOut
 from payloq_api.seed import seed
+from payloq_api.services.generate import mark_interrupted_runs
 from payloq_api.services.judge_toggle import reset_judge_toggle
 from payloq_api.services.race import reconcile_stale_race
 
@@ -34,6 +36,8 @@ def on_startup() -> None:
     seed()
     reset_judge_toggle()
     reconcile_stale_race(settings.artifact_dir)
+    with Session(get_engine()) as session:
+        mark_interrupted_runs(session)
 
 
 @asynccontextmanager

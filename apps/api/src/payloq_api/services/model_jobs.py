@@ -14,6 +14,7 @@ from typing import Any
 
 _LOCK = threading.Lock()
 _JOBS: dict[str, dict[str, Any]] = {}
+_BOUND = threading.local()
 
 
 class ModelJobBusy(RuntimeError):
@@ -78,3 +79,13 @@ def request_stop(job_id: str) -> bool:
 def list_jobs() -> list[dict[str, Any]]:
     with _LOCK:
         return [dict(job) for job in _JOBS.values()]
+
+
+def bind_job(job_id: str | None) -> None:
+    """Tie this thread to a job, so code deep inside a run can check for Stop."""
+    _BOUND.job_id = job_id
+
+
+def check_stop_current() -> None:
+    """Check Stop for the job bound to this thread. Call between generation steps."""
+    check_stop(getattr(_BOUND, "job_id", None))

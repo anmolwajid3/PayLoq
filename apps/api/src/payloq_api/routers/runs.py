@@ -42,7 +42,7 @@ from payloq_api.services.chat import (
     suggestions_for_run,
 )
 from payloq_api.services.chat_log import append_chat_entry, clear_chat_log, load_chat_log
-from payloq_api.services.model_jobs import ModelJobBusy, finish_job, start_job
+from payloq_api.services.model_jobs import ModelJobBusy, bind_job, finish_job, start_job
 from payloq_api.services.generate import (
     artifacts_for_run,
     create_from_text_run,
@@ -322,9 +322,11 @@ def generate_from_text(
 
 
 def _background_from_text(job_id: str, run_id: int, **kwargs: Any) -> None:
+    bind_job(job_id)
     try:
         execute_from_text_job(run_id, **kwargs)
     finally:
+        bind_job(None)
         finish_job(job_id)
 
 
@@ -346,7 +348,7 @@ def _generate_from_text(body, background_tasks, session, settings) -> RunOut:
         compare_models=body.compare_models,
         judge=body.judge,
     )
-    job_id = start_job("generation", "Generation from text", stoppable=False)
+    job_id = start_job("generation", "Generation from text", stoppable=True)
     handed_off = False
     try:
         if body.background:
@@ -361,7 +363,11 @@ def _generate_from_text(body, background_tasks, session, settings) -> RunOut:
             background_tasks.add_task(_background_from_text, job_id, run.id, **kwargs)
             handed_off = True
             return _run_out(run)
-        run = run_from_text(session, settings, **kwargs)
+        bind_job(job_id)
+        try:
+            run = run_from_text(session, settings, **kwargs)
+        finally:
+            bind_job(None)
         return _run_out(run)
     finally:
         if not handed_off:
