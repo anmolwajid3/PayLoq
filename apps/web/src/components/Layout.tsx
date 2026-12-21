@@ -18,7 +18,7 @@ export function Layout() {
     <div className="app-shell">
       <header className="topbar">
         <NavLink to="/" className="brand">
-          Pay<em>Loq</em>
+          Liquidity <em>Lab</em>
         </NavLink>
         <nav className="nav">
           <NavLink to="/scenarios" className={({ isActive }) => (isActive ? "active" : "")}>

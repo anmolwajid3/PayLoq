@@ -39,7 +39,7 @@ export function LoginPage() {
           </button>
         </div>
         <h1>
-          Pay<em>Loq</em>
+          Liquidity <em>Lab</em>
         </h1>
         <p>{t("loginHint", lang)}</p>
         {error && <div className="error-banner">{error}</div>}
