@@ -1,0 +1,15 @@
+# Fly.io app for the local model server (Ollama). Private only: no public HTTP service.
+# Deploy from the repository root: fly deploy --config fly.ollama.toml --dockerfile apps/ollama/Dockerfile
+app = "liquidity-lab-ollama"
+primary_region = "fra"
+
+[build]
+  dockerfile = "apps/ollama/Dockerfile"
+
+[[mounts]]
+  source = "ollama_data"
+  destination = "/root/.ollama"
+
+[[vm]]
+  size = "shared-cpu-4x"
+  memory = "8gb"

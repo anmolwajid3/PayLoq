@@ -1,7 +1,7 @@
 # Fly.io app for the Liquidity Lab API. See docs/deploy-fly.md.
 # Build from the repository root: fly deploy --config fly.api.toml --dockerfile apps/api/Dockerfile
 app = "liquidity-lab-api"
-primary_region = "arn"
+primary_region = "fra"
 
 [build]
   dockerfile = "apps/api/Dockerfile"
@@ -10,7 +10,7 @@ primary_region = "arn"
   PAYLOQ_DEPLOYED = "1"
   PAYLOQ_DATABASE_URL = "sqlite:////data/payloq.db"
   PAYLOQ_ARTIFACT_DIR = "/data/artifacts"
-  PAYLOQ_OLLAMA_HOST = ""
+  PAYLOQ_OLLAMA_HOST = "http://liquidity-lab-ollama.internal:11434"
   # Must be the web app's public address (change if you rename the app).
   PAYLOQ_CORS_ORIGINS = "https://liquidity-lab-web.fly.dev"
 
