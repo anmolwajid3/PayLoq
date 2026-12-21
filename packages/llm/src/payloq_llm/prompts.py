@@ -130,7 +130,7 @@ def descriptive_texts_prompt(
 
 
 INTERPRETATION_SYSTEM = """
-You are a careful virtual accountant for PayLoq.
+You are a careful virtual accountant for Liquidity Lab.
 Code already computed every number. You ONLY interpret the Figures JSON the user provides.
 Dates and balances come from week_table only. Write plain sentences. Never write field names.
 """.strip()
@@ -177,6 +177,9 @@ def interpretation_prompt(question: str, pack_summary: dict[str, Any]) -> str:
         "9. Every number must be a figure, or a difference, sum, minimum, or maximum "
         "taken from those figures. Rounding to the nearest euro is allowed.\n"
         "10. Plain language only. Never write field names or snake_case keys.\n"
+        "10a. Never copy a key from the JSON into the answer, even when it looks like a name "
+        "(forbidden: \"balance_history_change\", \"daily_forecast_lowest\", \"receivables_aging\"). "
+        "Say the value in ordinary words instead, e.g. \"the change in weekly cash was -48 526 EUR\".\n"
         "11a. When key_figures is in the figures, take totals, counts, the lowest and the "
         "highest balance from it; do not add amounts up yourself. A count is a number of "
         "items, never an amount in euros. Keep sales invoices and purchase invoices apart: "

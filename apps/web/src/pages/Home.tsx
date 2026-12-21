@@ -7,7 +7,7 @@ export function HomePage() {
   return (
     <section className="hero">
       <h1 className="hero-brand">
-        Pay<em>Loq</em>
+        Liquidity <em>Lab</em>
       </h1>
       <p>{t("brandTagline", lang)}</p>
       <div className="cta-row">
