@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 
 [manifest]
@@ -760,12 +760,14 @@ version = "0.1.0"
 source = { editable = "packages/export_xlsx" }
 dependencies = [
     { name = "openpyxl" },
+    { name = "payloq-generator" },
     { name = "payloq-schemas" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "openpyxl", specifier = ">=3.1" },
+    { name = "payloq-generator", editable = "packages/generator" },
     { name = "payloq-schemas", editable = "packages/schemas" },
 ]
 

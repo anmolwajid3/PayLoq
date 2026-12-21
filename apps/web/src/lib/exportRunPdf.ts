@@ -20,11 +20,24 @@ export type PdfDoc = jsPDF & {
 };
 
 /** Data files of the run, loaded before the PDF is drawn. Missing files are skipped. */
+export const CLIENT_FILES = [
+  "financial_statement.json",
+  "accounts_receivable.json",
+  "accounts_payable.json",
+  "cashflow_forecast.json",
+  "creditor_report.json",
+  "slump_warning.json",
+] as const;
+
+export type ClientFileName = (typeof CLIENT_FILES)[number];
+
 export type RunPdfData = {
   chat?: ChatLogEntry[];
   input?: Record<string, unknown> | null;
   monthly?: MonthlyReports | null;
   cash?: CashAndInvoices | null;
+  /** Client format (pilot) files, keyed by file name; only the files the run has. */
+  client?: Partial<Record<ClientFileName, unknown>> | null;
   workbook?: { filename: string; sheets: api.WorkbookSheet[] } | null;
 };
 
@@ -1212,6 +1225,77 @@ export function cashChartsSection(
  * Build the run PDF. Charts are vector drawings; the data-file appendix is built from
  * whatever files were loaded (``data``), so a missing file is simply left out.
  */
+/** Flatten nested objects into dotted rows for the client statement table. */
+function flattenClientValues(value: unknown, prefix = ""): [string, unknown][] {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) =>
+      flattenClientValues(v, prefix ? `${prefix}.${k}` : k),
+    );
+  }
+  return [[prefix, value]];
+}
+
+/** Client format (pilot) tables: the same figures as the client's JSON files. */
+export function clientTables(
+  doc: PdfDoc,
+  y: number,
+  client: Partial<Record<ClientFileName, unknown>>,
+  lang: Lang,
+): number {
+  const fi = lang === "fi";
+  const statement = client["financial_statement.json"];
+  if (statement) {
+    y = subTitle(doc, fi ? "Tilinpäätös (financial_statement)" : "Financial statement", y, 30);
+    const rows = flattenClientValues(statement).map(([k, v]) => [
+      k,
+      typeof v === "number" ? money(v, lang) : v == null ? "" : String(v),
+    ]);
+    autoTable(doc, {
+      ...TABLE_BASE,
+      startY: y,
+      head: [[fi ? "Kenttä" : "Field", fi ? "Arvo" : "Value"]],
+      body: rows,
+      columnStyles: { 1: { halign: "right" } },
+    });
+    y = afterTable(doc, y);
+  }
+
+  const agingRows = (file: ClientFileName, label: string) => {
+    const aging = client[file] as
+      | { buckets?: { label: string; invoiceCount: number; amount: number }[]; openInvoiceCount?: number; totalOpenAmount?: number }
+      | undefined;
+    if (!aging?.buckets) return;
+    y = subTitle(doc, label, y, 30);
+    autoTable(doc, {
+      ...TABLE_BASE,
+      startY: y,
+      head: [[fi ? "Erä" : "Bucket", fi ? "Kpl" : "Count", fi ? "EUR" : "EUR"]],
+      body: [
+        ...aging.buckets.map((b) => [b.label, String(b.invoiceCount), money(b.amount, lang)]),
+        [fi ? "Yhteensä" : "Total", String(aging.openInvoiceCount ?? ""), money(aging.totalOpenAmount ?? 0, lang)],
+      ],
+      columnStyles: { 1: { halign: "right" }, 2: { halign: "right" } },
+    });
+    y = afterTable(doc, y);
+  };
+  agingRows("accounts_receivable.json", fi ? "Myyntisaamiset (accounts_receivable)" : "Receivables (accounts_receivable)");
+  agingRows("accounts_payable.json", fi ? "Ostovelat (accounts_payable)" : "Payables (accounts_payable)");
+
+  const forecast = client["cashflow_forecast.json"];
+  if (Array.isArray(forecast) && forecast.length) {
+    y = subTitle(doc, fi ? "Päivittäinen ennuste (cashflow_forecast)" : "Daily forecast (cashflow_forecast)", y, 30);
+    autoTable(doc, {
+      ...TABLE_BASE,
+      startY: y,
+      head: [[fi ? "Päivä" : "Date", fi ? "Saldo" : "Balance"]],
+      body: (forecast as { date: string; balance: number }[]).map((r) => [r.date, money(r.balance, lang)]),
+      columnStyles: { 1: { halign: "right" } },
+    });
+    y = afterTable(doc, y);
+  }
+  return y;
+}
+
 export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF {
   const doc = withSafeText(new jsPDF({ unit: "mm", format: "a4" }) as PdfDoc);
   const summary = run.pack_summary;
@@ -1426,7 +1510,9 @@ export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF 
   // Appendix: the run's data files
   const shown = new Set<string>();
   if (data.chat) shown.add("chat_history.json");
-  if (data.input || data.monthly || data.cash || data.workbook) {
+  const clientNames = Object.keys(data.client ?? {}) as ClientFileName[];
+  clientNames.forEach((n) => shown.add(n));
+  if (data.input || data.monthly || data.cash || data.workbook || clientNames.length) {
     doc.addPage();
     y = MARGIN + 6;
     y = sectionTitle(doc, l("dataFiles", lang), y);
@@ -1441,6 +1527,13 @@ export function buildRunPdf(run: Run, lang: Lang, data: RunPdfData = {}): jsPDF 
       shown.add("cash_and_invoices.json");
       y = fileHeading(doc, y, "cash_and_invoices.json");
       y = cashTables(doc, y, data.cash, lang);
+    }
+    if (data.client && clientNames.length) {
+      y = sectionTitle(doc, lang === "fi" ? "Asiakkaan muoto (pilotti)" : "Client format (pilot)", y, 24);
+      y = bodyText(doc, lang === "fi"
+        ? "Samat luvut kuin asiakkaan JSON-tiedostoissa."
+        : "The same figures as the client's JSON files.", y, { size: 8.5, color: C.muted }) + 2;
+      y = clientTables(doc, y, data.client, lang);
     }
     if (data.input) {
       shown.add("input.json");
@@ -1496,7 +1589,14 @@ export async function loadRunPdfData(run: Run): Promise<RunPdfData> {
     loadJson<CashAndInvoices>(run, "cash_and_invoices.json"),
     xlsx ? api.getArtifactSheets(run.id, xlsx).catch(() => null) : Promise.resolve(null),
   ]);
-  return { chat, input, monthly, cash, workbook };
+  const clientEntries = await Promise.all(
+    CLIENT_FILES.map(async (name) => [name, await loadJson<unknown>(run, name)] as const),
+  );
+  const client: Partial<Record<ClientFileName, unknown>> = {};
+  for (const [name, value] of clientEntries) {
+    if (value != null) client[name] = value;
+  }
+  return { chat, input, monthly, cash, workbook, client };
 }
 
 /** Build and download the PDF for a completed run. */

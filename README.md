@@ -1,4 +1,4 @@
-# PayLoq
+# Liquidity Lab
 
 Synthetic Finnish SME financial scenarios for local experimentation.
 
@@ -110,7 +110,7 @@ The defaults produce exactly what earlier versions produced. The choices are sav
 
 ## Deferred
 
-### Payloq server deploy (PL-10)
+### Liquidity Lab server deploy (PL-10)
 
 Deploying this PoC onto Payloq's servers is deferred (PL-10). The machine to use now is the local checkout at `~/Desktop/PayLoq`.
 
