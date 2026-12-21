@@ -1,0 +1,24 @@
+# Fly.io app for the Liquidity Lab web front end. See docs/deploy-fly.md.
+# Build from apps/web: fly deploy --config ../../fly.web.toml
+app = "liquidity-lab-web"
+primary_region = "arn"
+
+[build]
+  dockerfile = "Dockerfile"
+
+  [build.args]
+    # The public address of the API app (change if you rename it).
+    VITE_API_BASE = "https://liquidity-lab-api.fly.dev"
+    # Off in hosted builds: the login page is not prefilled with the demo login.
+    VITE_DEMO_LOGIN = "0"
+
+[http_service]
+  internal_port = 80
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
