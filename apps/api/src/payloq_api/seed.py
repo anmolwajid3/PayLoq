@@ -42,7 +42,7 @@ def seed(session: Session | None = None) -> None:
                 User(
                     username=settings.auth_username,
                     password_hash=hash_password(settings.auth_password),
-                    display_name="PayLoq",
+                    display_name="Liquidity Lab",
                 )
             )
 

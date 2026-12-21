@@ -5,6 +5,7 @@ description = "PayLoq Excel exporters (openpyxl)"
 requires-python = ">=3.12"
 dependencies = [
   "payloq-schemas",
+  "payloq-generator",
   "openpyxl>=3.1",
 ]
 

@@ -1131,6 +1131,12 @@ def write_pack(
         "cash_and_invoices.json",
         "answer_key.json",
         "accounting_entries.json",
+        "financial_statement.json",
+        "accounts_receivable.json",
+        "accounts_payable.json",
+        "cashflow_forecast.json",
+        "creditor_report.json",
+        "slump_warning.json",
     )
     from payloq_export_xlsx.csv_writer import CSV_FILES
 
@@ -1160,6 +1166,7 @@ def write_pack(
         "parameters": pack.input.parameters_from_language_model.model_dump(),
         "options": pack.input.options.model_dump(),
         "pack_label": pack.input.options.scenario_id or pack.input.meta.scenario,
+        "client_format_checks": None,
         "behavior_profile": (
             (pack.input.meta.note or "").split("behavior_profile=")[-1].split("|")[0].strip()
             if pack.input.meta.note and "behavior_profile=" in (pack.input.meta.note or "")
@@ -1199,6 +1206,16 @@ def write_pack(
     )
     (out_dir / "cash_and_invoices.json").write_text(
         pack.cash_and_invoices.model_dump_json(indent=2) + "\n", encoding="utf-8"
+    )
+    # Client format (pilot): same data, in the six files the client asked for.
+    from payloq_generator.client_format import write_client_files
+
+    client_checks = write_client_files(
+        pack, out_dir, warning_threshold_eur=pack.input.options.warning_threshold_eur
+    )
+    run_log["client_format_checks"] = client_checks
+    (out_dir / "run_log.json").write_text(
+        json.dumps(run_log, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     output = pack.input.options.output
     if output.accounting_entries:

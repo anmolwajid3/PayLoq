@@ -33,6 +33,7 @@ def write_scenario_xlsx(
     _projection_sheet(wb.create_sheet("Projection"), pack)
     if pack.input.options.output.accounting_entries:
         _journal_sheet(wb.create_sheet("Accounting entries"), pack)
+    _client_sheets(wb, pack)
     _assumptions_sheet(wb.create_sheet("Assumptions"), pack)
 
     wb.save(path)
@@ -300,3 +301,31 @@ def _assumptions_sheet(ws, pack: ScenarioPack) -> None:
     ws.append([overdue["label"], overdue["amount_eur"], overdue["source"]])
     for item in summary["reference_only"]:
         ws.append([item["label"], item["value"], "reference only"])
+
+
+def _client_sheets(wb, pack: ScenarioPack) -> None:
+    """Client format (pilot): the same figures as the six JSON files, as sheets."""
+    from payloq_generator.client_format import build_client_files
+
+    files = build_client_files(pack)
+
+    ws = wb.create_sheet("Client statement")
+    ws.append(["Kenttä / Field", "Arvo / Value"])
+    for key, value in files["financial_statement.json"].items():
+        ws.append([key, value])
+
+    ws = wb.create_sheet("Client aging")
+    ws.append(["Erä / Bucket", "Myynti: kpl / Sales: count", "Myynti: EUR / Sales: EUR",
+               "Osto: kpl / Purchases: count", "Osto: EUR / Purchases: EUR"])
+    ar = files["accounts_receivable.json"]
+    ap = files["accounts_payable.json"]
+    for b_ar, b_ap in zip(ar["buckets"], ap["buckets"]):
+        ws.append([b_ar["label"], b_ar["invoiceCount"], b_ar["amount"],
+                   b_ap["invoiceCount"], b_ap["amount"]])
+    ws.append(["Yhteensä / Total", ar["openInvoiceCount"], ar["totalOpenAmount"],
+               ap["openInvoiceCount"], ap["totalOpenAmount"]])
+
+    ws = wb.create_sheet("Client forecast")
+    ws.append(["Päivä / Date", "Saldo / Balance EUR"])
+    for row in files["cashflow_forecast.json"]:
+        ws.append([row["date"], row["balance"]])
