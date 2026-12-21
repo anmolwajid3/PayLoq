@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -48,13 +49,65 @@ def resolve_question(
     raise ValueError("Provide question=… or preset=cash_drop|cash_negative")
 
 
-def build_chat_figures(pack: ScenarioPack) -> dict[str, Any]:
+CLIENT_FORMAT_KEY = "client_format"
+
+
+def client_format_figures(client: Mapping[str, Any]) -> dict[str, Any]:
+    """Figures from the client-format files (pilot), so chat answers use the same numbers.
+
+    ``client`` maps file name (e.g. ``accounts_receivable.json``) to its parsed JSON.
+    Files the run does not have are left out.
+    """
+    out: dict[str, Any] = {}
+    statement = client.get("financial_statement.json")
+    if isinstance(statement, dict):
+        out["financial_statement"] = statement
+    for file_name, key in (
+        ("accounts_receivable.json", "receivables_aging"),
+        ("accounts_payable.json", "payables_aging"),
+        ("creditor_report.json", "creditor_report"),
+        ("slump_warning.json", "slump_warning"),
+    ):
+        value = client.get(file_name)
+        if value is not None:
+            out[key] = value
+    forecast = client.get("cashflow_forecast.json")
+    if isinstance(forecast, list) and forecast:
+        rows = [r for r in forecast if isinstance(r, dict) and "balance" in r]
+        if rows:
+            lowest = min(rows, key=lambda r: r["balance"])
+            first_neg = next((r for r in rows if r["balance"] < 0), None)
+            out["daily_forecast_days"] = len(rows)
+            out["daily_forecast_first_date"] = rows[0]["date"]
+            out["daily_forecast_end_date"] = rows[-1]["date"]
+            out["daily_forecast_end_balance"] = rows[-1]["balance"]
+            out["daily_forecast_lowest"] = {"date": lowest["date"], "balance": lowest["balance"]}
+            out["daily_forecast_first_negative"] = (
+                {"date": first_neg["date"], "balance": first_neg["balance"]} if first_neg else None
+            )
+    return out
+
+
+def build_chat_figures(
+    pack: ScenarioPack,
+    client_files: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """
     Code-owned figure pack for chat.
 
     Extends the benchmark pack summary with cash-drop / projection facts so the
-    model can interpret without inventing causes.
+    model can interpret without inventing causes. When the run has client-format
+    files, their figures are added under ``client_format``.
     """
+    figures = _pack_figures(pack)
+    if client_files:
+        block = client_format_figures(client_files)
+        if block:
+            figures[CLIENT_FORMAT_KEY] = block
+    return figures
+
+
+def _pack_figures(pack: ScenarioPack) -> dict[str, Any]:
     # Reuse compact summary from benchmark when available; keep llm free of
     # a hard dependency on payloq_benchmark by computing inline.
     months = pack.monthly_reports.months
@@ -299,6 +352,7 @@ def run_chat_demo(
     ollama_host: str | None = None,
     ollama_timeout: float | None = None,
     no_fallback_stub: bool = False,
+    client_files: Mapping[str, Any] | None = None,
 ) -> ChatDemoResult:
     """
     Ask a virtual-accountant question over a generated pack.
@@ -306,7 +360,7 @@ def run_chat_demo(
     Code builds `figures`; the adapter only interprets them.
     """
     q, preset_id = resolve_question(question=question, preset=preset, language=language)
-    figures = figures_for_answer(build_chat_figures(pack), q)
+    figures = figures_for_answer(build_chat_figures(pack, client_files), q)
     used = adapter or get_adapter(
         llm,
         fallback_stub=not no_fallback_stub,

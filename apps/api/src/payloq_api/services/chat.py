@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -141,6 +142,33 @@ def load_pack_from_run(run: GenerationRun) -> ScenarioPack:
     return pack
 
 
+CLIENT_FORMAT_FILES = (
+    "financial_statement.json",
+    "accounts_receivable.json",
+    "accounts_payable.json",
+    "cashflow_forecast.json",
+    "creditor_report.json",
+    "slump_warning.json",
+)
+
+
+def load_client_files(run: GenerationRun) -> dict[str, Any]:
+    """Client-format files the run has (pilot). Missing or unreadable files are left out."""
+    if not run.artifact_dir:
+        return {}
+    root = Path(run.artifact_dir)
+    out: dict[str, Any] = {}
+    for name in CLIENT_FORMAT_FILES:
+        path = root / name
+        if not path.is_file():
+            continue
+        try:
+            out[name] = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+    return out
+
+
 def chat_on_run(
     run: GenerationRun,
     settings: Settings,
@@ -154,6 +182,7 @@ def chat_on_run(
     no_fallback_stub: bool = False,
 ) -> ChatDemoResult:
     pack = load_pack_from_run(run)
+    client_files = load_client_files(run)
     choice = resolve_run_chat_llm(
         run,
         settings,
@@ -172,6 +201,7 @@ def chat_on_run(
         ollama_host=ollama_host or settings.ollama_host or DEFAULT_OLLAMA_HOST,
         ollama_timeout=settings.ollama_timeout,
         no_fallback_stub=block_stub_fallback,
+        client_files=client_files,
     )
     if result.fallback_note and choice.adapter != "stub":
         raise ModelUnavailable("No model is available.")
@@ -195,7 +225,7 @@ def suggestions_for_run(
     limit: int = 4,
 ) -> list[dict[str, str]]:
     pack = load_pack_from_run(run)
-    figures = build_chat_figures(pack)
+    figures = build_chat_figures(pack, load_client_files(run))
     return suggest_followup_questions(
         figures,
         prior_questions=prior_questions,
