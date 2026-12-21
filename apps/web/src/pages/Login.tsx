@@ -6,8 +6,10 @@ import { t } from "../i18n";
 export function LoginPage() {
   const { login, token, lang, setLang, ready } = useAuth();
   const navigate = useNavigate();
-  const [username, setUsername] = useState("payloq");
-  const [password, setPassword] = useState("payloq");
+  // The demo login is prefilled only in local builds (VITE_DEMO_LOGIN=1).
+  const demoLogin = import.meta.env.VITE_DEMO_LOGIN === "1";
+  const [username, setUsername] = useState(demoLogin ? "payloq" : "");
+  const [password, setPassword] = useState(demoLogin ? "payloq" : "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 

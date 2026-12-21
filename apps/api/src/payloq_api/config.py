@@ -46,11 +46,26 @@ class Settings(BaseSettings):
     # The bench transport reads OPENROUTER_API_KEY from the environment.
     cloud_bench: bool = False
 
+    # Set on a hosted deployment (PAYLOQ_DEPLOYED=1). The app then refuses to start
+    # with the default login or the default JWT secret. Local use leaves it off.
+    deployed: bool = False
+
     @property
     def cloud_reference_enabled(self) -> bool:
         from payloq_llm.cloud_anthropic import cloud_reference_enabled
 
         return cloud_reference_enabled()
+
+    def deploy_problems(self) -> list[str]:
+        """Reasons this configuration must not run as a hosted deployment."""
+        if not self.deployed:
+            return []
+        problems: list[str] = []
+        if self.auth_username == "payloq" and self.auth_password == "payloq":
+            problems.append("PAYLOQ_AUTH_USERNAME and PAYLOQ_AUTH_PASSWORD must be changed from the demo login.")
+        if self.jwt_secret == "payloq-dev-secret-change-me":
+            problems.append("PAYLOQ_JWT_SECRET must be set to a private value.")
+        return problems
 
     @property
     def cors_origin_list(self) -> list[str]:

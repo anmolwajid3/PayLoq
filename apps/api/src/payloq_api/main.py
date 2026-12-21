@@ -41,6 +41,14 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+def _refuse_unsafe_hosted_config() -> None:
+    problems = get_settings().deploy_problems()
+    if problems:
+        raise RuntimeError("Not starting as a hosted deployment: " + " ".join(problems))
+
+
+_refuse_unsafe_hosted_config()
+
 app = FastAPI(
     title="Liquidity Lab API",
     description=(

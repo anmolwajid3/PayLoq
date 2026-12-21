@@ -114,6 +114,8 @@ The defaults produce exactly what earlier versions produced. The choices are sav
 
 Deploying this PoC onto Payloq's servers is deferred (PL-10). The machine to use now is the local checkout at `~/Desktop/PayLoq`.
 
+A hosted version on Fly.io is prepared (`fly.api.toml`, `fly.web.toml`, `docs/deploy-fly.md`). It is not deployed yet, and it refuses to start with the demo login.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
