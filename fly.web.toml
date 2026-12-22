@@ -1,7 +1,7 @@
 # Fly.io app for the Liquidity Lab web front end. See docs/deploy-fly.md.
 # Build from apps/web: fly deploy --config ../../fly.web.toml
 app = "liquidity-lab-web"
-primary_region = "arn"
+primary_region = "fra"
 
 [build]
   dockerfile = "Dockerfile"
